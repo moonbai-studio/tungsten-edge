@@ -29,7 +29,8 @@ final class IssueLogTests: XCTestCase {
 
     func testSixClassificationsAndNormalOperationCounterexamples() throws {
         XCTAssertEqual(IssueKind.allCases.filter(\.isIssue),
-                       [.phantomHealed, .appUnreadable, .fullscreenFlapping, .windowLiftStopped])
+                       [.phantomHealed, .appUnreadable, .fullscreenFlapping, .windowLiftStopped,
+                        .fileDropCopyRestored, .fileDropFailed])
         XCTAssertEqual(IssueEvent.phantomHealed(didHeal: true)?.kind, .phantomHealed)
         XCTAssertNil(IssueEvent.phantomHealed(didHeal: false))
         XCTAssertEqual(IssueEvent.appUnreadable(consecutiveReads: 3)?.kind, .appUnreadable)
@@ -317,5 +318,25 @@ final class IssueLogTests: XCTestCase {
         XCTAssertEqual(session.issueRows.count, 1)
         log.record(IssueEvent(kind: .appUnreadable), bundleID: "another", at: at)
         XCTAssertEqual(session.issueRows.count, 1)
+    }
+
+    func testFileDropEventsCarryOnlyAReasonAndACount() throws {
+        XCTAssertNil(IssueEvent.fileDropCopyRestored(count: 0))
+        XCTAssertNil(IssueEvent.fileDropFailed(.trashFailed, count: 0))
+        XCTAssertEqual(IssueEvent.fileDropCopyRestored(count: 2)?.detail, IssueDetail(items: 2))
+
+        let log = log()
+        log.record(IssueEvent.fileDropFailed(.temporaryCopy, count: 1), bundleID: "com.caye.macosdockcc.v2", at: at)
+        log.record(IssueEvent.fileDropFailed(.temporaryCopy, count: 1), bundleID: "com.caye.macosdockcc.v2", at: at)
+        log.record(IssueEvent.fileDropFailed(.trashFailed, count: 3), bundleID: "com.caye.macosdockcc.v2", at: at)
+        log.record(IssueEvent.fileDropCopyRestored(count: 1), bundleID: "com.caye.macosdockcc.v2", at: at)
+        let entries = log.entries()
+        // Each failure reason keeps its own entry, so the last one does not overwrite the other's detail.
+        let failures = entries.filter { $0.kind == .fileDropFailed }
+        XCTAssertEqual(failures.count, 2)
+        XCTAssertEqual(failures.first { $0.detail.fileDropFailure == .temporaryCopy }?.count, 2)
+        XCTAssertEqual(failures.first { $0.detail.fileDropFailure == .trashFailed }?.detail.items, 3)
+        XCTAssertEqual(entries.filter { $0.kind == .fileDropCopyRestored }.count, 1)
+        XCTAssertFalse(entries.map(\.rawLine).joined().contains("/"), "no path may reach the log")
     }
 }

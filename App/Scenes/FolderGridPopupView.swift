@@ -290,7 +290,7 @@ struct FolderGridPopupView: View {
 /// One cell of the stack grid, to the native measurements in `StackPopupMetrics`: a 100pt icon
 /// and one line of name. No hover highlight — the native grid has none. Shared by the folder,
 /// shelf and Trash popups.
-/// `dragURL` non-nil attaches the system file drag (dragging a real file out to another app).
+/// `dragURL` non-nil makes the cell a file drag source (`PopupFileDragSource`).
 struct FolderGridCell: View {
     /// Asks for a QuickLook content thumbnail on top of the type icon.
     struct Preview: Equatable {
@@ -352,10 +352,21 @@ struct FolderGridCell: View {
     }
 
     var body: some View {
+        pointerHandling
+            .nativeContextMenu { contextMenu?() ?? NSMenu() }
+            .help(label)
+    }
+
+    /// A draggable cell takes its left clicks in AppKit (`PopupFileDragSource`: click and drag
+    /// out); the others keep SwiftUI's tap.
+    @ViewBuilder
+    private var pointerHandling: some View {
         if let dragURL {
-            core.onDrag { FileDragItemProvider.make(for: dragURL) }
+            core.overlay(PopupFileDragSource(url: dragURL,
+                                             image: staticIcon ?? thumbnail ?? resolvedIcon,
+                                             onTap: onTap))
         } else {
-            core
+            core.onTapGesture { onTap() }
         }
     }
 
@@ -370,9 +381,6 @@ struct FolderGridCell: View {
         .padding(.top, Metrics.iconTop)
         .frame(width: Metrics.cell, height: Metrics.cell, alignment: .top)
         .contentShape(Rectangle())
-        .onTapGesture { onTap() }
-        .nativeContextMenu { contextMenu?() ?? NSMenu() }
-        .help(label)
     }
 
     /// Fallback for cells the warm-up missed (deep scroll, drill-in), then the thumbnail. Images
@@ -417,6 +425,94 @@ struct FolderGridCell: View {
 
     private static let placeholderIcon = NSImage(size: NSSize(width: StackPopupMetrics.iconSize,
                                                               height: StackPopupMetrics.iconSize))
+}
+
+/// The file drag out of a grid cell, as an AppKit dragging session carrying the file's `NSURL` —
+/// the fan's drag (`StackPopupFanView`). SwiftUI's `.onDrag` must not come back here: in-process
+/// drops through it may receive a temporary copy, and the Trash then moves the copy while the
+/// user's file stays where it was (`PopupFileDrag`).
+///
+/// Claims plain left-button events only, so the menu overlay still gets right / Control clicks and
+/// hover (the `.help` bubble) goes to the content below. A press released without dragging is the
+/// cell's click.
+private struct PopupFileDragSource: NSViewRepresentable {
+    let url: URL
+    let image: NSImage?
+    let onTap: () -> Void
+
+    func makeNSView(context: Context) -> SourceView {
+        let view = SourceView()
+        updateNSView(view, context: context)
+        return view
+    }
+
+    func updateNSView(_ view: SourceView, context: Context) {
+        view.url = url
+        view.image = image
+        view.onTap = onTap
+    }
+
+    final class SourceView: NSView, NSDraggingSource {
+        var url: URL?
+        var image: NSImage?
+        var onTap: () -> Void = {}
+        private var pressLocation: NSPoint?
+
+        /// Same as the fan: a press that moves farther than this is a drag, not a click.
+        private static let dragThreshold: CGFloat = 4
+
+        override var isFlipped: Bool { true }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard super.hitTest(point) != nil, let event = NSApp.currentEvent else { return nil }
+            switch event.type {
+            case .leftMouseDown, .leftMouseUp, .leftMouseDragged:
+                return event.modifierFlags.contains(.control) ? nil : self
+            default:
+                return nil
+            }
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            pressLocation = convert(event.locationInWindow, from: nil)
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let start = pressLocation, let url else { return }
+            let point = convert(event.locationInWindow, from: nil)
+            guard hypot(point.x - start.x, point.y - start.y) > Self.dragThreshold else { return }
+            pressLocation = nil
+            let item = NSDraggingItem(pasteboardWriter: PopupFileDrag.pasteboardWriter(for: url))
+            item.setDraggingFrame(iconFrame, contents: image ?? NSWorkspace.shared.icon(forFile: url.path))
+            let session = beginDraggingSession(with: [item], event: event, source: self)
+            PopupFileDrag.current = .init(changeCount: session.draggingPasteboard.changeCount, urls: [url])
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard pressLocation != nil else { return }
+            pressLocation = nil
+            if bounds.contains(convert(event.locationInWindow, from: nil)) { onTap() }
+        }
+
+        /// The icon square at the top of the cell, where the drag image starts.
+        private var iconFrame: NSRect {
+            NSRect(x: bounds.midX - StackPopupMetrics.iconSize / 2, y: StackPopupMetrics.iconTop,
+                   width: StackPopupMetrics.iconSize, height: StackPopupMetrics.iconSize)
+        }
+
+        func draggingSession(_ session: NSDraggingSession,
+                             sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+            context == .outsideApplication ? [.copy, .move, .link, .generic] : [.copy, .move, .generic]
+        }
+
+        func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint,
+                             operation: NSDragOperation) {
+            if PopupFileDrag.current?.changeCount == session.draggingPasteboard.changeCount {
+                PopupFileDrag.current = nil
+            }
+        }
+    }
 }
 
 /// The one-line name under a stack-grid icon; file cells and the drawer's app cells share it.

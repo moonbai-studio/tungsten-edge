@@ -144,10 +144,11 @@ final class StackPopupFanView: NSView, NSDraggingSource {
         itemViews[index].setPressed(false)
         pressedIndex = nil
         guard case let .entry(entry) = items[index].kind else { return }
-        let dragItem = NSDraggingItem(pasteboardWriter: entry.url as NSURL)
+        let dragItem = NSDraggingItem(pasteboardWriter: PopupFileDrag.pasteboardWriter(for: entry.url))
         let iconFrame = convert(itemViews[index].iconFrameInFan, from: itemViews[index].superview)
         dragItem.setDraggingFrame(iconFrame, contents: itemViews[index].dragImage)
-        beginDraggingSession(with: [dragItem], event: event, source: self)
+        let session = beginDraggingSession(with: [dragItem], event: event, source: self)
+        PopupFileDrag.current = .init(changeCount: session.draggingPasteboard.changeCount, urls: [entry.url])
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -171,6 +172,13 @@ final class StackPopupFanView: NSView, NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession,
                          sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         context == .outsideApplication ? [.copy, .move, .link, .generic] : [.copy, .move, .generic]
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint,
+                         operation: NSDragOperation) {
+        if PopupFileDrag.current?.changeCount == session.draggingPasteboard.changeCount {
+            PopupFileDrag.current = nil
+        }
     }
 
     // MARK: Icons arriving late

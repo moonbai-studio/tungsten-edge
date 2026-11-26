@@ -78,11 +78,13 @@ final class TrashStateStoreTests: XCTestCase {
                       trasher: @escaping @Sendable (URL) throws -> Void = { _ in },
                       stamps: StampBox = StampBox(), observer: FakeObserver = FakeObserver(),
                       effects: EffectsBox = EffectsBox(),
-                      workQueue: DispatchQueue = DispatchQueue(label: "trash-tests", attributes: .concurrent)) -> TrashStateStore {
+                      workQueue: DispatchQueue = DispatchQueue(label: "trash-tests", attributes: .concurrent),
+                      issueLog: IssueLog = .shared) -> TrashStateStore {
         let store = TrashStateStore(client: client, fileTrasher: trasher,
             workQueue: workQueue, changeStamp: { stamps.value }, directoryObserver: observer,
             confirmEmpty: { completion in completion(confirm()) },
-            beep: { effects.beeps += 1 }, effects: effects.effects, notificationCenter: NotificationCenter())
+            beep: { effects.beeps += 1 }, effects: effects.effects, notificationCenter: NotificationCenter(),
+            issueLog: issueLog)
         store.setEnabled(true)
         store.start(revealOpenedWindow: { client.reveals += 1 })
         addTeardownBlock { @MainActor in store.stop() }
@@ -422,6 +424,52 @@ final class TrashStateStoreTests: XCTestCase {
         XCTAssertFalse(TrashStateStore.canTrash(URL(fileURLWithPath: "/")))
         XCTAssertFalse(TrashStateStore.canTrash(URL(string: "https://example.com/file")!))
         XCTAssertTrue(TrashStateStore.canTrash(URL(fileURLWithPath: "/tmp/missing-document.txt")))
+    }
+
+    /// Moving SwiftUI's drag-cache copy would play the Trash sound while the user's file stays put.
+    func testSwiftUIDragCopyNeverReachesTrasher() {
+        XCTAssertFalse(TrashStateStore.canTrash(URL(fileURLWithPath:
+            "/Users/tester/Library/Caches/com.apple.SwiftUI.Drag-0B1C2D3E/report.pdf")))
+        // A screenshot thumbnail dragged in lives in an item replacement directory: that is the file.
+        XCTAssertTrue(TrashStateStore.canTrash(URL(fileURLWithPath:
+            "/private/var/folders/ab/T/TemporaryItems/NSIRD_screencaptureui_Ab/Screenshot.png")))
+    }
+
+    /// A refused or failed item stays where it was: it beeps, plays no Trash sound, and leaves a
+    /// reason in 设置 ▸ 诊断.
+    func testRefusedAndFailedDropItemsAreRecordedForDiagnostics() async throws {
+        let client = FakeClient()
+        let box = EffectsBox()
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TrashStateStoreTests-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let log = IssueLog(directory: directory, enabled: true, schedulesTimer: false)
+        let attempted = LockedURLs()
+        let store = make(client, trasher: { url in
+            attempted.append(url)
+            if url.lastPathComponent == "locked.txt" { throw CocoaError(.fileWriteNoPermission) }
+        }, effects: box, workQueue: serialQueue, issueLog: log)
+        initialize(client)
+        let copy = URL(fileURLWithPath: "/Users/tester/Library/Caches/com.apple.SwiftUI.Drag-0B1C2D3E/report.pdf")
+        let locked = URL(fileURLWithPath: "/tmp/locked.txt")
+        store.trash([copy, locked])
+        await drain()
+
+        XCTAssertEqual(attempted.urls, [locked], "the copy must never reach the trasher")
+        XCTAssertEqual(box.beeps, 1)
+        XCTAssertEqual(box.sounds, 0)
+        let entries = log.entries()
+        XCTAssertEqual(Set(entries.map(\.kind)), [.fileDropFailed])
+        XCTAssertEqual(Set(entries.compactMap(\.detail.fileDropFailure)), [.notTrashable, .trashFailed])
+        XCTAssertTrue(entries.allSatisfy { $0.detail.items == 1 })
+        XCTAssertTrue(entries.allSatisfy(\.kind.isIssue))
+    }
+
+    private final class LockedURLs: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _urls: [URL] = []
+        var urls: [URL] { lock.lock(); defer { lock.unlock() }; return _urls }
+        func append(_ url: URL) { lock.lock(); _urls.append(url); lock.unlock() }
     }
 
     /// The store's work queue in these tests: serial, so `drain` can wait behind whatever it holds.

@@ -1,6 +1,208 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "A dragged file arrived as a temporary copy; the original file was used instead": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A dragged file arrived as a temporary copy; the original file was used instead"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖来的文件是临时副本，已改用原文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖入的檔案是暫存副本，已改用原始檔案"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ドラッグしたファイルが一時コピーとして届いたため、元のファイルを使用しました"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine gezogene Datei kam als temporäre Kopie an; stattdessen wurde die Originaldatei verwendet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un fichier glissé est arrivé sous forme de copie temporaire ; le fichier d’origine a été utilisé à la place"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un archivo arrastrado llegó como copia temporal; se usó el archivo original en su lugar"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un archivo arrastrado llegó como copia temporal; se usó el archivo original en su lugar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um arquivo arrastado chegou como cópia temporária; o arquivo original foi usado no lugar"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um ficheiro arrastado chegou como cópia temporária; foi usado o ficheiro original em seu lugar"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un file trascinato è arrivato come copia temporanea; è stato usato il file originale"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "드래그한 파일이 임시 사본으로 전달되어 원본 파일을 대신 사용했습니다"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перетащенный файл пришёл как временная копия; вместо неё использован исходный файл"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sürüklenen bir dosya geçici kopya olarak geldi; bunun yerine özgün dosya kullanıldı"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "खींची गई फ़ाइल एक अस्थायी कॉपी के रूप में आई; उसकी जगह मूल फ़ाइल का उपयोग किया गया"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp được kéo đến dưới dạng bản sao tạm thời; đã dùng tệp gốc thay thế"
+          }
+        }
+      }
+    },
+    "A file dropped on the taskbar couldn't be handled and was left where it was": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A file dropped on the taskbar couldn't be handled and was left where it was"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖到任务条上的文件没能处理，原样留在原处"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖到工作列上的檔案無法處理，已留在原處"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タスクバーにドロップしたファイルを処理できなかったため、元の場所に残しました"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine auf die Taskleiste gezogene Datei konnte nicht verarbeitet werden und blieb an ihrem Ort"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un fichier déposé sur la barre des tâches n’a pas pu être traité et est resté à son emplacement"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un archivo soltado en la barra de tareas no se pudo procesar y se quedó donde estaba"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un archivo soltado en la barra de tareas no se pudo procesar y se quedó donde estaba"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um arquivo solto na barra de tarefas não pôde ser processado e ficou onde estava"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um ficheiro largado na barra de tarefas não pôde ser processado e ficou onde estava"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un file rilasciato sulla barra delle applicazioni non è stato gestito ed è rimasto dov’era"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "작업 표시줄에 놓은 파일을 처리하지 못해 원래 위치에 그대로 두었습니다"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Файл, перетащенный на панель задач, не удалось обработать, и он остался на месте"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görev çubuğuna bırakılan bir dosya işlenemedi ve olduğu yerde bırakıldı"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "टास्कबार पर छोड़ी गई फ़ाइल को संभाला नहीं जा सका और वह अपनी जगह पर ही रही"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể xử lý tệp được thả lên thanh tác vụ nên tệp vẫn ở nguyên chỗ cũ"
+          }
+        }
+      }
+    },
     "A maximized window couldn't be kept clear of the taskbar, so adjusting it was paused": {
       "extractionState": "manual",
       "localizations": {

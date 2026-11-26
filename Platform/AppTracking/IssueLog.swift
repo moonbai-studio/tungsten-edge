@@ -5,10 +5,12 @@ import os
 enum IssueKind: String, Codable, CaseIterable {
     case phantomHealed, appUnreadable, fullscreenFlapping, windowLiftStopped
     case tabFoldSplit, seatReleasedEarly, seatCreatedBySweep
+    case fileDropCopyRestored, fileDropFailed
 
     var isIssue: Bool {
         switch self {
-        case .phantomHealed, .appUnreadable, .fullscreenFlapping, .windowLiftStopped: return true
+        case .phantomHealed, .appUnreadable, .fullscreenFlapping, .windowLiftStopped,
+             .fileDropCopyRestored, .fileDropFailed: return true
         case .tabFoldSplit, .seatReleasedEarly, .seatCreatedBySweep: return false
         }
     }
@@ -19,6 +21,8 @@ enum IssueKind: String, Codable, CaseIterable {
         case .appUnreadable: return String(localized: "Its windows couldn't be read for a while; its cells may have lagged")
         case .fullscreenFlapping: return String(localized: "The taskbar kept showing and hiding around full screen")
         case .windowLiftStopped: return String(localized: "A maximized window couldn't be kept clear of the taskbar, so adjusting it was paused")
+        case .fileDropCopyRestored: return String(localized: "A dragged file arrived as a temporary copy; the original file was used instead")
+        case .fileDropFailed: return String(localized: "A file dropped on the taskbar couldn't be handled and was left where it was")
         case .tabFoldSplit, .seatReleasedEarly, .seatCreatedBySweep: return rawValue
         }
     }
@@ -26,8 +30,8 @@ enum IssueKind: String, Codable, CaseIterable {
     /// Shown beside each listed row so a self-healed event does not read as an open fault.
     var statusLabel: String {
         switch self {
-        case .phantomHealed: return String(localized: "Fixed automatically")
-        case .appUnreadable, .fullscreenFlapping, .windowLiftStopped: return String(localized: "Recorded")
+        case .phantomHealed, .fileDropCopyRestored: return String(localized: "Fixed automatically")
+        case .appUnreadable, .fullscreenFlapping, .windowLiftStopped, .fileDropFailed: return String(localized: "Recorded")
         case .tabFoldSplit, .seatReleasedEarly, .seatCreatedBySweep: return ""
         }
     }
@@ -36,6 +40,18 @@ enum IssueKind: String, Codable, CaseIterable {
 /// What the lift saw, not who caused it: a reverted frame may be the app, a tiling tool or the user.
 enum IssueLiftStopReason: String, Codable {
     case didNotApply, reverted
+}
+
+/// Why a dropped file was not acted on. Only the reason crosses into the log — never a path.
+enum IssueFileDropFailure: String, Codable {
+    /// A temporary copy of a file dragged from our own popup, with no original to put back.
+    case temporaryCopy
+    /// No dropped item resolved to a file URL.
+    case unreadable
+    /// Refused by the Trash itself: an app, a volume root or a temporary drag copy.
+    case notTrashable
+    /// Moving to the Trash threw (permission, locked file, file gone).
+    case trashFailed
 }
 
 /// The display a lift stop happened on, sampled at that moment: by the time the user copies
@@ -59,10 +75,14 @@ struct IssueDetail: Codable, Equatable {
     var screenHeight: Int?
     var screenScale: Double?
     var builtInScreen: Bool?
+    var fileDropFailure: IssueFileDropFailure?
+    /// How many dropped items the event covers.
+    var items: Int?
 
     /// Splits aggregation so a built-in and an external display, or the two stop reasons,
     /// never fold into one entry that keeps only the last one's detail.
     var aggregationScope: String {
+        if let fileDropFailure { return "drop|" + fileDropFailure.rawValue }
         guard let liftStopReason else { return "" }
         let screen = screenWidth.map { "\($0)x\(screenHeight ?? 0)@\(screenScale ?? 0)-\(builtInScreen == true)" }
         return liftStopReason.rawValue + "|" + (screen ?? "?")
@@ -102,6 +122,14 @@ struct IssueEvent: Equatable {
         Self(kind: .windowLiftStopped, detail: IssueDetail(
             liftStopReason: reason, screenWidth: screen?.width, screenHeight: screen?.height,
             screenScale: screen?.scale, builtInScreen: screen?.builtIn))
+    }
+
+    static func fileDropCopyRestored(count: Int) -> Self? {
+        count > 0 ? Self(kind: .fileDropCopyRestored, detail: IssueDetail(items: count)) : nil
+    }
+
+    static func fileDropFailed(_ failure: IssueFileDropFailure, count: Int) -> Self? {
+        count > 0 ? Self(kind: .fileDropFailed, detail: IssueDetail(fileDropFailure: failure, items: count)) : nil
     }
 
     static func seatCreatedBySweep(alreadyTracked: Bool, source: InventoryReconcileSource, isNewSeat: Bool) -> Self? {

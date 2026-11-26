@@ -145,6 +145,10 @@ struct StripFileDropDelegate: DropDelegate {
         // The fallback for an in-process drag (see `StripDropRouting.committedURLs`). The drag
         // pasteboard is readable only while the session lives — snapshot it before this returns.
         let pasteboardURLs = DragPasteboardInspector.draggedURLs()
+        // A drag out of our own popup: the files the user picked up, put back in place of any
+        // temporary copy the drag machinery handed over (`PopupFileDrag.resolve`). Also readable
+        // only while the session lives.
+        let popupOriginals = PopupFileDrag.originals(forDragChangeCount: NSPasteboard(name: .drag).changeCount)
 
         // 异步取齐全部 URL,保持 provider 顺序,回主线程一次性提交。
         let group = DispatchGroup()
@@ -159,11 +163,15 @@ struct StripFileDropDelegate: DropDelegate {
         group.notify(queue: .main) {
             // Trash items are filtered here, before the app split, so a Trash `.app` cannot reach
             // the keep path either.
-            let urls = StripDropRouting.committedURLs(
+            let committed = StripDropRouting.committedURLs(
                 loaded: box.urls,
                 pasteboard: pasteboardURLs,
                 homeDirectory: FileManager.default.homeDirectoryForCurrentUser
             )
+            let resolution = PopupFileDrag.resolve(committed, originals: popupOriginals)
+            Self.recordCommit(resolution, target: target, providerCount: providers.count,
+                              nothingLoaded: box.urls.allSatisfy { $0 == nil } && pasteboardURLs.isEmpty)
+            let urls = resolution.urls
             guard !urls.isEmpty else { return }
             // 落定这一刻按**真实 URL** 再判一次应用身份（悬停期读的是拖放剪贴板，只用来
             // 决定高亮和光标）。分流是硬的：`onCommit` 收到的绝不含应用。
@@ -181,6 +189,34 @@ struct StripFileDropDelegate: DropDelegate {
             }
         }
         return true
+    }
+
+    private static let logger = Logger(subsystem: "com.caye.macosdockcc.v2", category: "external-drop")
+
+    /// The drop's outcome for 设置 ▸ 诊断 (`IssueLog`) and the system log: a temporary copy put back
+    /// to its original, one left out, or a drop that yielded no file at all. Counts only, no paths.
+    private static func recordCommit(_ resolution: PopupFileDrag.Resolution, target: StripDropRouting.Target,
+                                     providerCount: Int, nothingLoaded: Bool) {
+        let ownBundleID = Bundle.main.bundleIdentifier
+        let label: String
+        switch target {
+        case .moveInto: label = "moveInto"   // the folder path stays out of the log
+        default: label = String(describing: target)
+        }
+        if resolution.restored > 0 {
+            logger.notice("落定收到临时副本，已换回原文件：\(resolution.restored) 项，目标 \(label, privacy: .public)")
+            IssueLog.shared.record(IssueEvent.fileDropCopyRestored(count: resolution.restored), bundleID: ownBundleID)
+        }
+        if resolution.dropped > 0 {
+            logger.error("落定收到临时副本且找不到原文件，已拒收：\(resolution.dropped) 项，目标 \(label, privacy: .public)")
+            IssueLog.shared.record(IssueEvent.fileDropFailed(.temporaryCopy, count: resolution.dropped), bundleID: ownBundleID)
+        }
+        if nothingLoaded {
+            logger.error("落定取不到任何文件 URL：\(providerCount) 个 provider，目标 \(label, privacy: .public)")
+            IssueLog.shared.record(IssueEvent.fileDropFailed(.unreadable, count: providerCount), bundleID: ownBundleID)
+        } else {
+            logger.debug("落定：\(resolution.urls.count) 项，目标 \(label, privacy: .public)")
+        }
     }
 
     /// 拖放剪贴板速查：悬停期**同步**回答「这次拖的是不是应用」。

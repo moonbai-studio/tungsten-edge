@@ -191,12 +191,12 @@
 		FAE5422EA3D256C645BDBFA6 /* FolderListMenuPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F99D199D4D2CBB22A362FAA8 /* FolderListMenuPlanTests.swift */; };
 		A00000000000000000009901 /* FolderDropPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009900 /* FolderDropPlan.swift */; };
 		A00000000000000000009902 /* FolderDropPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009900 /* FolderDropPlan.swift */; };
-		A000000000000000000DE501 /* FileDragItemProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000DE500 /* FileDragItemProvider.swift */; };
-		A000000000000000000DE502 /* FileDragItemProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000DE500 /* FileDragItemProvider.swift */; };
+		A000000000000000000DE501 /* PopupFileDrag.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000DE500 /* PopupFileDrag.swift */; };
+		A000000000000000000DE502 /* PopupFileDrag.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000DE500 /* PopupFileDrag.swift */; };
 		A00000000000000000009911 /* FileMover.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009910 /* FileMover.swift */; };
 		A00000000000000000009912 /* FileMover.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009910 /* FileMover.swift */; };
 		A00000000000000000009921 /* FolderDropPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009920 /* FolderDropPlanTests.swift */; };
-		A000000000000000000DE521 /* FileDragItemProviderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000DE520 /* FileDragItemProviderTests.swift */; };
+		A000000000000000000DE521 /* PopupFileDragTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000DE520 /* PopupFileDragTests.swift */; };
 		A00000000000000000009931 /* FileMoverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009930 /* FileMoverTests.swift */; };
 		A00000000000000000009401 /* LauncherMenuPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009400 /* LauncherMenuPlan.swift */; };
 		A00000000000000000009402 /* LauncherMenuPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009400 /* LauncherMenuPlan.swift */; };
@@ -877,10 +877,10 @@
 		F0A50F76EFA84507C98215FF /* StackFanGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StackFanGeometryTests.swift; sourceTree = "<group>"; };
 		F99D199D4D2CBB22A362FAA8 /* FolderListMenuPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderListMenuPlanTests.swift; sourceTree = "<group>"; };
 		A00000000000000000009900 /* FolderDropPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderDropPlan.swift; sourceTree = "<group>"; };
-		A000000000000000000DE500 /* FileDragItemProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileDragItemProvider.swift; sourceTree = "<group>"; };
+		A000000000000000000DE500 /* PopupFileDrag.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopupFileDrag.swift; sourceTree = "<group>"; };
 		A00000000000000000009910 /* FileMover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileMover.swift; sourceTree = "<group>"; };
 		A00000000000000000009920 /* FolderDropPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderDropPlanTests.swift; sourceTree = "<group>"; };
-		A000000000000000000DE520 /* FileDragItemProviderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileDragItemProviderTests.swift; sourceTree = "<group>"; };
+		A000000000000000000DE520 /* PopupFileDragTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopupFileDragTests.swift; sourceTree = "<group>"; };
 		A00000000000000000009930 /* FileMoverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileMoverTests.swift; sourceTree = "<group>"; };
 		A00000000000000000009400 /* LauncherMenuPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LauncherMenuPlan.swift; sourceTree = "<group>"; };
 		A0000000000000000000FA00 /* LauncherChipVisualPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LauncherChipVisualPlan.swift; sourceTree = "<group>"; };
@@ -1198,7 +1198,7 @@
 				FCA183BC074DA8A0A9134B0E /* StackFanGeometry.swift */,
 				F6657305C6DF6ABDBFF2EA9C /* FolderListMenuPlan.swift */,
 				A00000000000000000009900 /* FolderDropPlan.swift */,
-				A000000000000000000DE500 /* FileDragItemProvider.swift */,
+				A000000000000000000DE500 /* PopupFileDrag.swift */,
 				A00000000000000000009400 /* LauncherMenuPlan.swift */,
 				F1C0000000000000000000A0 /* WindowListMenuPlan.swift */,
 				F1F0000000000000000000A0 /* AppLanguageOption.swift */,
@@ -1518,7 +1518,7 @@
 				F0A50F76EFA84507C98215FF /* StackFanGeometryTests.swift */,
 				F99D199D4D2CBB22A362FAA8 /* FolderListMenuPlanTests.swift */,
 				A00000000000000000009920 /* FolderDropPlanTests.swift */,
-				A000000000000000000DE520 /* FileDragItemProviderTests.swift */,
+				A000000000000000000DE520 /* PopupFileDragTests.swift */,
 				A00000000000000000009930 /* FileMoverTests.swift */,
 				A00000000000000000009410 /* LauncherMenuPlanTests.swift */,
 				A0000000000000000000FA10 /* LauncherChipVisualPlanTests.swift */,
@@ -1892,7 +1892,7 @@
 					FD163A9BAB88C840238C0E9B /* StackFanGeometry.swift in Sources */,
 					F79ECD81079442AE3C8EDE9C /* FolderListMenuPlan.swift in Sources */,
 					A00000000000000000009901 /* FolderDropPlan.swift in Sources */,
-					A000000000000000000DE501 /* FileDragItemProvider.swift in Sources */,
+					A000000000000000000DE501 /* PopupFileDrag.swift in Sources */,
 					A00000000000000000009911 /* FileMover.swift in Sources */,
 					A00000000000000000009401 /* LauncherMenuPlan.swift in Sources */,
 					F1C0000000000000000000A1 /* WindowListMenuPlan.swift in Sources */,
@@ -2141,7 +2141,7 @@
 				F857B72586F19F3B7123A3E9 /* StackFanGeometry.swift in Sources */,
 				FAAD3526C1A7314832499420 /* FolderListMenuPlan.swift in Sources */,
 				A00000000000000000009902 /* FolderDropPlan.swift in Sources */,
-				A000000000000000000DE502 /* FileDragItemProvider.swift in Sources */,
+				A000000000000000000DE502 /* PopupFileDrag.swift in Sources */,
 				A00000000000000000009912 /* FileMover.swift in Sources */,
 				A00000000000000000009402 /* LauncherMenuPlan.swift in Sources */,
 				A0000000000000000000FA02 /* LauncherChipVisualPlan.swift in Sources */,
@@ -2188,7 +2188,7 @@
 				FFC24518FA6100990D057A99 /* StackFanGeometryTests.swift in Sources */,
 				FAE5422EA3D256C645BDBFA6 /* FolderListMenuPlanTests.swift in Sources */,
 				A00000000000000000009921 /* FolderDropPlanTests.swift in Sources */,
-				A000000000000000000DE521 /* FileDragItemProviderTests.swift in Sources */,
+				A000000000000000000DE521 /* PopupFileDragTests.swift in Sources */,
 				A00000000000000000009931 /* FileMoverTests.swift in Sources */,
 				A00000000000000000009411 /* LauncherMenuPlanTests.swift in Sources */,
 				A0000000000000000000FA11 /* LauncherChipVisualPlanTests.swift in Sources */,

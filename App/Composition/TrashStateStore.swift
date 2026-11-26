@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import OSLog
 import UniformTypeIdentifiers
 
 protocol FinderTrashClienting {
@@ -64,6 +65,8 @@ final class TrashStateStore: ObservableObject {
     private let beep: () -> Void
     private let effects: TrashDropEffects
     private let notificationCenter: NotificationCenter
+    private let issueLog: IssueLog
+    nonisolated private static let logger = Logger(subsystem: "com.caye.macosdockcc.v2", category: "trash")
     private var observer: NSObjectProtocol?
     private var reducer = TrashStateReducer()
     private var started = false
@@ -80,7 +83,8 @@ final class TrashStateStore: ObservableObject {
          workQueue: DispatchQueue, changeStamp: @escaping @Sendable () -> TrashChangeStamp,
          directoryObserver: TrashDirectoryObserving,
          confirmEmpty: @escaping @MainActor (@escaping @MainActor (Bool) -> Void) -> Void,
-         beep: @escaping () -> Void, effects: TrashDropEffects, notificationCenter: NotificationCenter) {
+         beep: @escaping () -> Void, effects: TrashDropEffects, notificationCenter: NotificationCenter,
+         issueLog: IssueLog = .shared) {
         self.client = client
         self.fileTrasher = fileTrasher
         self.workQueue = workQueue
@@ -90,6 +94,7 @@ final class TrashStateStore: ObservableObject {
         self.beep = beep
         self.effects = effects
         self.notificationCenter = notificationCenter
+        self.issueLog = issueLog
     }
 
     private var active: Bool { started && enabled }
@@ -259,15 +264,32 @@ final class TrashStateStore: ObservableObject {
         let fileTrasher = fileTrasher
         workQueue.async { [weak self] in
             var successes = 0
-            var failed = false
+            var refused = 0
+            var thrown = 0
             for url in urls {
-                guard Self.canTrash(url) else { failed = true; continue }
-                do { try fileTrasher(url); successes += 1 } catch { failed = true }
+                guard Self.canTrash(url) else { refused += 1; continue }
+                do {
+                    try fileTrasher(url)
+                    successes += 1
+                } catch {
+                    thrown += 1
+                    Self.logger.error("移到废纸篓失败：\(String(describing: error), privacy: .public)")
+                }
+            }
+            if refused > 0 {
+                Self.logger.error("废纸篓拒收：\(refused) 项（应用 / 宗卷根 / 拖放临时副本）")
             }
             let didSucceed = successes > 0
-            let hadFailure = failed
+            let hadFailure = refused + thrown > 0
+            let refusedCount = refused, failedCount = thrown
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.active, self.lifetime == life else { return }
+                guard let self else { return }
+                // 设置 ▸ 诊断: a refused or failed item stays where it was, which the user may read
+                // as "dropped on the Trash but not deleted". Recorded even if the store stopped since.
+                let ownBundleID = Bundle.main.bundleIdentifier
+                self.issueLog.record(IssueEvent.fileDropFailed(.notTrashable, count: refusedCount), bundleID: ownBundleID)
+                self.issueLog.record(IssueEvent.fileDropFailed(.trashFailed, count: failedCount), bundleID: ownBundleID)
+                guard self.active, self.lifetime == life else { return }
                 if hadFailure { self.beep() }
                 if didSucceed { self.effects.playTrashSound() }
                 if didSucceed, !self.isEmptying {
@@ -419,8 +441,11 @@ final class TrashStateStore: ObservableObject {
         }
     }
 
+    /// Also refuses SwiftUI's drag-cache copy of a file (`PopupFileDrag.isSwiftUIDragCopy`): moving
+    /// it plays the Trash sound while the file the user dragged stays where it was. An `NSIRD_` item
+    /// is not refused here — a screenshot thumbnail dragged in lives in one and is the real payload.
     nonisolated static func canTrash(_ url: URL) -> Bool {
-        guard url.isFileURL else { return false }
+        guard url.isFileURL, !PopupFileDrag.isSwiftUIDragCopy(url) else { return false }
         let values = try? url.resourceValues(forKeys: [.contentTypeKey, .isVolumeKey, .volumeURLKey])
         let isApp = values?.contentType?.conforms(to: .application)
             ?? (url.pathExtension.lowercased() == "app")
