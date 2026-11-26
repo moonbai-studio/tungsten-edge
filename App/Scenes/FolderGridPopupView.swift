@@ -457,6 +457,9 @@ private struct PopupFileDragSource: NSViewRepresentable {
         var image: NSImage?
         var onTap: () -> Void = {}
         private var pressLocation: NSPoint?
+        /// The record this cell's drag set, cleared by identity when it ends: the pasteboard's
+        /// changeCount at end time may no longer be the one recorded.
+        private var startedDrag: PopupFileDrag.Record?
 
         /// Same as the fan: a press that moves farther than this is a drag, not a click.
         private static let dragThreshold: CGFloat = 4
@@ -486,7 +489,9 @@ private struct PopupFileDragSource: NSViewRepresentable {
             let item = NSDraggingItem(pasteboardWriter: PopupFileDrag.pasteboardWriter(for: url))
             item.setDraggingFrame(iconFrame, contents: image ?? NSWorkspace.shared.icon(forFile: url.path))
             let session = beginDraggingSession(with: [item], event: event, source: self)
-            PopupFileDrag.current = .init(changeCount: session.draggingPasteboard.changeCount, urls: [url])
+            let record = PopupFileDrag.Record(changeCount: session.draggingPasteboard.changeCount, urls: [url])
+            PopupFileDrag.current = record
+            startedDrag = record
         }
 
         override func mouseUp(with event: NSEvent) {
@@ -508,9 +513,10 @@ private struct PopupFileDragSource: NSViewRepresentable {
 
         func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint,
                              operation: NSDragOperation) {
-            if PopupFileDrag.current?.changeCount == session.draggingPasteboard.changeCount {
+            if let startedDrag, PopupFileDrag.current == startedDrag {
                 PopupFileDrag.current = nil
             }
+            startedDrag = nil
         }
     }
 }

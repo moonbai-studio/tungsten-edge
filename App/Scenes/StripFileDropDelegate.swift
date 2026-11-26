@@ -193,7 +193,7 @@ struct StripFileDropDelegate: DropDelegate {
 
     private static let logger = Logger(subsystem: "com.caye.macosdockcc.v2", category: "external-drop")
 
-    /// The drop's outcome for 设置 ▸ 诊断 (`IssueLog`) and the system log: a temporary copy put back
+    /// The drop's outcome for Settings > Diagnostics (`IssueLog`) and the system log: a temporary copy put back
     /// to its original, one left out, or a drop that yielded no file at all. Counts only, no paths.
     private static func recordCommit(_ resolution: PopupFileDrag.Resolution, target: StripDropRouting.Target,
                                      providerCount: Int, nothingLoaded: Bool) {

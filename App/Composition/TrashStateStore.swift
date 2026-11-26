@@ -273,7 +273,9 @@ final class TrashStateStore: ObservableObject {
                     successes += 1
                 } catch {
                     thrown += 1
-                    Self.logger.error("移到废纸篓失败：\(String(describing: error), privacy: .public)")
+                    // Domain and code only: the error's description and userInfo carry the path.
+                    let nsError = error as NSError
+                    Self.logger.error("移到废纸篓失败：\(nsError.domain, privacy: .public) \(nsError.code, privacy: .public)")
                 }
             }
             if refused > 0 {
@@ -284,7 +286,7 @@ final class TrashStateStore: ObservableObject {
             let refusedCount = refused, failedCount = thrown
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                // 设置 ▸ 诊断: a refused or failed item stays where it was, which the user may read
+                // Settings > Diagnostics: a refused or failed item stays where it was, which the user may read
                 // as "dropped on the Trash but not deleted". Recorded even if the store stopped since.
                 let ownBundleID = Bundle.main.bundleIdentifier
                 self.issueLog.record(IssueEvent.fileDropFailed(.notTrashable, count: refusedCount), bundleID: ownBundleID)

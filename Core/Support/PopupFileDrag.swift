@@ -36,22 +36,26 @@ enum PopupFileDrag {
     /// item replacement directory (`TemporaryItems/NSIRD_…`). Path components only — nothing is
     /// read from disk.
     static func isTransientDragCopy(_ url: URL) -> Bool {
-        isSwiftUIDragCopy(url) || isInside(url, parent: "TemporaryItems", prefix: "NSIRD_")
+        isSwiftUIDragCopy(url) || isInside(url, parents: ["TemporaryItems"], prefix: "NSIRD_")
     }
 
     /// A copy in SwiftUI's drag cache (`~/Library/Caches/com.apple.SwiftUI.Drag-<UUID>/`). Never a
     /// file the user meant: SwiftUI makes it for the drag and nothing else points at it.
+    /// Anchored to `Library/Caches` (the home one or a sandbox container's): `canTrash` refuses
+    /// every match, so a user folder that happens to be named `Caches/com.apple.SwiftUI.Drag-…`
+    /// must not match.
     static func isSwiftUIDragCopy(_ url: URL) -> Bool {
-        isInside(url, parent: "Caches", prefix: "com.apple.SwiftUI.Drag-")
+        isInside(url, parents: ["Library", "Caches"], prefix: "com.apple.SwiftUI.Drag-")
     }
 
-    /// Whether some directory of `url`'s path is `<parent>/<prefix>…` — the item itself excluded,
-    /// so a user's file that merely starts with the prefix does not count.
-    private static func isInside(_ url: URL, parent: String, prefix: String) -> Bool {
+    /// Whether some directory of `url`'s path is `<parents…>/<prefix>…` — the item itself
+    /// excluded, so a user's file that merely starts with the prefix does not count.
+    private static func isInside(_ url: URL, parents: [String], prefix: String) -> Bool {
         let components = url.standardizedFileURL.pathComponents
-        guard components.count >= 3 else { return false }
-        return (1..<(components.count - 1)).contains { index in
-            components[index - 1] == parent && components[index].hasPrefix(prefix)
+        guard components.count >= parents.count + 2 else { return false }
+        return (parents.count..<(components.count - 1)).contains { index in
+            components[index].hasPrefix(prefix)
+                && Array(components[(index - parents.count)..<index]) == parents
         }
     }
 

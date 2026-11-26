@@ -70,6 +70,11 @@ final class PopupFileDragTests: XCTestCase {
         XCTAssertFalse(PopupFileDrag.isTransientDragCopy(URL(fileURLWithPath: "/Users/tester/Downloads/NSIRD_notes.txt")))
         XCTAssertFalse(PopupFileDrag.isTransientDragCopy(URL(fileURLWithPath: "/Users/tester/Downloads/NSIRD_x/a.txt")))
         XCTAssertFalse(PopupFileDrag.isSwiftUIDragCopy(URL(fileURLWithPath: "/Users/tester/Downloads/com.apple.SwiftUI.Drag-x.txt")))
+        // Only a cache under Library/Caches counts: a user folder named like one is real data.
+        XCTAssertFalse(PopupFileDrag.isSwiftUIDragCopy(URL(fileURLWithPath:
+            "/Users/tester/Downloads/backup/Caches/com.apple.SwiftUI.Drag-x/report.pdf")))
+        XCTAssertTrue(PopupFileDrag.isSwiftUIDragCopy(URL(fileURLWithPath:
+            "/Users/tester/Library/Containers/com.example.app/Data/Library/Caches/com.apple.SwiftUI.Drag-x/report.pdf")))
         // The cache directory itself is not a dragged file.
         XCTAssertFalse(PopupFileDrag.isSwiftUIDragCopy(swiftUICopy.deletingLastPathComponent()))
 
