@@ -13,13 +13,31 @@ APP_EXECUTABLE="$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 DEVELOPER_ID="${DEVELOPER_ID_APPLICATION:-Developer ID Application: Suzhou Mubai Creativity Design Co., Ltd. (DRPT2MJQD5)}"
 FALLBACK_SIGNING_IDENTITY="macos-dock-cc Local Code Signing"
 
+# SSH / 工具桥进来的是后台会话，打不开钥匙串，codesign 会报 errSecInternalComponent。
+# 这时 Xcode 构建不签名，最后的重签经 gui-run（Mac 桌面会话通道，见 vps-server-kit）去做。
+# 判断用 launchctl 会话类型而不是 SSH 环境变量：工具桥也是后台会话但不一定带 SSH 变量。
+SIGN_VIA_DESK=0
+if [[ "$(launchctl managername 2>/dev/null)" != "Aqua" ]] && command -v gui-run >/dev/null 2>&1; then
+  SIGN_VIA_DESK=1
+fi
+
+codesign_with() {
+  if [[ "$SIGN_VIA_DESK" == 1 ]]; then
+    gui-run --timeout 60 -- /usr/bin/codesign "$@"
+  else
+    /usr/bin/codesign "$@"
+  fi
+}
+
 build_app() {
   # Force the universal product to be re-created on every build. After an `xcodebuild test` has
   # already relinked the per-arch binaries, a plain build can skip CreateUniversalBinary and leave
   # the previous executable in the .app (re-signed below, so its mtime looks fresh) — the launched
   # app then runs old code while the build log says BUILD SUCCEEDED.
   rm -f "$APP_EXECUTABLE"
-  xcodebuild -project "$PROJECT_PATH" -scheme "$APP_NAME" -configuration Debug -derivedDataPath "$DERIVED_DATA_DIR" build >/tmp/macos-dock-cc-v2-build.log 2>&1
+  local signing=()
+  [[ "$SIGN_VIA_DESK" == 1 ]] && signing=(CODE_SIGNING_ALLOWED=NO)
+  xcodebuild -project "$PROJECT_PATH" -scheme "$APP_NAME" -configuration Debug -derivedDataPath "$DERIVED_DATA_DIR" ${signing[@]+"${signing[@]}"} build >/tmp/macos-dock-cc-v2-build.log 2>&1
 }
 
 sign_app() {
@@ -46,15 +64,17 @@ sign_app() {
   local framework="$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
   if [[ -d "$framework" ]]; then
     for nested in "$framework/Versions/B/Updater.app" "$framework/Versions/B/Autoupdate"; do
-      [[ -e "$nested" ]] && /usr/bin/codesign --force --sign "$identity" "$nested" >>/tmp/macos-dock-cc-v2-codesign.log 2>&1
+      [[ -e "$nested" ]] && codesign_with --force --sign "$identity" "$nested" >>/tmp/macos-dock-cc-v2-codesign.log 2>&1
     done
-    /usr/bin/codesign --force --sign "$identity" "$framework" >>/tmp/macos-dock-cc-v2-codesign.log 2>&1
+    codesign_with --force --sign "$identity" "$framework" >>/tmp/macos-dock-cc-v2-codesign.log 2>&1
   fi
-  /usr/bin/codesign --force --sign "$identity" "$APP_BUNDLE" >>/tmp/macos-dock-cc-v2-codesign.log 2>&1
+  codesign_with --force --sign "$identity" "$APP_BUNDLE" >>/tmp/macos-dock-cc-v2-codesign.log 2>&1
 }
 
 run_cli() {
-  xcodebuild -project "$PROJECT_PATH" -scheme "$CLI_NAME" -configuration Debug -derivedDataPath "$DERIVED_DATA_DIR" build >/tmp/macos-dock-cc-v2-build.log 2>&1
+  local signing=()
+  [[ "$SIGN_VIA_DESK" == 1 ]] && signing=(CODE_SIGNING_ALLOWED=NO)
+  xcodebuild -project "$PROJECT_PATH" -scheme "$CLI_NAME" -configuration Debug -derivedDataPath "$DERIVED_DATA_DIR" ${signing[@]+"${signing[@]}"} build >/tmp/macos-dock-cc-v2-build.log 2>&1
   "$DERIVED_DATA_DIR/Build/Products/Debug/$CLI_NAME" "$@"
 }
 
