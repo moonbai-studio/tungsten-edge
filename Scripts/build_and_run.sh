@@ -16,14 +16,19 @@ FALLBACK_SIGNING_IDENTITY="macos-dock-cc Local Code Signing"
 # SSH / 工具桥进来的是后台会话，打不开钥匙串，codesign 会报 errSecInternalComponent。
 # 这时 Xcode 构建不签名，最后的重签经 gui-run（Mac 桌面会话通道，见 vps-server-kit）去做。
 # 判断用 launchctl 会话类型而不是 SSH 环境变量：工具桥也是后台会话但不一定带 SSH 变量。
+# A non-login SSH shell's PATH lacks ~/.local/bin, where gui-run is installed.
+GUI_RUN="$(command -v gui-run 2>/dev/null || true)"
+if [[ -z "$GUI_RUN" && -x "$HOME/.local/bin/gui-run" ]]; then
+  GUI_RUN="$HOME/.local/bin/gui-run"
+fi
 SIGN_VIA_DESK=0
-if [[ "$(launchctl managername 2>/dev/null)" != "Aqua" ]] && command -v gui-run >/dev/null 2>&1; then
+if [[ "$(launchctl managername 2>/dev/null)" != "Aqua" && -n "$GUI_RUN" ]]; then
   SIGN_VIA_DESK=1
 fi
 
 codesign_with() {
   if [[ "$SIGN_VIA_DESK" == 1 ]]; then
-    gui-run --timeout 60 -- /usr/bin/codesign "$@"
+    "$GUI_RUN" --timeout 60 -- /usr/bin/codesign "$@"
   else
     /usr/bin/codesign "$@"
   fi
