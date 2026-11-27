@@ -172,6 +172,33 @@ final class AppSettingsStoreTests: XCTestCase {
         XCTAssertTrue(AppSettingsStore(defaults: defaults).frontWindowBar)
     }
 
+    func testDrawerCapsuleAlwaysOpensDrawerDefaultsToOffAndPersists() {
+        let key = "com.tungsten.edge.drawerCapsule.alwaysOpensDrawer"
+        let defaults = makeDefaults()
+        let store = AppSettingsStore(defaults: defaults)
+        XCTAssertFalse(store.drawerCapsuleAlwaysOpensDrawer, "默认关：升级后胶囊里的应用照旧直点")
+        XCTAssertNil(defaults.object(forKey: key), "默认值不落盘，缺键即关")
+
+        store.setDrawerCapsuleAlwaysOpensDrawer(true)
+        XCTAssertTrue(store.drawerCapsuleAlwaysOpensDrawer)
+        XCTAssertTrue(AppSettingsStore(defaults: defaults).drawerCapsuleAlwaysOpensDrawer, "打开后要跨重启保持")
+
+        store.setDrawerCapsuleAlwaysOpensDrawer(false)
+        XCTAssertFalse(AppSettingsStore(defaults: defaults).drawerCapsuleAlwaysOpensDrawer)
+    }
+
+    func testDrawerCapsuleAlwaysOpensDrawerPublishesOnlyRealChanges() {
+        let store = AppSettingsStore(defaults: makeDefaults())
+        var published = 0
+        let cancellable = store.$drawerCapsuleAlwaysOpensDrawer.dropFirst().sink { _ in published += 1 }
+        store.setDrawerCapsuleAlwaysOpensDrawer(false)
+        XCTAssertEqual(published, 0)
+        store.setDrawerCapsuleAlwaysOpensDrawer(true)
+        store.setDrawerCapsuleAlwaysOpensDrawer(true)
+        XCTAssertEqual(published, 1)
+        cancellable.cancel()
+    }
+
     func testShowShelfDefaultsToOnAndPersists() {
         let defaults = makeDefaults()
         XCTAssertTrue(AppSettingsStore(defaults: defaults).showShelf, "默认显示中转格，升级不改变现有观感")

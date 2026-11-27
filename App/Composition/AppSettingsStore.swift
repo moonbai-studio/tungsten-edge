@@ -108,6 +108,10 @@ final class AppSettingsStore: ObservableObject {
     /// short bar (`FrontWindowIndicatorDecision`). Off by default for everyone (owner 2026-10-16),
     /// so it sits in `register(defaults:)` like the other plain toggles — no fresh-install seed.
     @Published private(set) var frontWindowBar: Bool
+    /// Settings → Advanced → Drawer Settings: every cell of the drawer capsule opens / closes the drawer
+    /// instead of launching the app shown there (`DrawerCapsuleInteraction`). Off by default, so an
+    /// upgrade keeps the direct-launch cells; a missing key reads as off and is never registered.
+    @Published private(set) var drawerCapsuleAlwaysOpensDrawer: Bool
     /// 任务条尺寸档位。面板几何与条内所有 chip 尺寸都由它派生。
     @Published private(set) var dockPanelHeight: DockPanelHeight
     @Published private(set) var windowLabelWidth: WindowLabelWidth
@@ -193,6 +197,7 @@ final class AppSettingsStore: ObservableObject {
         showShelf = defaults.bool(forKey: Keys.showShelf)
         showTrash = defaults.bool(forKey: Keys.showTrash)
         frontWindowBar = defaults.bool(forKey: Keys.frontWindowBar)
+        drawerCapsuleAlwaysOpensDrawer = defaults.bool(forKey: Keys.drawerCapsuleAlwaysOpensDrawer)
         // 有意**不**进上面的 register：缺键即 false = 老用户维持关。
         // 全新安装那一次由 `seedWindowLiftEnabledForFreshInstall()` 显式写成 true——
         // register 一个 true 会把**所有**从没碰过这个开关的老用户一并打开，而这个功能
@@ -421,6 +426,12 @@ final class AppSettingsStore: ObservableObject {
         defaults.set(value, forKey: Keys.frontWindowBar)
     }
 
+    func setDrawerCapsuleAlwaysOpensDrawer(_ value: Bool) {
+        guard drawerCapsuleAlwaysOpensDrawer != value else { return }
+        drawerCapsuleAlwaysOpensDrawer = value
+        defaults.set(value, forKey: Keys.drawerCapsuleAlwaysOpensDrawer)
+    }
+
     /// Seeds "lift maximized windows clear of the taskbar" to on for a fresh install (owner 2026-09-01).
     ///
     /// **Only `AppDelegate` may call this, once.** The verdict is `InstallLineage`: a snapshot of the
@@ -591,6 +602,7 @@ private enum Keys {
     // Never read the retired com.tungsten.edge.trash.visible key.
     static let showTrash = "com.tungsten.edge.showTrash"
     static let frontWindowBar = "com.tungsten.edge.frontWindowBar"
+    static let drawerCapsuleAlwaysOpensDrawer = "com.tungsten.edge.drawerCapsule.alwaysOpensDrawer"
     /// Continuous bar height in points (since the drag-to-resize release).
     static let dockPanelHeight = "com.tungsten.edge.dockPanelHeight"
     static let windowLabelWidth = "com.tungsten.edge.windowLabelWidth.points"

@@ -25,7 +25,8 @@ struct DrawerCapsuleButton: View {
     /// 胶囊是另一棵长期存活的 hosting 根视图，漏传就会出现「条是玻璃、紧挨着的胶囊还是
     /// 毛玻璃」这种一眼可见的不一致。
     let usesLiquidGlass: Bool
-    /// Toggles the full drawer: the bottom-trailing cell, and any cell that holds no app.
+    /// Toggles the full drawer: the bottom-trailing cell, any cell that holds no app, and every
+    /// cell in drawer-button mode (`DrawerCapsuleInteraction`).
     let action: () -> Void
     /// An app cell dispatched an "open" (launch / unhide): an open drawer closes, exactly as
     /// after a tap inside it. No default — an omission would leave the drawer open.
@@ -80,6 +81,10 @@ struct DrawerCapsuleButton: View {
     /// While a card is dragged, hover gives way to the drop feedback (the drag wins).
     private var hoverEnabled: Bool { !isTaskbarLayoutChanging && dragController.draggingPayload == nil }
 
+    private var interaction: DrawerCapsuleInteraction {
+        DrawerCapsuleInteraction(alwaysOpensDrawer: settingsStore.drawerCapsuleAlwaysOpensDrawer)
+    }
+
     var body: some View {
         let ids = memberIDs
         let pageCount = DrawerCapsulePaging.pageCount(memberCount: ids.count)
@@ -94,13 +99,20 @@ struct DrawerCapsuleButton: View {
                               usesLiquidGlass: usesLiquidGlass,
                               matchesDockRefraction: true)
 
-            // Hover and press feedback move only the cell under the pointer; the outer frame
-            // (backdrop + rim) stays still.
+            // Hover and press feedback move only the cell under the pointer (in drawer-button mode
+            // the whole grid); the outer frame (backdrop + rim) stays still — growing the plate is
+            // the stash drop's feedback.
             if ids.isEmpty {
                 Image(systemName: "square.grid.2x2")
                     .font(.system(size: 20 * dockScale, weight: .medium))
                     .foregroundStyle(theme.capsuleGlyph.color)
-                    .cellFeedback(hovered: hoverEnabled && hoveredCell != nil, pressed: pressedCell != nil)
+                    .cellFeedback(hovered: hoverEnabled && hoveredCell != nil, pressed: pressedCell != nil,
+                                  hoverScale: interaction.hasAppCells
+                                      ? DrawerCapsulePreviewMetrics.hoverScale
+                                      : DrawerCapsuleInteraction.wholeGridHoverScale,
+                                  pressScale: interaction.hasAppCells
+                                      ? ChipPressDecision.pressedScale
+                                      : DrawerCapsuleInteraction.wholeGridPressScale)
             } else {
                 pagedPreview(ids: ids, pageCount: pageCount, page: page, hitPage: hitPage)
             }
@@ -161,7 +173,13 @@ struct DrawerCapsuleButton: View {
         // as the capsule allows and reaches the screen edge.
         .overlay(hitGrid(apps: apps))
         // Takes scroll events only (see `DrawerCapsuleScrollView.hitTest`); clicks fall through.
-        .overlay(DrawerCapsuleScrollReceiver(enabled: hoverEnabled && pageCount > 1) { event in
+        .overlay(DrawerCapsuleScrollReceiver(enabled: hoverEnabled && pageCount > 1 && interaction.pagesByScroll) { event in
+            // Turning paging off ends a live gesture through this handler (`finishTracking`), and
+            // its release must not settle on a later page.
+            guard interaction.pagesByScroll else {
+                pager.showFirstPage(pageCount: pageCount)
+                return
+            }
             switch event {
             case .step(let direction): pager.step(direction, pageCount: pageCount)
             case .drag(let points): pager.drag(points: points, side: capsuleSide)
@@ -175,6 +193,10 @@ struct DrawerCapsuleButton: View {
         }
         .onReceive(dragController.capsuleStashes) { _ in
             pager.showFirstPage(pageCount: pageCount)
+        }
+        // Drawer-button mode cannot turn pages, so every screen's capsule goes home at once.
+        .onChange(of: interaction.pagesByScroll) { pages in
+            if !pages { pager.showFirstPage(pageCount: pageCount) }
         }
         // MenuHostNSView takes only right / Control-clicks and lets left clicks through to the
         // cells above, so a right click anywhere on the capsule is the Tungsten menu — the
@@ -210,6 +232,7 @@ struct DrawerCapsuleButton: View {
         let hitApps = DrawerCapsulePaging.apps(page: hitPage, members: ids).count
         let expandActive = { (cell: Int?) in cell.map { $0 >= hitApps } == true }
         let appSlots = DrawerCapsulePreviewMetrics.appSlots
+        let cellsLive = interaction.hasAppCells
         // Past the last app the expand cell stays empty (no glyph) and still opens the drawer.
         return ZStack {
             ForEach(Array(ids.enumerated()), id: \.element) { index, id in
@@ -223,13 +246,18 @@ struct DrawerCapsuleButton: View {
                                      size: iconSize,
                                      bounceHeight: DrawerCapsulePreviewMetrics.bounceHeight * dockScale,
                                      isLaunching: isApp && runtime.launchingBundleIDs.contains(id))
-                    .chipPressScale(isApp ? pressedCell == slot : isMini && expandActive(pressedCell))
+                    .chipPressScale(cellsLive && (isApp ? pressedCell == slot : isMini && expandActive(pressedCell)))
                     .modifier(DrawerCapsuleFlow(index: index, position: position, side: side, unit: dockScale,
-                                                hoveredCell: hoverEnabled ? hoveredCell : nil,
+                                                hoveredCell: hoverEnabled && cellsLive ? hoveredCell : nil,
                                                 memberCount: ids.count))
             }
         }
         .frame(width: side, height: side)
+        // Drawer-button mode: the four cells answer as one, so the grid lifts and dips as a whole.
+        .cellFeedback(hovered: !cellsLive && hoverEnabled && hoveredCell != nil,
+                      pressed: !cellsLive && pressedCell != nil,
+                      hoverScale: DrawerCapsuleInteraction.wholeGridHoverScale,
+                      pressScale: DrawerCapsuleInteraction.wholeGridPressScale)
     }
 
     // MARK: Hit cells
@@ -261,19 +289,23 @@ struct DrawerCapsuleButton: View {
                 if hovering { hoveredCell = index } else if hoveredCell == index { hoveredCell = nil }
             }
             .onTapGesture {
-                guard !isMidTurn else { return }
-                if let bundleID { activate(bundleID) } else { action() }
+                switch interaction.tap(bundleID: bundleID, isMidTurn: isMidTurn) {
+                case .openApp(let id): activate(id)
+                case .toggleDrawer: action()
+                case .ignore: break
+                }
             }
-            // A tap during a launch session or a turn is a no-op, so it gets no press feedback either.
+            // A tap that is a no-op (an app cell during its launch session or a turn) gets no
+            // press feedback either.
             .chipPressGesture(
                 isPressed: Binding(
                     get: { pressedCell == index },
                     set: { pressed in
                         if pressed { pressedCell = index } else if pressedCell == index { pressedCell = nil }
                     }),
-                isEnabled: !isLaunching && !isMidTurn
+                isEnabled: interaction.pressEnabled(isLaunching: isLaunching, isMidTurn: isMidTurn)
             )
-            .help(bundleID.map { AppDisplayNameResolver.displayName(for: $0) } ?? "")
+            .help(interaction.hasAppCells ? bundleID.map { AppDisplayNameResolver.displayName(for: $0) } ?? "" : "")
     }
 
     /// Same default tap as a drawer icon: launch / bring forward / hide when frontmost.
@@ -295,10 +327,14 @@ struct DrawerCapsuleButton: View {
 
 private extension View {
     /// Hover grows the cell in place, press dips it; both settle back exactly.
-    func cellFeedback(hovered: Bool, pressed: Bool) -> some View {
-        scaleEffect(hovered ? DrawerCapsulePreviewMetrics.hoverScale : 1.0)
+    func cellFeedback(hovered: Bool,
+                      pressed: Bool,
+                      hoverScale: CGFloat,
+                      pressScale: CGFloat = ChipPressDecision.pressedScale) -> some View {
+        scaleEffect(hovered ? hoverScale : 1.0)
             .animation(.easeOut(duration: 0.12), value: hovered)
-            .chipPressScale(pressed)
+            .scaleEffect(pressed ? pressScale : 1.0)
+            .animation(pressed ? ChipPressAnimation.down : ChipPressAnimation.up, value: pressed)
     }
 }
 

@@ -557,6 +557,53 @@ final class PanelGeometryTests: XCTestCase {
         XCTAssertFalse(P.isHovered(index: 0, position: 0, hoveredCell: nil, memberCount: 4))
     }
 
+    func testCapsuleCellsActOnTheirOwnByDefault() {
+        let cells = DrawerCapsuleInteraction(alwaysOpensDrawer: false)
+        XCTAssertTrue(cells.hasAppCells)
+        XCTAssertTrue(cells.pagesByScroll)
+        XCTAssertEqual(cells.tap(bundleID: "com.example.app", isMidTurn: false), .openApp("com.example.app"))
+        XCTAssertEqual(cells.tap(bundleID: nil, isMidTurn: false), .toggleDrawer)
+        // Mid-turn an app slot shows two pages at once: dropped, whether or not it holds an app.
+        XCTAssertEqual(cells.tap(bundleID: "com.example.app", isMidTurn: true), .ignore)
+        XCTAssertEqual(cells.tap(bundleID: nil, isMidTurn: true), .ignore)
+        XCTAssertTrue(cells.pressEnabled(isLaunching: false, isMidTurn: false))
+        XCTAssertFalse(cells.pressEnabled(isLaunching: true, isMidTurn: false))
+        XCTAssertFalse(cells.pressEnabled(isLaunching: false, isMidTurn: true))
+    }
+
+    func testCapsuleInDrawerButtonModeAlwaysTogglesTheDrawer() {
+        let button = DrawerCapsuleInteraction(alwaysOpensDrawer: true)
+        XCTAssertFalse(button.hasAppCells)
+        XCTAssertFalse(button.pagesByScroll)
+        for bundleID in ["com.example.app", nil] as [String?] {
+            for isMidTurn in [false, true] {
+                XCTAssertEqual(button.tap(bundleID: bundleID, isMidTurn: isMidTurn), .toggleDrawer)
+                for isLaunching in [false, true] {
+                    XCTAssertTrue(button.pressEnabled(isLaunching: isLaunching, isMidTurn: isMidTurn))
+                }
+            }
+        }
+    }
+
+    func testCapsuleWholeGridHoverReachesNoFurtherThanOneHoveredCell() {
+        typealias M = DrawerCapsulePreviewMetrics
+        let whole = DrawerCapsuleInteraction.wholeGridHoverScale
+        XCTAssertGreaterThan(whole, 1)
+        XCTAssertLessThan(whole, M.hoverScale)
+        let wholePress = DrawerCapsuleInteraction.wholeGridPressScale
+        XCTAssertGreaterThan(wholePress, ChipPressDecision.pressedScale)
+        XCTAssertLessThan(wholePress, 1)
+        // Outer icon edge from the capsule centre, at the native height: stays within a single
+        // hovered cell's reach so the whole-grid lift never crowds the capsule rim.
+        let pitch = M.iconSize + M.gridSpacing
+        let oneCell = pitch / 2 + M.iconSize / 2 * M.hoverScale
+        let grid = (pitch / 2 + M.iconSize / 2) * whole
+        XCTAssertLessThanOrEqual(grid, oneCell)
+        for height in sampleHeights {
+            XCTAssertLessThan(grid * height.scale, height.metrics.capsuleWidth / 2, "\(height.points)pt 整体放大顶到胶囊边")
+        }
+    }
+
     func testEveryHeightLaysOutBottomAnchoredAndCentered() {
         let screen = screen(frame: CGRect(x: -1512, y: -400, width: 1512, height: 982))
         for height in sampleHeights {

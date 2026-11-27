@@ -237,6 +237,12 @@ struct SettingsWindowContent: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Section {
+                    drawerCapsuleAlwaysOpensDrawerToggle
+                        .toggleStyle(.switch)
+                } header: {
+                    Text("Drawer Settings")
+                }
+                Section {
                     fixedWindowLabelWidthToggle
                         .toggleStyle(.switch)
                     windowLabelWidthControls
@@ -249,6 +255,18 @@ struct SettingsWindowContent: View {
             settingsPane {
                 settingRow(note: fullscreenIntentNote) {
                     fullscreenIntentToggle
+                }
+                settingsSection("Drawer Settings") {
+                    settingsGroup {
+                        groupRow {
+                            Text("Clicking the drawer icon always opens the drawer")
+                        } control: {
+                            drawerCapsuleAlwaysOpensDrawerToggle
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                                .labelsHidden()
+                        }
+                    }
                 }
                 settingsSection("Customization") {
                     settingsGroup {
@@ -276,6 +294,16 @@ struct SettingsWindowContent: View {
             isOn: binding(
                 get: { store.fullscreenIntentEnabled },
                 set: store.setFullscreenIntentEnabled
+            )
+        )
+    }
+
+    private var drawerCapsuleAlwaysOpensDrawerToggle: some View {
+        Toggle(
+            "Clicking the drawer icon always opens the drawer",
+            isOn: binding(
+                get: { store.drawerCapsuleAlwaysOpensDrawer },
+                set: store.setDrawerCapsuleAlwaysOpensDrawer
             )
         )
     }
