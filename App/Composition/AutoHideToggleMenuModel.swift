@@ -52,6 +52,15 @@ enum AutoHideToggleMenuModel {
         AppSettingsStore.sliderIndexFromDelay(draft) != AppSettingsStore.sliderIndexFromDelay(applied)
     }
 
+    static func shouldPromptNativeDockRestoreOnQuit(
+        canWriteDockPreferences: Bool,
+        suppressPrompt: Bool,
+        dockState: NativeDockAutohideState?
+    ) -> Bool {
+        canWriteDockPreferences && !suppressPrompt && dockState?.enabled == true
+            && (dockState?.delay ?? -1) >= NativeDockPreferencesService.noWakeDelay
+    }
+
     /// 标题带上目标档位是有意的：它同时在提醒「你拖到的这一档现在还没生效」。
     static func nativeApplyTitle(draft: Double) -> String {
         let name = delayDisplayName(sliderIndex: AppSettingsStore.sliderIndexFromDelay(draft))

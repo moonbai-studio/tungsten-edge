@@ -6,21 +6,18 @@ typealias ShellRunner = @MainActor (_ executable: String, _ arguments: [String])
 typealias URLOpener = @MainActor (URL) -> Bool
 
 /// 系统 Dock 自动隐藏的实际状态快照。delay 为 nil = autohide-delay 键不存在（系统默认值）。
-struct NativeDockAutohideState: Equatable {
+struct NativeDockAutohideState: Equatable, Sendable {
     var enabled: Bool
     var delay: Double?
 }
 
-/// 写系统 Dock 只剩 `apply(delay:)` 一条路径（owner 2026-08-01 定）：菜单里的显隐命令已删掉，
-/// 整组由滑块 + 确认行表达——滑块能表达全部状态（常驻 / 秒数 / 不唤醒），命令是冗余的，
-/// 而它只切 `autohide` 不碰 `autohide-delay`，字面承诺的「隐藏」大于实际效果，反而误导。
-/// 一键显隐交还给系统自己的 ⌥⌘D（macOS 持有，恒生效，且沿用这里写下的延迟档）。
 @MainActor
 protocol NativeDockPreferencesServicing {
     var isAvailable: Bool { get }
     func apply(delay: Double) throws
     /// 首次引导那一屏的一次性写入：三项各自可选，**整批只重启一次 Dock**（屏幕只闪一次）。
     func apply(recommendations: NativeDockRecommendations) throws
+    func restoreAutohideToSystemDefault() async throws
     /// 系统 Dock 当前的自动隐藏状态。nil = 读不到（沙箱等），调用方回退本地存值推导。
     /// 必须读系统实际值：用户随时可用 ⌥⌘D / 系统设置改它，本地存值会过期。
     func currentAutohideState() async -> NativeDockAutohideState?
@@ -49,16 +46,19 @@ final class NativeDockPreferencesService: NativeDockPreferencesServicing {
     private let sandbox: SandboxEnvironment
     private let runner: ShellRunner
     private let autohideReader: @Sendable () -> NativeDockAutohideState?
+    private let autohideDelayExists: @Sendable () -> Bool?
     private let urlOpener: URLOpener
     private let readerQueue = DispatchQueue(label: "com.caye.macosdockcc.v2.native-dock-reader", qos: .userInitiated)
 
     init(sandbox: SandboxEnvironment = .current,
          runner: @escaping ShellRunner = NativeDockPreferencesService.runProcess,
          autohideReader: @escaping @Sendable () -> NativeDockAutohideState? = { NativeDockPreferencesService.readAutohideStateFromSystem() },
+         autohideDelayExists: @escaping @Sendable () -> Bool? = { NativeDockPreferencesService.autohideDelayExistsInSystem() },
          urlOpener: @escaping URLOpener = NativeDockPreferencesService.openURL) {
         self.sandbox = sandbox
         self.runner = runner
         self.autohideReader = autohideReader
+        self.autohideDelayExists = autohideDelayExists
         self.urlOpener = urlOpener
     }
 
@@ -66,11 +66,13 @@ final class NativeDockPreferencesService: NativeDockPreferencesServicing {
 
     func currentAutohideState() async -> NativeDockAutohideState? {
         guard isAvailable else { return nil }
-        let autohideReader = autohideReader
-        let readerQueue = readerQueue
-        return await withCheckedContinuation { continuation in
+        return await readPreferences(autohideReader)
+    }
+
+    private func readPreferences<Value: Sendable>(_ read: @escaping @Sendable () -> Value) async -> Value {
+        await withCheckedContinuation { continuation in
             readerQueue.async {
-                continuation.resume(returning: autohideReader())
+                continuation.resume(returning: read())
             }
         }
     }
@@ -99,6 +101,12 @@ final class NativeDockPreferencesService: NativeDockPreferencesServicing {
                 CFPreferencesCopyAppValue(key as CFString, domain)
             }
         )
+    }
+
+    nonisolated private static func autohideDelayExistsInSystem() -> Bool? {
+        let domain = "com.apple.dock" as CFString
+        guard CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) else { return nil }
+        return CFPreferencesCopyValue("autohide-delay" as CFString, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) != nil
     }
 
     /// 注入同步与取值动作，既隔离 CFPreferences I/O，也让同步失败等分支可直接单测。
@@ -155,6 +163,24 @@ final class NativeDockPreferencesService: NativeDockPreferencesServicing {
         for command in Self.commands(for: recommendations) {
             try runner(command.executable, command.arguments)
         }
+    }
+
+    func restoreAutohideToSystemDefault() async throws {
+        guard isAvailable else { throw NativeDockPreferencesError.sandboxed }
+        guard let delayExists = await readPreferences(autohideDelayExists) else {
+            throw NativeDockPreferencesError.couldNotReadWakeDelay
+        }
+        for command in Self.autohideWriteCommands(enabled: false) {
+            try runner(command.executable, command.arguments)
+        }
+        if delayExists {
+            do {
+                try runner("/usr/bin/defaults", ["delete", "com.apple.dock", "autohide-delay"])
+            } catch {
+                guard await readPreferences(autohideDelayExists) == false else { throw error }
+            }
+        }
+        try runner(Self.restartDockCommand.executable, Self.restartDockCommand.arguments)
     }
 
     static let restartDockCommand: (executable: String, arguments: [String]) = ("/usr/bin/killall", ["Dock"])
@@ -235,12 +261,18 @@ final class NativeDockPreferencesService: NativeDockPreferencesServicing {
 
 enum NativeDockPreferencesError: LocalizedError {
     case sandboxed
+    case writeInProgress
+    case couldNotReadWakeDelay
     case commandFailed(executable: String, status: Int32)
 
     var errorDescription: String? {
         switch self {
         case .sandboxed:
             return String(localized: "Dock settings can’t be changed directly from a sandboxed environment.")
+        case .writeInProgress:
+            return String(localized: "Dock settings are already being changed. Try again in a moment.")
+        case .couldNotReadWakeDelay:
+            return String(localized: "Couldn’t read the Dock’s wake delay. Try again.")
         case .commandFailed(let executable, let status):
             return String(format: String(localized: "%@ failed (status code %d)."), executable, status)
         }

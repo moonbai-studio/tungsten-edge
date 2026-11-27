@@ -8150,6 +8150,107 @@
         }
       }
     },
+    "Couldn’t read the Dock’s wake delay. Try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t read the Dock’s wake delay. Try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取系统 Dock 的唤醒时间，请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法讀取Dock的喚醒時間。請再試一次。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dockの呼び出し時間を読み取れませんでした。もう一度お試しください。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Weckverzögerung des Docks konnte nicht gelesen werden. Versuche es erneut."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de lire le délai de réveil du Dock. Réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se ha podido leer la demora para despertar el Dock. Inténtalo de nuevo."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo leer la demora para despertar el Dock. Vuelve a intentarlo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível ler o atraso para despertar o Dock. Tente novamente."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível ler o atraso para reativar a Dock. Tente novamente."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile leggere il ritardo di risveglio del Dock. Riprova."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock의 깨우기 지연을 읽을 수 없습니다. 다시 시도하십시오."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось прочитать задержку пробуждения Dock. Повторите попытку."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock’un uyandırma gecikmesi okunamadı. Yeniden deneyin."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock को जगाने में देरी की सेटिंग पढ़ी नहीं जा सकी। फिर कोशिश करें।"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không đọc được độ trễ đánh thức Dock. Hãy thử lại."
+          }
+        }
+      }
+    },
     "Couldn’t start a new instance of Tungsten Edge: %@\n\nYou can click Retry, or quit and open it manually from your Applications folder.": {
       "comment": "%@ 是系统返回的错误描述",
       "localizations": {
@@ -9453,6 +9554,107 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cài đặt Dock…"
+          }
+        }
+      }
+    },
+    "Dock settings are already being changed. Try again in a moment.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock settings are already being changed. Try again in a moment."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在更改系统 Dock 设置，请稍后再试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在更改Dock設定，請稍後再試。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dockの設定を変更中です。しばらくしてからもう一度お試しください。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Dock-Einstellungen werden bereits geändert. Versuche es gleich noch einmal."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les réglages du Dock sont déjà en cours de modification. Réessayez dans un instant."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya se están cambiando los ajustes del Dock. Inténtalo de nuevo en un momento."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya se está cambiando la configuración del Dock. Vuelve a intentarlo en un momento."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os ajustes do Dock já estão sendo alterados. Tente novamente em instantes."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As definições da Dock já estão a ser alteradas. Tente novamente dentro de instantes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "È già in corso una modifica delle impostazioni del Dock. Riprova tra poco."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미 Dock 설정을 변경하는 중입니다. 잠시 후 다시 시도하십시오."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройки Dock уже изменяются. Повторите попытку чуть позже."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock ayarları zaten değiştiriliyor. Biraz sonra yeniden deneyin."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock की सेटिंग्स पहले से बदली जा रही हैं। थोड़ी देर बाद फिर कोशिश करें।"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cài đặt Dock đang được thay đổi. Hãy thử lại sau giây lát."
           }
         }
       }
@@ -20507,103 +20709,103 @@
         }
       }
     },
-    "Press ⌥⌘D at any time — that’s macOS’s own shortcut for showing and hiding the Dock. You can also change this later from the Tungsten Edge menu bar item.": {
+    "Press ⌥⌘D at any time — that’s macOS’s own shortcut for showing and hiding the Dock. You can also change this later from the Tungsten Edge menu bar item. When you quit from the menu, Tungsten Edge can also ask whether to restore the Dock.": {
       "comment": "⚠️ ⌥⌘D 归 macOS 所有，钨极只把它当纯文字写、绝不注册成 keyEquivalent（会抢掉系统的）。钨极自己的全局热键是 ⌥⇧⌘D，别写混。",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Press ⌥⌘D at any time — that’s macOS’s own shortcut for showing and hiding the Dock. You can also change this later from the Tungsten Edge menu bar item."
+            "value": "Press ⌥⌘D at any time — that’s macOS’s own shortcut for showing and hiding the Dock. You can also change this later from the Tungsten Edge menu bar item. When you quit from the menu, Tungsten Edge can also ask whether to restore the Dock."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "随时按 ⌥⌘D 就能唤回来——这是 macOS 自带的 Dock 显隐快捷键。也可以之后从钨极的状态栏菜单里改。"
+            "value": "随时按 ⌥⌘D 就能唤回来——这是 macOS 自带的 Dock 显隐快捷键。也可以之后从钨极的状态栏菜单里改。从菜单退出钨极时，也可能会询问是否恢复系统 Dock。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "隨時按⌥⌘D就能叫回來——那是macOS內建的Dock顯示／隱藏快速鍵。之後也可以從選單列上的Tungsten Edge項目更改。"
+            "value": "隨時按⌥⌘D就能叫回來——那是macOS內建的Dock顯示／隱藏快速鍵。之後也可以從選單列上的Tungsten Edge項目更改。從選單結束Tungsten Edge時，也可能會詢問是否恢復Dock。"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "いつでも⌥⌘Dを押せば呼び戻せます。これはmacOS標準のDock表示/非表示のショートカットです。あとからTungsten Edgeのメニューバー項目で変更することもできます。"
+            "value": "いつでも⌥⌘Dを押せば呼び戻せます。これはmacOS標準のDock表示/非表示のショートカットです。あとからTungsten Edgeのメニューバー項目で変更することもできます。メニューからTungsten Edgeを終了するときにも、Dockを元に戻すか確認されることがあります。"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Drücke jederzeit ⌥⌘D – das ist der Kurzbefehl von macOS zum Ein- und Ausblenden des Docks. Du kannst das später auch über das Tungsten Edge-Symbol in der Menüleiste ändern."
+            "value": "Drücke jederzeit ⌥⌘D – das ist der Kurzbefehl von macOS zum Ein- und Ausblenden des Docks. Du kannst das später auch über das Tungsten Edge-Symbol in der Menüleiste ändern. Beim Beenden über das Menü kann Tungsten Edge auch fragen, ob das Dock wiederhergestellt werden soll."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Appuyez sur ⌥⌘D à tout moment — c’est le raccourci de macOS pour afficher et masquer le Dock. Vous pourrez aussi modifier ce réglage d’affichage plus tard depuis l’icône Tungsten Edge de la barre des menus."
+            "value": "Appuyez sur ⌥⌘D à tout moment — c’est le raccourci de macOS pour afficher et masquer le Dock. Vous pourrez aussi modifier ce réglage d’affichage plus tard depuis l’icône Tungsten Edge de la barre des menus. Lorsque vous quittez Tungsten Edge depuis le menu, l’app peut aussi vous proposer de rétablir le Dock."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pulsa ⌥⌘D cuando quieras: es el atajo propio de macOS para mostrar y ocultar el Dock. También puedes cambiar más adelante cómo se muestra el Dock desde el icono de Tungsten Edge en la barra de menús."
+            "value": "Pulsa ⌥⌘D cuando quieras: es el atajo propio de macOS para mostrar y ocultar el Dock. También puedes cambiar más adelante cómo se muestra el Dock desde el icono de Tungsten Edge en la barra de menús. Al salir desde el menú, Tungsten Edge también puede preguntarte si quieres restaurar el Dock."
           }
         },
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Presiona ⌥⌘D cuando quieras: es el atajo propio de macOS para mostrar y ocultar el Dock. También puedes cambiar más adelante cómo se muestra el Dock desde el ícono de Tungsten Edge en la barra de menús."
+            "value": "Presiona ⌥⌘D cuando quieras: es el atajo propio de macOS para mostrar y ocultar el Dock. También puedes cambiar más adelante cómo se muestra el Dock desde el ícono de Tungsten Edge en la barra de menús. Al salir desde el menú, Tungsten Edge también puede preguntarte si quieres restaurar el Dock."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pressione ⌥⌘D a qualquer momento para mostrar ou ocultar o Dock. Esse é o atalho padrão do macOS para essa função. Você também pode alterar essa configuração posteriormente pelo menu do Tungsten Edge na barra de menus."
+            "value": "Pressione ⌥⌘D a qualquer momento para mostrar ou ocultar o Dock. Esse é o atalho padrão do macOS para essa função. Você também pode alterar essa configuração posteriormente pelo menu do Tungsten Edge na barra de menus. Ao encerrar pelo menu, o Tungsten Edge também pode perguntar se você deseja restaurar o Dock."
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Prima ⌥⌘D a qualquer momento – é o atalho do próprio macOS para mostrar e ocultar a Dock. Também pode alterar mais tarde a forma como a Dock é mostrada, no item do Tungsten Edge na barra de menus."
+            "value": "Prima ⌥⌘D a qualquer momento – é o atalho do próprio macOS para mostrar e ocultar a Dock. Também pode alterar mais tarde a forma como a Dock é mostrada, no item do Tungsten Edge na barra de menus. Ao sair através do menu, o Tungsten Edge também pode perguntar se pretende repor a Dock."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Premi ⌥⌘D in qualsiasi momento: è la scorciatoia di macOS per mostrare e nascondere il Dock. Puoi cambiare anche in seguito come viene mostrato il Dock dall’elemento Tungsten Edge nella barra dei menu."
+            "value": "Premi ⌥⌘D in qualsiasi momento: è la scorciatoia di macOS per mostrare e nascondere il Dock. Puoi cambiare anche in seguito come viene mostrato il Dock dall’elemento Tungsten Edge nella barra dei menu. Quando esci dal menu, Tungsten Edge può anche chiederti se vuoi ripristinare il Dock."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "언제든지 ⌥⌘D를 누르십시오. macOS에서 Dock을 보이거나 가리는 기본 단축키입니다. Dock 표시 방식은 나중에 Tungsten Edge 메뉴 막대 항목에서도 변경할 수 있습니다."
+            "value": "언제든지 ⌥⌘D를 누르십시오. macOS에서 Dock을 보이거나 가리는 기본 단축키입니다. Dock 표시 방식은 나중에 Tungsten Edge 메뉴 막대 항목에서도 변경할 수 있습니다. 메뉴에서 Tungsten Edge를 종료할 때 Dock을 복원할지 묻는 메시지가 표시될 수도 있습니다."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "В любой момент можно нажать ⌥⌘D — это штатное сочетание клавиш macOS для показа и скрытия Dock. Позже настройки показа и скрытия Dock также можно изменить в меню Tungsten Edge в строке меню."
+            "value": "В любой момент можно нажать ⌥⌘D — это штатное сочетание клавиш macOS для показа и скрытия Dock. Позже настройки показа и скрытия Dock также можно изменить в меню Tungsten Edge в строке меню. При завершении через меню Tungsten Edge также может предложить восстановить Dock."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dilediğiniz zaman ⌥⌘D tuşlarına basın — bu, Dock’u gizlemek ve göstermek için macOS’in kendi kestirmesidir. Bunu daha sonra Tungsten Edge menü çubuğu öğesinden de değiştirebilirsiniz."
+            "value": "Dilediğiniz zaman ⌥⌘D tuşlarına basın — bu, Dock’u gizlemek ve göstermek için macOS’in kendi kestirmesidir. Bunu daha sonra Tungsten Edge menü çubuğu öğesinden de değiştirebilirsiniz. Menüden çıktığınızda Tungsten Edge, Dock’u geri yüklemek isteyip istemediğinizi de sorabilir."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "कभी भी ⌥⌘D दबाएँ — यह macOS का अपना शॉर्टकट है, जो Dock को दिखाता और छिपाता है। आप इसे बाद में Tungsten Edge के मेन्यू बार आइटम से भी बदल सकते हैं।"
+            "value": "कभी भी ⌥⌘D दबाएँ — यह macOS का अपना शॉर्टकट है, जो Dock को दिखाता और छिपाता है। आप इसे बाद में Tungsten Edge के मेन्यू बार आइटम से भी बदल सकते हैं। मेनू से बंद करने पर Tungsten Edge यह भी पूछ सकता है कि Dock को बहाल करना है या नहीं।"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bạn có thể nhấn ⌥⌘D bất cứ lúc nào — đó là phím tắt riêng của macOS để hiển thị và ẩn Dock. Sau này, bạn cũng có thể thay đổi cài đặt này từ mục Tungsten Edge trên thanh menu."
+            "value": "Bạn có thể nhấn ⌥⌘D bất cứ lúc nào — đó là phím tắt riêng của macOS để hiển thị và ẩn Dock. Sau này, bạn cũng có thể thay đổi cài đặt này từ mục Tungsten Edge trên thanh menu. Khi thoát từ menu, Tungsten Edge cũng có thể hỏi bạn có muốn khôi phục Dock không."
           }
         }
       }
@@ -21205,6 +21407,107 @@
           "stringUnit": {
             "state": "translated",
             "value": "Thoát Tungsten Edge"
+          }
+        }
+      }
+    },
+    "Quit Without Restoring": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit Without Restoring"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接退出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接結束"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "元に戻さず終了"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne Wiederherstellung beenden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitter sans rétablir le Dock"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salir sin restaurar"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salir sin restaurar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encerrar sem Restaurar"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sair sem repor"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esci senza ripristinare"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "복원하지 않고 종료"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завершить без восстановления"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geri Yüklemeden Çık"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बिना बहाल किए बंद करें"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thoát mà không khôi phục"
           }
         }
       }
@@ -22814,6 +23117,208 @@
           "stringUnit": {
             "state": "translated",
             "value": "Khôi phục"
+          }
+        }
+      }
+    },
+    "Restore Dock & Quit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore Dock & Quit"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复 Dock 并退出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢復Dock並結束"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dockを元に戻して終了"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock wiederherstellen und beenden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rétablir le Dock et quitter"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar el Dock y salir"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar el Dock y salir"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar o Dock e Encerrar"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repor a Dock e sair"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ripristina il Dock ed esci"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock 복원 후 종료"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановить Dock и завершить"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock’u Geri Yükle ve Çık"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock बहाल करें और बंद करें"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khôi phục Dock và thoát"
+          }
+        }
+      }
+    },
+    "Restore the Dock before quitting?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore the Dock before quitting?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出前恢复系统 Dock？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結束前要恢復系統Dock嗎？"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終了する前にDockを元に戻しますか？"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock vor dem Beenden wiederherstellen?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rétablir le Dock avant de quitter ?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Restaurar el Dock antes de salir?"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Restaurar el Dock antes de salir?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar o Dock antes de encerrar?"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repor a Dock antes de sair?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ripristinare il Dock prima di uscire?"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "종료하기 전에 Dock을 복원할까요?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановить Dock перед завершением?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çıkmadan önce Dock geri yüklensin mi?"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बंद करने से पहले Dock बहाल करें?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khôi phục Dock trước khi thoát?"
           }
         }
       }
@@ -26734,6 +27239,107 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dock (⌥⌘D để hiển thị/ẩn)"
+          }
+        }
+      }
+    },
+    "The Dock is set to hide automatically and won’t appear when you move the pointer to the bottom of the screen. When Tungsten Edge quits, there will be no Dock at the bottom. Press ⌥⌘D at any time to show or hide the Dock. If you use Tungsten Edge again, you can hide the Dock from its menu bar item.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Dock is set to hide automatically and won’t appear when you move the pointer to the bottom of the screen. When Tungsten Edge quits, there will be no Dock at the bottom. Press ⌥⌘D at any time to show or hide the Dock. If you use Tungsten Edge again, you can hide the Dock from its menu bar item."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统 Dock 已设为自动隐藏，把指针移到屏幕底部也不会出现。退出钨极后，屏幕底部将没有 Dock。随时按 ⌥⌘D 可显示或隐藏系统 Dock；以后再用钨极，也可以在状态栏菜单里重新隐藏它。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系統Dock已設為自動隱藏，將指標移到螢幕底部也不會出現。結束Tungsten Edge後，螢幕底部將不會有Dock。隨時按⌥⌘D即可顯示或隱藏Dock。日後再使用Tungsten Edge時，可從選單列選單重新隱藏Dock。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dockは自動的に非表示になる設定で、ポインタを画面の下端に移動しても表示されません。Tungsten Edgeを終了すると、画面の下端にDockが表示されなくなります。⌥⌘Dを押すと、いつでもDockの表示と非表示を切り替えられます。Tungsten Edgeを再び使うときは、メニューバーの項目からDockを非表示にできます。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Dock wird automatisch ausgeblendet und erscheint nicht, wenn du den Zeiger an den unteren Bildschirmrand bewegst. Nach dem Beenden von Tungsten Edge ist dort kein Dock sichtbar. Drücke jederzeit ⌥⌘D, um das Dock ein- oder auszublenden. Wenn du Tungsten Edge erneut verwendest, kannst du das Dock über das Menüleistensymbol wieder ausblenden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le Dock est masqué automatiquement et ne s’affiche pas lorsque vous placez le pointeur en bas de l’écran. Après avoir quitté Tungsten Edge, aucun Dock ne sera visible en bas de l’écran. Appuyez à tout moment sur ⌥⌘D pour afficher ou masquer le Dock. Si vous réutilisez Tungsten Edge, vous pourrez masquer le Dock de nouveau depuis son icône dans la barre des menus."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El Dock está configurado para ocultarse automáticamente y no aparece al mover el puntero al borde inferior de la pantalla. Al salir de Tungsten Edge, no verás ningún Dock en esa zona. Pulsa ⌥⌘D en cualquier momento para mostrar u ocultar el Dock. Si vuelves a usar Tungsten Edge, puedes volver a ocultar el Dock desde su icono en la barra de menús."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El Dock está configurado para ocultarse automáticamente y no aparece al mover el puntero al borde inferior de la pantalla. Cuando cierres Tungsten Edge, ya no verás un Dock en la parte inferior. Presiona ⌥⌘D en cualquier momento para mostrar u ocultar el Dock. Si vuelves a usar Tungsten Edge, puedes volver a ocultar el Dock desde su ícono en la barra de menús."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Dock está configurado para se ocultar automaticamente e não aparece quando você move o cursor para a parte inferior da tela. Ao encerrar o Tungsten Edge, não haverá Dock na parte inferior. Pressione ⌥⌘D a qualquer momento para mostrar ou ocultar o Dock. Se você voltar a usar o Tungsten Edge, poderá ocultar o Dock novamente pelo ícone do app na barra de menus."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Dock está configurada para se ocultar automaticamente e não aparece quando move o cursor para a parte inferior do ecrã. Ao sair do Tungsten Edge, não verá a Dock na parte inferior. Prima ⌥⌘D a qualquer momento para mostrar ou ocultar a Dock. Se voltar a usar o Tungsten Edge, pode ocultar novamente a Dock através do ícone da aplicação na barra de menus."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il Dock è impostato per nascondersi automaticamente e non compare quando sposti il puntatore sul bordo inferiore dello schermo. Quando esci da Tungsten Edge, non vedrai più alcun Dock in basso. Premi ⌥⌘D in qualsiasi momento per mostrare o nascondere il Dock. Se usi di nuovo Tungsten Edge, puoi nascondere nuovamente il Dock dalla relativa icona nella barra dei menu."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock은 자동으로 가려지도록 설정되어 있으며, 포인터를 화면 하단으로 이동해도 나타나지 않습니다. Tungsten Edge를 종료하면 화면 하단에 Dock이 표시되지 않습니다. 언제든지 ⌥⌘D를 눌러 Dock을 보거나 가릴 수 있습니다. Tungsten Edge를 다시 사용할 때는 메뉴 막대 아이콘에서 Dock을 다시 가릴 수 있습니다."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для Dock включено автоматическое скрытие. Он не появляется, когда указатель перемещается к нижнему краю экрана. После завершения Tungsten Edge внизу экрана не будет видно Dock. Нажмите ⌥⌘D в любое время, чтобы показать или скрыть Dock. Если вы снова воспользуетесь Tungsten Edge, вы сможете скрыть Dock через значок приложения в строке меню."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock otomatik olarak gizlenecek şekilde ayarlandı ve imleci ekranın alt kenarına götürdüğünüzde görünmez. Tungsten Edge’den çıkınca ekranın altında Dock görünmez. Dock’u göstermek veya gizlemek için istediğiniz zaman ⌥⌘D’ye basabilirsiniz. Tungsten Edge’i yeniden kullanırsanız menü çubuğundaki simgesinden Dock’u tekrar gizleyebilirsiniz."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock अपने आप छिपने के लिए सेट है और पॉइंटर को स्क्रीन के निचले किनारे पर ले जाने पर भी नहीं दिखता। Tungsten Edge बंद करने के बाद स्क्रीन के नीचे कोई Dock नहीं दिखेगा। Dock को दिखाने या छिपाने के लिए कभी भी ⌥⌘D दबाएँ। Tungsten Edge का फिर से उपयोग करने पर आप उसके मेनू बार आइकन से Dock को दोबारा छिपा सकते हैं।"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock được đặt ở chế độ tự động ẩn và không hiện khi bạn di chuyển con trỏ xuống cạnh dưới màn hình. Sau khi thoát Tungsten Edge, Dock sẽ không xuất hiện ở đó. Bạn có thể nhấn ⌥⌘D bất cứ lúc nào để hiển thị hoặc ẩn Dock. Khi dùng lại Tungsten Edge, bạn có thể ẩn Dock từ biểu tượng của ứng dụng trên thanh menu."
           }
         }
       }

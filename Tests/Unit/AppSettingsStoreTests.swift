@@ -4,6 +4,42 @@ import XCTest
 
 @MainActor
 final class AppSettingsStoreTests: XCTestCase {
+    func testSuppressQuitRestorePromptIsNotRegisteredAndPersistsWhenChanged() {
+        let key = "com.tungsten.edge.nativeDock.suppressQuitRestorePrompt"
+        let defaults = makeDefaults()
+        let store = AppSettingsStore(defaults: defaults)
+        XCTAssertFalse(store.suppressQuitRestorePrompt)
+        XCTAssertNil(defaults.object(forKey: key))
+
+        store.setSuppressQuitRestorePrompt(true)
+        XCTAssertEqual(defaults.object(forKey: key) as? Bool, true)
+        XCTAssertTrue(AppSettingsStore(defaults: defaults).suppressQuitRestorePrompt)
+
+        store.setSuppressQuitRestorePrompt(false)
+        XCTAssertFalse(AppSettingsStore(defaults: defaults).suppressQuitRestorePrompt)
+    }
+
+    func testQuitRestorePromptRequiresWritableNeverWakeDockAndNoOptOut() {
+        let cases: [(writable: Bool, suppressed: Bool, state: NativeDockAutohideState?, expected: Bool)] = [
+            (true, false, .init(enabled: true, delay: 999), true),
+            (true, false, .init(enabled: true, delay: 1000), true),
+            (true, false, .init(enabled: true, delay: 998.9), false),
+            (true, false, .init(enabled: true, delay: 0.5), false),
+            (true, false, .init(enabled: true, delay: nil), false),
+            (true, false, .init(enabled: false, delay: 999), false),
+            (true, false, nil, false),
+            (false, false, .init(enabled: true, delay: 999), false),
+            (true, true, .init(enabled: true, delay: 999), false),
+        ]
+        for testCase in cases {
+            XCTAssertEqual(AutoHideToggleMenuModel.shouldPromptNativeDockRestoreOnQuit(
+                canWriteDockPreferences: testCase.writable,
+                suppressPrompt: testCase.suppressed,
+                dockState: testCase.state
+            ), testCase.expected, "\(testCase)")
+        }
+    }
+
     func testWindowLabelSizingDefaultsAndPersistence() {
         let defaults = makeDefaults()
         defaults.set("large", forKey: "com.tungsten.edge.dockSize")
@@ -466,6 +502,114 @@ final class AppSettingsStoreTests: XCTestCase {
         XCTAssertFalse(service.isAvailable)
         XCTAssertThrowsError(try service.apply(delay: 0.5))
         XCTAssertFalse(didRun)
+    }
+
+    func testNativeDockRestoreWritesOnlyAutohideAndDeletesDelayWhenPresent() async throws {
+        for delayExists in [true, false] {
+            var commands: [[String]] = []
+            let service = NativeDockPreferencesService(
+                sandbox: SandboxEnvironment(isSandboxed: false),
+                runner: { executable, arguments in commands.append([executable] + arguments) },
+                autohideDelayExists: { delayExists }
+            )
+
+            try await service.restoreAutohideToSystemDefault()
+
+            var expected = [["/usr/bin/defaults", "write", "com.apple.dock", "autohide", "-bool", "false"]]
+            if delayExists {
+                expected.append(["/usr/bin/defaults", "delete", "com.apple.dock", "autohide-delay"])
+            }
+            expected.append(["/usr/bin/killall", "Dock"])
+            XCTAssertEqual(commands, expected)
+        }
+    }
+
+    func testNativeDockRestoreDoesNotRunWhenWakeDelayExistenceIsUnreadable() async {
+        var commands: [[String]] = []
+        let service = NativeDockPreferencesService(
+            sandbox: SandboxEnvironment(isSandboxed: false),
+            runner: { executable, arguments in commands.append([executable] + arguments) },
+            autohideDelayExists: { nil }
+        )
+
+        do {
+            try await service.restoreAutohideToSystemDefault()
+            XCTFail("Expected an unreadable wake delay error")
+        } catch NativeDockPreferencesError.couldNotReadWakeDelay {
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        XCTAssertTrue(commands.isEmpty)
+    }
+
+    func testNativeDockRestoreIgnoresDeleteFailureWhenDelayIsAlreadyGone() async throws {
+        let delay = NativeDockDelayPresence()
+        var commands: [[String]] = []
+        let service = NativeDockPreferencesService(
+            sandbox: SandboxEnvironment(isSandboxed: false),
+            runner: { executable, arguments in
+                commands.append([executable] + arguments)
+                if arguments.first == "delete" {
+                    delay.remove()
+                    throw NativeDockPreferencesError.commandFailed(executable: executable, status: 1)
+                }
+            },
+            autohideDelayExists: { delay.exists }
+        )
+
+        try await service.restoreAutohideToSystemDefault()
+
+        XCTAssertEqual(commands, [
+            ["/usr/bin/defaults", "write", "com.apple.dock", "autohide", "-bool", "false"],
+            ["/usr/bin/defaults", "delete", "com.apple.dock", "autohide-delay"],
+            ["/usr/bin/killall", "Dock"],
+        ])
+    }
+
+    func testNativeDockRestoreDoesNotRunWhenSandboxed() async {
+        var commands: [[String]] = []
+        let service = NativeDockPreferencesService(
+            sandbox: SandboxEnvironment(isSandboxed: true),
+            runner: { executable, arguments in commands.append([executable] + arguments) },
+            autohideDelayExists: { true }
+        )
+
+        do {
+            try await service.restoreAutohideToSystemDefault()
+            XCTFail("Expected a sandboxed error")
+        } catch NativeDockPreferencesError.sandboxed {
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        XCTAssertTrue(commands.isEmpty)
+    }
+
+    func testNativeDockRestorePropagatesDeleteFailureWhenDelayStillExists() async {
+        var commands: [[String]] = []
+        let service = NativeDockPreferencesService(
+            sandbox: SandboxEnvironment(isSandboxed: false),
+            runner: { executable, arguments in
+                commands.append([executable] + arguments)
+                if arguments.first == "delete" {
+                    throw NativeDockPreferencesError.commandFailed(executable: executable, status: 1)
+                }
+            },
+            autohideDelayExists: { true }
+        )
+
+        do {
+            try await service.restoreAutohideToSystemDefault()
+            XCTFail("Expected the delete failure")
+        } catch NativeDockPreferencesError.commandFailed(let executable, let status) {
+            XCTAssertEqual(executable, "/usr/bin/defaults")
+            XCTAssertEqual(status, 1)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        XCTAssertEqual(commands, [
+            ["/usr/bin/defaults", "write", "com.apple.dock", "autohide", "-bool", "false"],
+            ["/usr/bin/defaults", "delete", "com.apple.dock", "autohide-delay"],
+        ])
     }
 
     @MainActor
@@ -1629,6 +1773,23 @@ final class AppSettingsStoreTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
         return defaults
+    }
+}
+
+private final class NativeDockDelayPresence: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isPresent = true
+
+    var exists: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return isPresent
+    }
+
+    func remove() {
+        lock.lock()
+        defer { lock.unlock() }
+        isPresent = false
     }
 }
 

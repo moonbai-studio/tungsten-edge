@@ -32,6 +32,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private var pendingUpdateSubscription: AnyCancellable?
     private var systemTruthRefreshTask: Task<Void, Never>?
     private var isMenuOpen = false
+    private var quitInFlight = false
     private var isPreparedForTaskbarPresentation = false
     /// 本次菜单是不是从任务条右键弹出来的。菜单锚在任务条上沿，任务条一缩它就悬空了，
     /// 所以这条路径下**不做实时预览**（owner 2026-08-03）；状态栏图标那条不受影响。
@@ -762,9 +763,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         NSWorkspace.shared.open(url)
     }
 
-
-    /// 系统 Dock 的唯一写入路径。先收菜单——写入以 `killall Dock` 收尾，
-    /// 菜单不该在系统 Dock 重启时还开着；下一轮再执行。
+    /// Close the menu before scheduling the write for the next turn: it ends with
+    /// `killall Dock`, and the menu should not stay open while the system Dock restarts.
     private func scheduleNativeDockWrite(target: Double) {
         menu.cancelTrackingWithoutAnimation()
         Task { @MainActor [weak self] in
@@ -806,7 +806,51 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.cancelTrackingWithoutAnimation()
         DispatchQueue.main.async { [onShowSettings] in onShowSettings() }
     }
-    @objc private func quit() { onQuit() }
+    @objc private func quit() {
+        guard !quitInFlight else { return }
+        quitInFlight = true
+        menu.cancelTrackingWithoutAnimation()
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.quitInFlight = false }
+            await self.quitFromMenu()
+        }
+    }
+
+    private func quitFromMenu() async {
+        guard await settingsCoordinator.shouldPromptNativeDockRestoreOnQuit() else {
+            onQuit()
+            return
+        }
+
+        while true {
+            let alert = NSAlert()
+            alert.messageText = String(localized: "Restore the Dock before quitting?")
+            alert.informativeText = String(localized: "The Dock is set to hide automatically and won’t appear when you move the pointer to the bottom of the screen. When Tungsten Edge quits, there will be no Dock at the bottom. Press ⌥⌘D at any time to show or hide the Dock. If you use Tungsten Edge again, you can hide the Dock from its menu bar item.")
+            alert.addButton(withTitle: String(localized: "Restore Dock & Quit"))
+            alert.addButton(withTitle: String(localized: "Quit Without Restoring")).keyEquivalent = ""
+            alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}"
+            alert.showsSuppressionButton = true
+
+            switch Self.runModalInForeground(alert) {
+            case .alertFirstButtonReturn:
+                let outcome = await settingsCoordinator.restoreNativeDockAutohide()
+                if let error = outcome.error {
+                    presentError(title: String(localized: "Couldn’t Change Dock Settings"), message: error.localizedDescription)
+                    continue
+                }
+                onQuit()
+            case .alertSecondButtonReturn:
+                if alert.suppressionButton?.state == .on {
+                    store.setSuppressQuitRestorePrompt(true)
+                }
+                onQuit()
+            default:
+                break
+            }
+            return
+        }
+    }
 }
 
 /// Puts a glass icon in front of menu rows and draws it white while its row is highlighted (a
