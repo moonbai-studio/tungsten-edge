@@ -4,6 +4,14 @@ import SwiftUI
 
 @MainActor
 final class StatusMenuController: NSObject, NSMenuDelegate {
+    enum QuitChoice: Sendable {
+        case restore
+        case quitWithoutRestoring(suppressPrompt: Bool)
+        case cancel
+    }
+
+    typealias TerminationScheduler = (@escaping @MainActor () -> Void) -> Void
+
     private let store: AppSettingsStore
     private let settingsCoordinator: SettingsCoordinator
     // 闭包注入而非直接依赖 PermissionService：测试 target 编译本文件但不含 PermissionService.swift。
@@ -15,7 +23,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     /// 任务条会从弹出的菜单底下缩掉（同 `folderPopupOpen`）。走闭包是因为
     /// `PanelCoordinator` 在权限引导完成前根本不存在。
     private let onMenuVisibilityChanged: (Bool) -> Void
-    private let onQuit: () -> Void
+    private let onQuit: TerminationScheduler
+    private let promptQuit: @MainActor () async -> QuitChoice
+    private let showError: @MainActor (String, String) async -> Void
     /// 当前显隐快捷键的展示字形。走闭包现取：用户改键后组标题要在下次打开时跟着变。
     private let hotKeyGlyphs: () -> String
     // 闭包注入：注册状态归 AppDelegate 持有的 GlobalHotKeyMonitor，菜单每次刷新时现查。
@@ -32,6 +42,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private var pendingUpdateSubscription: AnyCancellable?
     private var systemTruthRefreshTask: Task<Void, Never>?
     private var isMenuOpen = false
+    private(set) var quitInFlight = false
     private var isPreparedForTaskbarPresentation = false
     /// 本次菜单是不是从任务条右键弹出来的。菜单锚在任务条上沿，任务条一缩它就悬空了，
     /// 所以这条路径下**不做实时预览**（owner 2026-08-03）；状态栏图标那条不受影响。
@@ -103,10 +114,12 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
          onExportDebugSnapshot: @escaping () -> Void,
          onShowSettings: @escaping () -> Void,
          onMenuVisibilityChanged: @escaping (Bool) -> Void = { _ in },
-         onQuit: @escaping () -> Void,
+         onQuit: @escaping TerminationScheduler,
          hotKeyGlyphs: @escaping () -> String,
          isToggleHotKeyRegistered: @escaping () -> Bool = { false },
-         connectedScreens: @escaping () -> [(uuid: String, title: String)] = { [] }) {
+         connectedScreens: @escaping () -> [(uuid: String, title: String)] = { [] },
+         promptQuit: @escaping @MainActor () async -> QuitChoice = StatusMenuController.presentQuitPrompt,
+         showError: @escaping @MainActor (String, String) async -> Void = StatusMenuController.presentError) {
         self.store = store
         self.settingsCoordinator = settingsCoordinator
         self.isAccessibilityTrusted = isAccessibilityTrusted
@@ -115,6 +128,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         self.onShowSettings = onShowSettings
         self.onMenuVisibilityChanged = onMenuVisibilityChanged
         self.onQuit = onQuit
+        self.promptQuit = promptQuit
+        self.showError = showError
         self.hotKeyGlyphs = hotKeyGlyphs
         self.isToggleHotKeyRegistered = isToggleHotKeyRegistered
         self.connectedScreens = connectedScreens
@@ -510,10 +525,12 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     @objc private func openNativeDockSettings() {
         guard settingsCoordinator.openNativeDockSettings() else {
-            presentError(
-                title: String(localized: "Can’t Open Dock Settings"),
-                message: String(localized: "Open System Settings and go to Desktop & Dock (on macOS 12, Dock & Menu Bar).")
-            )
+            Task { @MainActor in
+                await showError(
+                    String(localized: "Can’t Open Dock Settings"),
+                    String(localized: "Open System Settings and go to Desktop & Dock (on macOS 12, Dock & Menu Bar).")
+                )
+            }
             return
         }
     }
@@ -696,7 +713,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     @objc private func toggleLaunchAtLogin() {
         guard let enable = LaunchAtLoginMenuModel.requestedEnabledValue(afterSelecting: settingsCoordinator.launchAtLoginState) else { return }
         if case .failure(let error) = settingsCoordinator.setLaunchAtLogin(enable) {
-            presentError(title: String(localized: "Couldn’t Change Open at Login"), message: error.localizedDescription)
+            let message = error.localizedDescription
+            Task { @MainActor in
+                await showError(String(localized: "Couldn’t Change Open at Login"), message)
+            }
         }
         refreshCheckmarks()
     }
@@ -762,9 +782,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         NSWorkspace.shared.open(url)
     }
 
-
-    /// 系统 Dock 的唯一写入路径。先收菜单——写入以 `killall Dock` 收尾，
-    /// 菜单不该在系统 Dock 重启时还开着；下一轮再执行。
+    /// Close the menu before scheduling the write for the next turn: it ends with
+    /// `killall Dock`, and the menu should not stay open while the system Dock restarts.
     private func scheduleNativeDockWrite(target: Double) {
         menu.cancelTrackingWithoutAnimation()
         Task { @MainActor [weak self] in
@@ -773,18 +792,20 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             self.nativeDockSliderView.sync(delay: outcome.resolvedDelay)
             self.nativeDockApplyItem.isHidden = true
             if let error = outcome.error {
-                self.presentError(title: String(localized: "Couldn’t Change Dock Settings"), message: error.localizedDescription)
+                await self.showError(String(localized: "Couldn’t Change Dock Settings"), error.localizedDescription)
             }
         }
     }
 
-    private func presentError(title: String, message: String) {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = title
-        alert.informativeText = message
-        alert.addButton(withTitle: String(localized: "OK"))
-        Self.runModalInForeground(alert)
+    private static func presentError(title: String, message: String) async {
+        await MainRunLoop.run {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = title
+            alert.informativeText = message
+            alert.addButton(withTitle: String(localized: "OK"))
+            _ = Self.runModalInForeground(alert)
+        }
     }
 
     /// 钨极是 `.accessory` 应用（无程序坞图标）。这类应用直接 `runModal()` 时**不会**把自己
@@ -806,7 +827,65 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.cancelTrackingWithoutAnimation()
         DispatchQueue.main.async { [onShowSettings] in onShowSettings() }
     }
-    @objc private func quit() { onQuit() }
+    @objc private func quit() {
+        Task { @MainActor [weak self] in
+            await self?.quitFromMenu()
+        }
+    }
+
+    func quitFromMenu() async {
+        guard !quitInFlight else { return }
+        quitInFlight = true
+        menu.cancelTrackingWithoutAnimation()
+        guard await settingsCoordinator.shouldPromptNativeDockRestoreOnQuit() else {
+            scheduleTermination()
+            return
+        }
+
+        while true {
+            switch await promptQuit() {
+            case .restore:
+                let outcome = await settingsCoordinator.restoreNativeDockAutohide()
+                if let error = outcome.error {
+                    await showError(String(localized: "Couldn’t Change Dock Settings"), error.localizedDescription)
+                    continue
+                }
+                scheduleTermination()
+            case .quitWithoutRestoring(let suppressPrompt):
+                if suppressPrompt {
+                    store.setSuppressQuitRestorePrompt(true)
+                }
+                scheduleTermination()
+            case .cancel:
+                quitInFlight = false
+            }
+            return
+        }
+    }
+
+    private func scheduleTermination() {
+        onQuit { [weak self] in self?.quitInFlight = false }
+    }
+
+    private static func presentQuitPrompt() async -> QuitChoice {
+        await MainRunLoop.run {
+            let alert = NSAlert()
+            alert.messageText = String(localized: "Restore System Dock Settings?")
+            alert.addButton(withTitle: String(localized: "Restore Dock & Quit"))
+            alert.addButton(withTitle: String(localized: "Quit Without Restoring")).keyEquivalent = ""
+            alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}"
+            alert.showsSuppressionButton = true
+
+            switch Self.runModalInForeground(alert) {
+            case .alertFirstButtonReturn:
+                return .restore
+            case .alertSecondButtonReturn:
+                return .quitWithoutRestoring(suppressPrompt: alert.suppressionButton?.state == .on)
+            default:
+                return .cancel
+            }
+        }
+    }
 }
 
 /// Puts a glass icon in front of menu rows and draws it white while its row is highlighted (a

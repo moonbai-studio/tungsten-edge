@@ -158,6 +158,7 @@ final class AppSettingsStore: ObservableObject {
     private(set) var lastEnabledNativeDockAutoHideDelay: Double
 
     var nativeDockAutoHideEnabled: Bool { nativeDockAutoHideDelay != Self.neverHideDelay }
+    var suppressQuitRestorePrompt: Bool { defaults.bool(forKey: Keys.suppressQuitRestorePrompt) }
     var edgeAutoHideEnabled: Bool { edgeAutoHideDelay != Self.neverHideDelay }
     var taskbarPerDisplaySeedPending: Bool {
         defaults.bool(forKey: Keys.taskbarScreenPerDisplaySeedPending)
@@ -497,6 +498,10 @@ final class AppSettingsStore: ObservableObject {
         defaults.set(snapped, forKey: Keys.nativeDockAutoHideDelay)
     }
 
+    func setSuppressQuitRestorePrompt(_ value: Bool) {
+        defaults.set(value, forKey: Keys.suppressQuitRestorePrompt)
+    }
+
     // 系统 Dock 组刻意不提供盲翻的 toggle 方法：系统状态可被外部改（⌥⌘D / 系统设置），
     // 盲翻本地存值会在两者脱节时翻错方向。菜单里的显隐命令已于 2026-08-01 删除，
     // 整组改由滑块 + 确认行表达，翻转这件事交还给系统自己的 ⌥⌘D。
@@ -635,6 +640,7 @@ private enum Keys {
     static let nativeDockAutoHideEnabled = "com.tungsten.edge.autoHide.nativeDock.enabled"
     static let nativeDockAutoHideDelay = "com.tungsten.edge.autoHide.nativeDock.delay"
     static let nativeDockAutoHideLastEnabledDelay = "com.tungsten.edge.autoHide.nativeDock.lastEnabledDelay"
+    static let suppressQuitRestorePrompt = "com.tungsten.edge.nativeDock.suppressQuitRestorePrompt"
     static let edgeAutoHideEnabled = "com.tungsten.edge.autoHide.edge.enabled"
     static let edgeAutoHideDelay = "com.tungsten.edge.autoHide.edge.delay"
     static let edgeAutoHideLastEnabledDelay = "com.tungsten.edge.autoHide.edge.lastEnabledDelay"

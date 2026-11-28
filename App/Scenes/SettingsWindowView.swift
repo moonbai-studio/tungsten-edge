@@ -618,7 +618,7 @@ struct SettingsWindowContent: View {
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", "sleep 0.5; /usr/bin/open \"$0\"", Bundle.main.bundleURL.path]
         try? process.run()
-        NSApp.terminate(nil)
+        AppDelegate.requestTermination()
     }
 
     /// 显隐任务条快捷键：录制框 + 自定义过才出现的「恢复默认」。行高恒定

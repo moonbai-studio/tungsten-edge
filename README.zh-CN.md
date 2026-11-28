@@ -87,6 +87,17 @@ brew install --cask tungsten-edge
 > 钨极已进入 Homebrew 官方 cask 源。以前的写法
 > `brew install --cask moonbai-studio/tungsten-edge/tungsten-edge` 仍然能用，装的也是官方这份。
 
+## 卸载
+
+- **钨极还在运行：** 在屏幕顶部的钨极状态栏菜单里点「退出 Tungsten Edge 钨极」。如果弹出询问，选「恢复 Dock 并退出」。然后把钨极拖进废纸篓；用 Homebrew 安装的，也可以运行 `brew uninstall --cask tungsten-edge`。
+- **钨极已经删掉：** 如果系统 Dock 仍然隐藏，打开「终端」，运行下面这一行，把自动隐藏设置恢复为系统默认：
+
+  ```bash
+  defaults write com.apple.dock autohide -bool false; defaults delete com.apple.dock autohide-delay 2>/dev/null; killall Dock
+  ```
+
+  按 **⌥⌘D** 可以立刻让 Dock 出现，但不会重置唤醒时间（例如「不唤醒」）。运行上面的命令才会清除自定义唤醒时间并关闭自动隐藏。
+
 ## 开启辅助功能权限
 
 钨极从 **v0.9.0 起已通过 Apple 签名与公证**，双击就能打开，不再需要右键放行。

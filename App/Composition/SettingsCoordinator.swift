@@ -207,6 +207,17 @@ final class SettingsCoordinator: ObservableObject {
 
     // MARK: 系统 Dock
 
+    func shouldPromptNativeDockRestoreOnQuit() async -> Bool {
+        let canWrite = nativeDockPreferencesService.isAvailable
+        let suppressPrompt = store.suppressQuitRestorePrompt
+        let state = canWrite && !suppressPrompt ? await nativeDockPreferencesService.currentAutohideState() : nil
+        return AutoHideToggleMenuModel.shouldPromptNativeDockRestoreOnQuit(
+            canWriteDockPreferences: canWrite,
+            suppressPrompt: suppressPrompt,
+            dockState: state
+        )
+    }
+
     /// 只改本地镜像让 UI 对齐系统真值，**绝不反向应用**——展示一次设置界面
     /// 不该招来一次 `killall Dock`。写入期间不发起竞争读取；迟到的旧读取由代次丢弃。
     /// 返回 false 表示本次结果未被接受，调用方不得据此刷新在屏 UI。
@@ -239,14 +250,6 @@ final class SettingsCoordinator: ObservableObject {
         return store.nativeDockAutoHideDelay
     }
 
-    /// 系统 Dock 的**唯一**写入路径。
-    ///
-    /// `previous` 不由界面传进来：草稿摊在屏幕上的这段时间里，用户随时可能用 ⌥⌘D 或
-    /// 系统设置改掉真值，界面手里那个起点早就过期了。所以写之前先重读一次系统真值。
-    ///
-    /// defaults + killall 是多步非事务序列，写完一律重读系统真值再决定镜像落什么
-    /// （四象限见 `AutoHideToggleMenuModel.resolvedStoreDelay`）。这里**不弹窗**：
-    /// 弹窗归调用方，两套界面的弹法不一样（菜单用 NSAlert，设置窗口用附着式 alert）。
     func applyNativeDock(target: Double) async -> NativeDockApplyOutcome {
         await applyNativeDock(recommendations: NativeDockRecommendations(
             autoHideDelay: target,
@@ -259,10 +262,34 @@ final class SettingsCoordinator: ObservableObject {
     /// 引导那一屏的批量写入。**四象限回读只对 `autohide` 那一半负责**：只勾了 autohide 以外几项时
     /// 一次系统状态都不读、镜像一个字不动——没动 autohide 就没有「写完之后它变成什么」可解析。
     func applyNativeDock(recommendations: NativeDockRecommendations) async -> NativeDockApplyOutcome {
+        await writeNativeDock(autohideTarget: recommendations.autoHideDelay) {
+            try nativeDockPreferencesService.apply(recommendations: recommendations)
+        }
+    }
+
+    func restoreNativeDockAutohide() async -> NativeDockApplyOutcome {
+        await writeNativeDock(autohideTarget: AppSettingsStore.neverHideDelay) {
+            try await nativeDockPreferencesService.restoreAutohideToSystemDefault()
+        }
+    }
+
+    /// For autohide writes, reread the system state to derive `previous` instead of taking it
+    /// from the UI: users can change it at any time with ⌥⌘D or in System Settings.
+    /// Return errors without showing an alert; presentation belongs to the caller.
+    private func writeNativeDock(
+        autohideTarget: Double?,
+        write: () async throws -> Void
+    ) async -> NativeDockApplyOutcome {
         guard nativeDockPreferencesService.isAvailable else {
             return NativeDockApplyOutcome(
                 resolvedDelay: store.nativeDockAutoHideDelay,
                 error: NativeDockPreferencesError.sandboxed
+            )
+        }
+        guard !nativeDockWriteInFlight else {
+            return NativeDockApplyOutcome(
+                resolvedDelay: store.nativeDockAutoHideDelay,
+                error: NativeDockPreferencesError.writeInProgress
             )
         }
 
@@ -271,19 +298,19 @@ final class SettingsCoordinator: ObservableObject {
         defer { nativeDockWriteInFlight = false }
 
         var previous: Double?
-        if recommendations.autoHideDelay != nil {
+        if autohideTarget != nil {
             let previousState = await nativeDockPreferencesService.currentAutohideState()
             previous = reconcileNativeDockMirror(using: previousState)
         }
 
         var writeError: Error?
         do {
-            try nativeDockPreferencesService.apply(recommendations: recommendations)
+            try await write()
         } catch {
             writeError = error
         }
 
-        guard let target = recommendations.autoHideDelay, let previous else {
+        guard let target = autohideTarget, let previous else {
             return NativeDockApplyOutcome(resolvedDelay: store.nativeDockAutoHideDelay, error: writeError)
         }
 

@@ -88,6 +88,17 @@ brew install --cask tungsten-edge
 > Tungsten Edge is in the official Homebrew cask registry. The older command
 > `brew install --cask moonbai-studio/tungsten-edge/tungsten-edge` still works and installs the same official cask.
 
+## Uninstall
+
+- **Tungsten Edge is still running:** Choose **Quit Tungsten Edge** from its menu bar icon. If prompted, choose **Restore Dock & Quit**. Then move Tungsten Edge to the Trash, or run `brew uninstall --cask tungsten-edge` if you installed it with Homebrew.
+- **You’ve already removed Tungsten Edge:** If the Dock is still hidden, open Terminal and run this line to restore the default auto-hide settings:
+
+  ```bash
+  defaults write com.apple.dock autohide -bool false; defaults delete com.apple.dock autohide-delay 2>/dev/null; killall Dock
+  ```
+
+  Pressing **⌥⌘D** can bring the Dock back immediately, but it won’t clear the wake delay. The command above clears it and turns off auto-hide.
+
 ## Grant Accessibility permission
 
 As of **v0.9.0 Tungsten Edge is signed and notarized by Apple**, so it opens with a plain
