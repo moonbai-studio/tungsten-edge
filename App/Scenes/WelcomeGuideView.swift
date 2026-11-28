@@ -15,13 +15,13 @@ struct WelcomeGuideWindowContent: View {
     }
 }
 
-/// 首次运行的一次性引导：把系统 Dock 让给钨极的三条推荐设置。
+/// 首次运行的一次性引导：把系统 Dock 让给钨极的四条推荐设置。
 ///
-/// 三条同属「系统 Dock 该怎么配合钨极」这**一件**事，所以放同一屏（owner 2026-08-28 定，
+/// 四条同属「系统 Dock 该怎么配合钨极」这**一件**事，所以放同一屏（owner 2026-08-28 定，
 /// 扩展了 2026-08-20「一屏只讲一件事」——那条挡的是把 Dock 和抽屉两个不相干主题塞一起）。
 /// 抽屉空状态的可发现性仍然是另一件事，有它自己的待办卡，不塞进来。
 ///
-/// 三条各自可勾：这是在写别人的系统偏好，用户该能只要 Dock 隐藏、不改最小化动画。
+/// 各条各自可勾：这是在写别人的系统偏好，用户该能只要 Dock 隐藏、不改最小化动画。
 ///
 /// ⚠️ **这一屏的「素」是 owner 2026-08-28 看过实机后一步步定的，不是没做完**：说明性文字
 /// （副标题、开头总述、每条勾选下面的灰色注解）一条不留，标题左边的图标去掉，⌥⌘D 那段的
@@ -79,6 +79,9 @@ struct WelcomeGuideView: View {
             Toggle("Hide the Dock (auto-hide, and don’t wake it at the bottom edge)", isOn: $selection.hidesDock)
             Toggle("Use the scale effect when minimizing", isOn: $selection.usesScaleMinimizeEffect)
             Toggle("Minimize windows into their app icon", isOn: $selection.minimizesIntoAppIcon)
+            // Everything is inside the label because this screen has no per-option notes:
+            // the main clause names what is lost, the parenthetical why and what is not.
+            Toggle("Turn off Dock icon bounce alerts (keeps the hidden Dock from popping up; notifications still work)", isOn: $selection.stopsAttentionBounce)
         }
     }
 

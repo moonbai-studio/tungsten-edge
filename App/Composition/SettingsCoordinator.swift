@@ -251,11 +251,12 @@ final class SettingsCoordinator: ObservableObject {
         await applyNativeDock(recommendations: NativeDockRecommendations(
             autoHideDelay: target,
             minimizeEffectScale: false,
-            minimizeIntoAppIcon: false
+            minimizeIntoAppIcon: false,
+            disableAttentionBounce: false
         ))
     }
 
-    /// 引导那一屏的批量写入。**四象限回读只对 `autohide` 那一半负责**：只勾了最小化两项时
+    /// 引导那一屏的批量写入。**四象限回读只对 `autohide` 那一半负责**：只勾了 autohide 以外几项时
     /// 一次系统状态都不读、镜像一个字不动——没动 autohide 就没有「写完之后它变成什么」可解析。
     func applyNativeDock(recommendations: NativeDockRecommendations) async -> NativeDockApplyOutcome {
         guard nativeDockPreferencesService.isAvailable else {

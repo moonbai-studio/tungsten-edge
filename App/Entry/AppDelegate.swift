@@ -414,7 +414,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// （owner 2026-08-20 定的推荐档位）。
     ///
     /// 走 `applyNativeDock(recommendations:)` 这个唯一写入口，四象限回读和镜像同步都是白拿的；
-    /// 别在这里另起一条 defaults 写入。三条合成一次 `killall Dock`，屏幕只闪一次。
+    /// 别在这里另起一条 defaults 写入。几条合成一次 `killall Dock`，屏幕只闪一次。
     private func applyWelcomeSelection(_ selection: WelcomeGuideSelection) {
         settingsStore.setHasSeenWelcome(true)
         closeWelcomeWindow()

@@ -16294,6 +16294,107 @@
         }
       }
     },
+    "Turn off Dock icon bounce alerts (keeps the hidden Dock from popping up; notifications still work)": {
+      "comment": "首次引导第四个勾选项，写 com.apple.dock no-bouncing = true。前半句说关掉的是什么（代价），括号说为什么关、通知不受影响。只管求关注弹跳，不管启动弹跳。",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off Dock icon bounce alerts (keeps the hidden Dock from popping up; notifications still work)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭系统 Dock 图标的跳动提醒（藏起的 Dock 不再被顶出来，通知照常）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉Dock圖像的跳動提醒（隱藏的Dock不再被頂出來，通知照常）"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dockアイコンのバウンド通知をオフにする（隠したDockが飛び出さなくなる。通知はそのまま）"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hüpfende Dock-Symbole als Hinweis ausschalten (das ausgeblendete Dock taucht nicht mehr auf; Mitteilungen bleiben)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désactiver les rebonds d’alerte des icônes du Dock (le Dock masqué ne surgit plus ; les notifications restent actives)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desactivar los rebotes de aviso de los iconos del Dock (el Dock oculto ya no aparece; las notificaciones siguen funcionando)"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desactivar los rebotes de aviso de los íconos del Dock (el Dock oculto ya no aparece; las notificaciones siguen funcionando)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desativar os pulos de alerta dos ícones do Dock (o Dock oculto não aparece mais; as notificações continuam funcionando)"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desativar os saltos de alerta dos ícones da Dock (a Dock oculta deixa de aparecer; as notificações continuam a funcionar)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disattiva i rimbalzi di avviso delle icone del Dock (il Dock nascosto non compare più; le notifiche funzionano come prima)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock 아이콘 튀어 오르기 알림 끄기(가려 둔 Dock이 튀어나오지 않음, 알림은 그대로)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отключить подпрыгивание значков в Dock (скрытый Dock больше не выскакивает; уведомления работают)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock simgelerinin uyarı için zıplamasını kapat (gizli Dock artık açılmaz; bildirimler çalışmaya devam eder)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock आइकॉन का उछलकर ध्यान दिलाना बंद करें (छिपा Dock अब ऊपर नहीं आएगा; सूचनाएँ पहले जैसी मिलती रहेंगी)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tắt hiệu ứng nảy báo hiệu của biểu tượng trong Dock (Dock đã ẩn sẽ không bật lên nữa; thông báo vẫn hoạt động bình thường)"
+          }
+        }
+      }
+    },
     "You can’t eject “%@” because it’s in use.": {
       "localizations": {
         "zh-Hans": {

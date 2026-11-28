@@ -91,11 +91,12 @@ final class WelcomeGuideDecisionTests: XCTestCase {
 
     /// 这一步最容易把两个最小化选项接反，而只构造 `NativeDockRecommendations` 的测试抓不到，
     /// 所以四种组合逐字段断言。
-    func testFullSelectionMapsToAllThreeWrites() {
+    func testFullSelectionMapsToAllFourWrites() {
         let recommendations = WelcomeGuideSelection.recommended.recommendations(hideDelay: 999)
         XCTAssertEqual(recommendations.autoHideDelay, 999)
         XCTAssertTrue(recommendations.minimizeEffectScale)
         XCTAssertTrue(recommendations.minimizeIntoAppIcon)
+        XCTAssertTrue(recommendations.disableAttentionBounce)
         XCTAssertFalse(recommendations.isEmpty)
     }
 
@@ -103,7 +104,8 @@ final class WelcomeGuideDecisionTests: XCTestCase {
         let recommendations = WelcomeGuideSelection(
             hidesDock: true,
             usesScaleMinimizeEffect: false,
-            minimizesIntoAppIcon: false
+            minimizesIntoAppIcon: false,
+            stopsAttentionBounce: false
         ).recommendations(hideDelay: 999)
         XCTAssertEqual(recommendations.autoHideDelay, 999)
         XCTAssertFalse(recommendations.minimizeEffectScale)
@@ -115,7 +117,8 @@ final class WelcomeGuideDecisionTests: XCTestCase {
         let recommendations = WelcomeGuideSelection(
             hidesDock: false,
             usesScaleMinimizeEffect: true,
-            minimizesIntoAppIcon: true
+            minimizesIntoAppIcon: true,
+            stopsAttentionBounce: false
         ).recommendations(hideDelay: 999)
         XCTAssertNil(recommendations.autoHideDelay)
         XCTAssertTrue(recommendations.minimizeEffectScale)
@@ -127,7 +130,8 @@ final class WelcomeGuideDecisionTests: XCTestCase {
         let scaleOnly = WelcomeGuideSelection(
             hidesDock: false,
             usesScaleMinimizeEffect: true,
-            minimizesIntoAppIcon: false
+            minimizesIntoAppIcon: false,
+            stopsAttentionBounce: false
         ).recommendations(hideDelay: 999)
         XCTAssertTrue(scaleOnly.minimizeEffectScale)
         XCTAssertFalse(scaleOnly.minimizeIntoAppIcon)
@@ -135,17 +139,36 @@ final class WelcomeGuideDecisionTests: XCTestCase {
         let iconOnly = WelcomeGuideSelection(
             hidesDock: false,
             usesScaleMinimizeEffect: false,
-            minimizesIntoAppIcon: true
+            minimizesIntoAppIcon: true,
+            stopsAttentionBounce: false
         ).recommendations(hideDelay: 999)
         XCTAssertFalse(iconOnly.minimizeEffectScale)
         XCTAssertTrue(iconOnly.minimizeIntoAppIcon)
+        XCTAssertFalse(iconOnly.disableAttentionBounce)
+    }
+
+    func testBounceOptionMapsToItsOwnField() {
+        let bounceOnly = WelcomeGuideSelection(
+            hidesDock: false,
+            usesScaleMinimizeEffect: false,
+            minimizesIntoAppIcon: false,
+            stopsAttentionBounce: true
+        )
+        XCTAssertFalse(bounceOnly.isEmpty)
+        let recommendations = bounceOnly.recommendations(hideDelay: 999)
+        XCTAssertNil(recommendations.autoHideDelay)
+        XCTAssertFalse(recommendations.minimizeEffectScale)
+        XCTAssertFalse(recommendations.minimizeIntoAppIcon)
+        XCTAssertTrue(recommendations.disableAttentionBounce)
+        XCTAssertFalse(recommendations.isEmpty)
     }
 
     func testEmptySelectionMapsToEmptyRecommendations() {
         let selection = WelcomeGuideSelection(
             hidesDock: false,
             usesScaleMinimizeEffect: false,
-            minimizesIntoAppIcon: false
+            minimizesIntoAppIcon: false,
+            stopsAttentionBounce: false
         )
         XCTAssertTrue(selection.isEmpty)
         XCTAssertTrue(selection.recommendations(hideDelay: 999).isEmpty)

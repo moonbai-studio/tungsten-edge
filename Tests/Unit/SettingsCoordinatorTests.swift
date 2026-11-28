@@ -240,7 +240,8 @@ final class SettingsCoordinatorTests: XCTestCase {
         let recommendations = WelcomeGuideSelection(
             hidesDock: false,
             usesScaleMinimizeEffect: true,
-            minimizesIntoAppIcon: true
+            minimizesIntoAppIcon: true,
+            stopsAttentionBounce: false
         ).recommendations(hideDelay: AppSettingsStore.neverWakeDelay)
         let outcome = await coordinator.applyNativeDock(recommendations: recommendations)
 

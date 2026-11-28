@@ -163,8 +163,8 @@ final class NativeDockPreferencesService: NativeDockPreferencesServicing {
         autohideWriteCommands(for: delay) + [restartDockCommand]
     }
 
-    /// 引导那一屏：三项各自可选，命令按 autohide → mineffect → minimize-to-application 排，
-    /// **末尾只追加一条 `killall Dock`**。每写一项就重启一次的话，用户会看到屏幕连闪三下。
+    /// 引导那一屏：四项各自可选，命令按 autohide → mineffect → minimize-to-application →
+    /// no-bouncing 排，**末尾只追加一条 `killall Dock`**。每写一项就重启一次的话，屏幕会连闪几下。
     /// 一项都没勾就返回空数组——不写、不重启、不闪。
     static func commands(for recommendations: NativeDockRecommendations) -> [(executable: String, arguments: [String])] {
         guard !recommendations.isEmpty else { return [] }
@@ -178,6 +178,9 @@ final class NativeDockPreferencesService: NativeDockPreferencesServicing {
         }
         if recommendations.minimizeIntoAppIcon {
             commands.append(("/usr/bin/defaults", ["write", "com.apple.dock", "minimize-to-application", "-bool", "true"]))
+        }
+        if recommendations.disableAttentionBounce {
+            commands.append(("/usr/bin/defaults", ["write", "com.apple.dock", "no-bouncing", "-bool", "true"]))
         }
         return commands + [restartDockCommand]
     }

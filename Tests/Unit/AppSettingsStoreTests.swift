@@ -416,14 +416,16 @@ final class AppSettingsStoreTests: XCTestCase {
         let all = NativeDockPreferencesService.commands(for: NativeDockRecommendations(
             autoHideDelay: AppSettingsStore.neverWakeDelay,
             minimizeEffectScale: true,
-            minimizeIntoAppIcon: true
+            minimizeIntoAppIcon: true,
+            disableAttentionBounce: true
         ))
-        XCTAssertEqual(all.count, 5)
+        XCTAssertEqual(all.count, 6)
         XCTAssertEqual(all[0].arguments, ["write", "com.apple.dock", "autohide", "-bool", "true"])
         XCTAssertEqual(all[1].arguments, ["write", "com.apple.dock", "autohide-delay", "-float", "999.0"])
         XCTAssertEqual(all[2].arguments, ["write", "com.apple.dock", "mineffect", "-string", "scale"])
         XCTAssertEqual(all[3].arguments, ["write", "com.apple.dock", "minimize-to-application", "-bool", "true"])
-        XCTAssertEqual(all[4].executable, "/usr/bin/killall")
+        XCTAssertEqual(all[4].arguments, ["write", "com.apple.dock", "no-bouncing", "-bool", "true"])
+        XCTAssertEqual(all[5].executable, "/usr/bin/killall")
         XCTAssertEqual(all.filter { $0.executable == "/usr/bin/killall" }.count, 1)
     }
 
@@ -433,9 +435,11 @@ final class AppSettingsStoreTests: XCTestCase {
         let minimizeOnly = NativeDockPreferencesService.commands(for: NativeDockRecommendations(
             autoHideDelay: nil,
             minimizeEffectScale: true,
-            minimizeIntoAppIcon: true
+            minimizeIntoAppIcon: true,
+            disableAttentionBounce: false
         ))
         XCTAssertEqual(minimizeOnly.count, 3)
+        XCTAssertFalse(minimizeOnly.contains { $0.arguments.contains("no-bouncing") })
         XCTAssertFalse(minimizeOnly.contains { $0.arguments.contains("autohide") })
         XCTAssertFalse(minimizeOnly.contains { $0.arguments.contains("autohide-delay") })
         XCTAssertEqual(minimizeOnly.last?.executable, "/usr/bin/killall")
@@ -447,7 +451,8 @@ final class AppSettingsStoreTests: XCTestCase {
         XCTAssertTrue(NativeDockPreferencesService.commands(for: NativeDockRecommendations(
             autoHideDelay: nil,
             minimizeEffectScale: false,
-            minimizeIntoAppIcon: false
+            minimizeIntoAppIcon: false,
+            disableAttentionBounce: false
         )).isEmpty)
     }
 

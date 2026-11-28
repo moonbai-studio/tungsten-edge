@@ -1,21 +1,23 @@
 import Foundation
 
-/// 首次引导那一屏三个勾选框的状态。
+/// 首次引导那一屏四个勾选框的状态。
 ///
-/// 默认全勾（`recommended`）。三条同属「把系统 Dock 让给钨极」这一件事，但**允许分开勾**：
+/// 默认全勾（`recommended`）。四条同属「把系统 Dock 让给钨极」这一件事，但**允许分开勾**：
 /// 这是在写别人的系统偏好，该给用户拒绝其中某一条的余地（owner 2026-08-28 定）。
 struct WelcomeGuideSelection: Equatable {
     var hidesDock: Bool
     var usesScaleMinimizeEffect: Bool
     var minimizesIntoAppIcon: Bool
+    var stopsAttentionBounce: Bool
 
     static let recommended = WelcomeGuideSelection(
         hidesDock: true,
         usesScaleMinimizeEffect: true,
-        minimizesIntoAppIcon: true
+        minimizesIntoAppIcon: true,
+        stopsAttentionBounce: true
     )
 
-    var isEmpty: Bool { !hidesDock && !usesScaleMinimizeEffect && !minimizesIntoAppIcon }
+    var isEmpty: Bool { !hidesDock && !usesScaleMinimizeEffect && !minimizesIntoAppIcon && !stopsAttentionBounce }
 }
 
 /// 一次推荐设置写入要动哪几项。`autoHideDelay == nil` 表示**完全不碰** `autohide` /
@@ -24,8 +26,12 @@ struct NativeDockRecommendations: Equatable {
     var autoHideDelay: Double?
     var minimizeEffectScale: Bool
     var minimizeIntoAppIcon: Bool
+    /// `no-bouncing = true`: an app asking for attention no longer bounces its icon — and no
+    /// longer pushes an auto-hidden system Dock up over the taskbar. Launch bouncing is a
+    /// different key (`launchanim`) and is left alone.
+    var disableAttentionBounce: Bool
 
-    var isEmpty: Bool { autoHideDelay == nil && !minimizeEffectScale && !minimizeIntoAppIcon }
+    var isEmpty: Bool { autoHideDelay == nil && !minimizeEffectScale && !minimizeIntoAppIcon && !disableAttentionBounce }
 }
 
 extension WelcomeGuideSelection {
@@ -38,7 +44,8 @@ extension WelcomeGuideSelection {
         NativeDockRecommendations(
             autoHideDelay: hidesDock ? hideDelay : nil,
             minimizeEffectScale: usesScaleMinimizeEffect,
-            minimizeIntoAppIcon: minimizesIntoAppIcon
+            minimizeIntoAppIcon: minimizesIntoAppIcon,
+            disableAttentionBounce: stopsAttentionBounce
         )
     }
 }
