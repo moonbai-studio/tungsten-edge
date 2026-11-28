@@ -306,6 +306,145 @@ final class SettingsCoordinatorTests: XCTestCase {
         XCTAssertEqual(native.states.count, 1)
     }
 
+    func testMenuQuitWithoutPromptSchedulesTerminationAndKeepsGuardUntilRefused() async {
+        let store = makeStore()
+        let native = NativeDockServiceStub(states: [.init(enabled: false, delay: nil)])
+        var scheduled = 0
+        var didReturn: (@MainActor () -> Void)?
+        let menu = makeQuitMenu(store: store, native: native, onQuit: {
+            scheduled += 1
+            didReturn = $0
+        }, prompt: {
+            XCTFail("Visible Dock must not prompt")
+            return .cancel
+        })
+
+        await menu.quitFromMenu()
+        XCTAssertEqual(scheduled, 1)
+        XCTAssertTrue(menu.quitInFlight)
+        await menu.quitFromMenu()
+        XCTAssertEqual(scheduled, 1)
+        XCTAssertNotNil(didReturn)
+        didReturn?()
+        XCTAssertFalse(menu.quitInFlight)
+        await menu.quitFromMenu()
+        XCTAssertEqual(scheduled, 2)
+        XCTAssertTrue(menu.quitInFlight)
+    }
+
+    func testMenuQuitRestoresBeforeSchedulingTermination() async {
+        let store = makeStore()
+        let native = NativeDockServiceStub(states: [.init(enabled: true, delay: 999)])
+        var scheduled = 0
+        let menu = makeQuitMenu(store: store, native: native, onQuit: { _ in
+            XCTAssertEqual(native.restoreCount, 1)
+            scheduled += 1
+        }, prompt: { .restore })
+
+        await menu.quitFromMenu()
+
+        XCTAssertEqual(scheduled, 1)
+        XCTAssertTrue(menu.quitInFlight)
+        XCTAssertFalse(store.suppressQuitRestorePrompt)
+    }
+
+    func testMenuQuitWithoutRestoringPersistsSuppressionOnlyWhenChecked() async {
+        for suppress in [false, true] {
+            let store = makeStore()
+            let native = NativeDockServiceStub(states: [.init(enabled: true, delay: 999)])
+            var scheduled = 0
+            let menu = makeQuitMenu(store: store, native: native, onQuit: { _ in
+                scheduled += 1
+            }, prompt: { .quitWithoutRestoring(suppressPrompt: suppress) })
+
+            await menu.quitFromMenu()
+
+            XCTAssertEqual(scheduled, 1)
+            XCTAssertEqual(native.restoreCount, 0)
+            XCTAssertTrue(menu.quitInFlight)
+            XCTAssertEqual(store.suppressQuitRestorePrompt, suppress)
+        }
+    }
+
+    func testMenuQuitCancelResetsGuardAndAllowsRetry() async {
+        let store = makeStore()
+        let native = NativeDockServiceStub(states: [
+            .init(enabled: true, delay: 999), .init(enabled: true, delay: 999),
+        ])
+        var prompts = 0
+        let menu = makeQuitMenu(store: store, native: native, onQuit: { _ in
+            XCTFail("Cancel must not schedule termination")
+        }, prompt: {
+            prompts += 1
+            return .cancel
+        })
+
+        await menu.quitFromMenu()
+        XCTAssertFalse(menu.quitInFlight)
+        await menu.quitFromMenu()
+        XCTAssertFalse(menu.quitInFlight)
+        XCTAssertEqual(prompts, 2)
+        XCTAssertEqual(native.restoreCount, 0)
+        XCTAssertFalse(store.suppressQuitRestorePrompt)
+    }
+
+    func testMenuQuitRefusalResetsGuardOnBothPromptedExitBranches() async {
+        for choice: StatusMenuController.QuitChoice in [.restore, .quitWithoutRestoring(suppressPrompt: false)] {
+            let store = makeStore()
+            let native = NativeDockServiceStub(states: [.init(enabled: true, delay: 999)])
+            var didReturn: (@MainActor () -> Void)?
+            let menu = makeQuitMenu(store: store, native: native, onQuit: { didReturn = $0 }, prompt: { choice })
+
+            await menu.quitFromMenu()
+            XCTAssertTrue(menu.quitInFlight)
+            XCTAssertNotNil(didReturn)
+            didReturn?()
+            XCTAssertFalse(menu.quitInFlight)
+        }
+    }
+
+    func testMenuQuitRestoreFailureShowsErrorAndPromptsAgainBeforeCancelling() async {
+        let store = makeStore()
+        let native = NativeDockServiceStub(states: [.init(enabled: true, delay: 999)])
+        native.applyError = TestError.failed
+        var prompts = 0
+        var errors = 0
+        let menu = makeQuitMenu(store: store, native: native, onQuit: { _ in
+            XCTFail("Failed restore must not schedule termination")
+        }, prompt: {
+            prompts += 1
+            return prompts == 1 ? .restore : .cancel
+        }, showError: { _, _ in errors += 1 })
+
+        await menu.quitFromMenu()
+
+        XCTAssertEqual(prompts, 2)
+        XCTAssertEqual(errors, 1)
+        XCTAssertEqual(native.restoreCount, 1)
+        XCTAssertFalse(menu.quitInFlight)
+    }
+
+    private func makeQuitMenu(
+        store: AppSettingsStore,
+        native: NativeDockPreferencesServicing,
+        onQuit: @escaping StatusMenuController.TerminationScheduler,
+        prompt: @escaping @MainActor () async -> StatusMenuController.QuitChoice,
+        showError: @escaping @MainActor (String, String) async -> Void = { _, _ in XCTFail("Unexpected alert") }
+    ) -> StatusMenuController {
+        StatusMenuController(
+            store: store,
+            settingsCoordinator: makeCoordinator(store: store, native: native),
+            isAccessibilityTrusted: { true },
+            onShowDebugConsole: {},
+            onExportDebugSnapshot: {},
+            onShowSettings: {},
+            onQuit: onQuit,
+            hotKeyGlyphs: { "" },
+            promptQuit: prompt,
+            showError: showError
+        )
+    }
+
     func testNativeDockRestoreRejectsSandboxWithoutReadingOrWriting() async {
         let store = makeStore(nativeDelay: 0.6)
         let native = NativeDockServiceStub(isAvailable: false, states: [.init(enabled: true, delay: 999)])
@@ -432,7 +571,8 @@ final class SettingsCoordinatorTests: XCTestCase {
         let overlappingApply = await coordinator.applyNativeDock(recommendations: .init(
             autoHideDelay: nil,
             minimizeEffectScale: true,
-            minimizeIntoAppIcon: false
+            minimizeIntoAppIcon: false,
+            disableAttentionBounce: false
         ))
         switch overlappingApply.error as? NativeDockPreferencesError {
         case .writeInProgress?: break

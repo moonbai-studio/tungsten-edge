@@ -154,6 +154,9 @@
 		A00000000000000000007012 /* DrawerOrderStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000007010 /* DrawerOrderStore.swift */; };
 		A00000000000000000008011 /* AppSettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000008010 /* AppSettingsStore.swift */; };
 		A00000000000000000008021 /* StatusMenuController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000008020 /* StatusMenuController.swift */; };
+		C8A000000000000000000001 /* MainRunLoop.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A000000000000000000004 /* MainRunLoop.swift */; };
+		C8A000000000000000000002 /* MainRunLoop.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A000000000000000000004 /* MainRunLoop.swift */; };
+		C8A000000000000000000003 /* MainRunLoopTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A000000000000000000005 /* MainRunLoopTests.swift */; };
 		A00000000000000000008031 /* AppSettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000008010 /* AppSettingsStore.swift */; };
 		A00000000000000000008041 /* AppSettingsStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000008040 /* AppSettingsStoreTests.swift */; };
 		A00000000000000000009011 /* LaunchAtLoginService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009010 /* LaunchAtLoginService.swift */; };
@@ -784,6 +787,8 @@
 		A00000000000000000007010 /* DrawerOrderStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawerOrderStore.swift; sourceTree = "<group>"; };
 		A00000000000000000008010 /* AppSettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettingsStore.swift; sourceTree = "<group>"; };
 		A00000000000000000008020 /* StatusMenuController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusMenuController.swift; sourceTree = "<group>"; };
+		C8A000000000000000000004 /* MainRunLoop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainRunLoop.swift; sourceTree = "<group>"; };
+		C8A000000000000000000005 /* MainRunLoopTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainRunLoopTests.swift; sourceTree = "<group>"; };
 		A00000000000000000009010 /* LaunchAtLoginService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAtLoginService.swift; sourceTree = "<group>"; };
 		A00000000000000000009020 /* NativeDockPreferencesService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeDockPreferencesService.swift; sourceTree = "<group>"; };
 		A00000000000000000009030 /* PanelVisibilityState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelVisibilityState.swift; sourceTree = "<group>"; };
@@ -1031,6 +1036,7 @@
 				A00000000000000000000001 /* MacOSDockCCV2App.swift */,
 				A00000000000000000000066 /* AppDelegate.swift */,
 				A00000000000000000008020 /* StatusMenuController.swift */,
+				C8A000000000000000000004 /* MainRunLoop.swift */,
 				A0000000000000000000BD40 /* StackPopupSnapshotProbe.swift */,
 				D10000000000000000000001 /* SettingsWindowController.swift */,
 				A0000000000000000000006C /* PanelCoordinator.swift */,
@@ -1496,6 +1502,7 @@
 				A00000000000000000000F04 /* FinderAppleEventMatcherTests.swift */,
 				A00000000000000000008040 /* AppSettingsStoreTests.swift */,
 				D10000000000000000000007 /* SettingsCoordinatorTests.swift */,
+				C8A000000000000000000005 /* MainRunLoopTests.swift */,
 				D10000000000000000000009 /* AccessoryWindowPresentationTests.swift */,
 				D10000000000000000000042 /* StripContextMenuZoneTests.swift */,
 				E9D000000000000000000033 /* DockHeightDragSessionTests.swift */,
@@ -1872,6 +1879,7 @@
 					A00000000000000000009A01 /* WindowLiftAvoidance.swift in Sources */,
 				A00000000000000000009E1C /* BuildProvenance.swift in Sources */,
 					A00000000000000000008021 /* StatusMenuController.swift in Sources */,
+					C8A000000000000000000001 /* MainRunLoop.swift in Sources */,
 					B74000000000000000000001 /* SubscriptionSubmitter.swift in Sources */,
 					B77000000000000000000001 /* SparkleUpdateService.swift in Sources */,
 					A000000000000000000019A1 /* LauncherChip.swift in Sources */,
@@ -2116,6 +2124,8 @@
 				F2A0000000000000000000A2 /* SettingsTab.swift in Sources */,
 				A00000000000000000009F11 /* GlobalHotKeyMonitorTests.swift in Sources */,
 				A00000000000000000009071 /* StatusMenuController.swift in Sources */,
+				C8A000000000000000000002 /* MainRunLoop.swift in Sources */,
+				C8A000000000000000000003 /* MainRunLoopTests.swift in Sources */,
 				B74000000000000000000002 /* SubscriptionSubmitter.swift in Sources */,
 				B74000000000000000000011 /* SubscriptionSubmitterTests.swift in Sources */,
 				B75000000000000000000021 /* WelcomeGuideDecisionTests.swift in Sources */,

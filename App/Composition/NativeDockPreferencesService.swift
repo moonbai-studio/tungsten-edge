@@ -180,6 +180,7 @@ final class NativeDockPreferencesService: NativeDockPreferencesServicing {
                 guard await readPreferences(autohideDelayExists) == false else { throw error }
             }
         }
+        try runner("/usr/bin/defaults", ["write", "com.apple.dock", "no-bouncing", "-bool", "false"])
         try runner(Self.restartDockCommand.executable, Self.restartDockCommand.arguments)
     }
 

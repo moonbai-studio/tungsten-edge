@@ -504,7 +504,7 @@ final class AppSettingsStoreTests: XCTestCase {
         XCTAssertFalse(didRun)
     }
 
-    func testNativeDockRestoreWritesOnlyAutohideAndDeletesDelayWhenPresent() async throws {
+    func testNativeDockRestoreShowsDockEnablesAttentionBounceAndDeletesDelayWhenPresent() async throws {
         for delayExists in [true, false] {
             var commands: [[String]] = []
             let service = NativeDockPreferencesService(
@@ -519,6 +519,7 @@ final class AppSettingsStoreTests: XCTestCase {
             if delayExists {
                 expected.append(["/usr/bin/defaults", "delete", "com.apple.dock", "autohide-delay"])
             }
+            expected.append(["/usr/bin/defaults", "write", "com.apple.dock", "no-bouncing", "-bool", "false"])
             expected.append(["/usr/bin/killall", "Dock"])
             XCTAssertEqual(commands, expected)
         }
@@ -562,7 +563,36 @@ final class AppSettingsStoreTests: XCTestCase {
         XCTAssertEqual(commands, [
             ["/usr/bin/defaults", "write", "com.apple.dock", "autohide", "-bool", "false"],
             ["/usr/bin/defaults", "delete", "com.apple.dock", "autohide-delay"],
+            ["/usr/bin/defaults", "write", "com.apple.dock", "no-bouncing", "-bool", "false"],
             ["/usr/bin/killall", "Dock"],
+        ])
+    }
+
+    func testNativeDockRestoreStopsBeforeRestartWhenAttentionBounceWriteFails() async {
+        var commands: [[String]] = []
+        let service = NativeDockPreferencesService(
+            sandbox: SandboxEnvironment(isSandboxed: false),
+            runner: { executable, arguments in
+                commands.append([executable] + arguments)
+                if arguments.contains("no-bouncing") {
+                    throw NativeDockPreferencesError.commandFailed(executable: executable, status: 1)
+                }
+            },
+            autohideDelayExists: { false }
+        )
+
+        do {
+            try await service.restoreAutohideToSystemDefault()
+            XCTFail("Expected an attention bounce write failure")
+        } catch NativeDockPreferencesError.commandFailed(let executable, let status) {
+            XCTAssertEqual(executable, "/usr/bin/defaults")
+            XCTAssertEqual(status, 1)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        XCTAssertEqual(commands, [
+            ["/usr/bin/defaults", "write", "com.apple.dock", "autohide", "-bool", "false"],
+            ["/usr/bin/defaults", "write", "com.apple.dock", "no-bouncing", "-bool", "false"],
         ])
     }
 
