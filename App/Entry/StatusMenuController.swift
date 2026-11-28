@@ -870,8 +870,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private static func presentQuitPrompt() async -> QuitChoice {
         await MainRunLoop.run {
             let alert = NSAlert()
-            alert.messageText = String(localized: "Restore the Dock before quitting?")
-            alert.informativeText = String(localized: "The Dock is set to hide automatically and won’t appear when you move the pointer to the bottom of the screen. When Tungsten Edge quits, there will be no Dock at the bottom. Press ⌥⌘D at any time to show or hide the Dock. If you use Tungsten Edge again, you can hide the Dock from its menu bar item.")
+            alert.messageText = String(localized: "Restore System Dock Settings?")
             alert.addButton(withTitle: String(localized: "Restore Dock & Quit"))
             alert.addButton(withTitle: String(localized: "Quit Without Restoring")).keyEquivalent = ""
             alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}"

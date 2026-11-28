@@ -23222,103 +23222,103 @@
         }
       }
     },
-    "Restore the Dock before quitting?": {
+    "Restore System Dock Settings?": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restore the Dock before quitting?"
+            "value": "Restore System Dock Settings?"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "退出前恢复系统 Dock？"
+            "value": "恢复系统 Dock 设置？"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "結束前要恢復系統Dock嗎？"
+            "value": "要恢復系統Dock設定嗎？"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "終了する前にDockを元に戻しますか？"
+            "value": "システムのDock設定を元に戻しますか？"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dock vor dem Beenden wiederherstellen?"
+            "value": "System-Dock-Einstellungen wiederherstellen?"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rétablir le Dock avant de quitter ?"
+            "value": "Rétablir les réglages du Dock système ?"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿Restaurar el Dock antes de salir?"
+            "value": "¿Restaurar los ajustes del Dock del sistema?"
           }
         },
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿Restaurar el Dock antes de salir?"
+            "value": "¿Restaurar la configuración del Dock del sistema?"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restaurar o Dock antes de encerrar?"
+            "value": "Restaurar os ajustes do Dock do sistema?"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Repor a Dock antes de sair?"
+            "value": "Repor as definições da Dock do sistema?"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ripristinare il Dock prima di uscire?"
+            "value": "Ripristinare le impostazioni del Dock di sistema?"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "종료하기 전에 Dock을 복원할까요?"
+            "value": "시스템 Dock 설정을 복원할까요?"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Восстановить Dock перед завершением?"
+            "value": "Восстановить настройки системного Dock?"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Çıkmadan önce Dock geri yüklensin mi?"
+            "value": "Sistem Dock ayarları geri yüklensin mi?"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "बंद करने से पहले Dock बहाल करें?"
+            "value": "सिस्टम Dock सेटिंग बहाल करें?"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Khôi phục Dock trước khi thoát?"
+            "value": "Khôi phục Cài đặt Dock của hệ thống?"
           }
         }
       }
@@ -27239,107 +27239,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dock (⌥⌘D để hiển thị/ẩn)"
-          }
-        }
-      }
-    },
-    "The Dock is set to hide automatically and won’t appear when you move the pointer to the bottom of the screen. When Tungsten Edge quits, there will be no Dock at the bottom. Press ⌥⌘D at any time to show or hide the Dock. If you use Tungsten Edge again, you can hide the Dock from its menu bar item.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The Dock is set to hide automatically and won’t appear when you move the pointer to the bottom of the screen. When Tungsten Edge quits, there will be no Dock at the bottom. Press ⌥⌘D at any time to show or hide the Dock. If you use Tungsten Edge again, you can hide the Dock from its menu bar item."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "系统 Dock 已设为自动隐藏，把指针移到屏幕底部也不会出现。退出钨极后，屏幕底部将没有 Dock。随时按 ⌥⌘D 可显示或隐藏系统 Dock；以后再用钨极，也可以在状态栏菜单里重新隐藏它。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "系統Dock已設為自動隱藏，將指標移到螢幕底部也不會出現。結束Tungsten Edge後，螢幕底部將不會有Dock。隨時按⌥⌘D即可顯示或隱藏Dock。日後再使用Tungsten Edge時，可從選單列選單重新隱藏Dock。"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dockは自動的に非表示になる設定で、ポインタを画面の下端に移動しても表示されません。Tungsten Edgeを終了すると、画面の下端にDockが表示されなくなります。⌥⌘Dを押すと、いつでもDockの表示と非表示を切り替えられます。Tungsten Edgeを再び使うときは、メニューバーの項目からDockを非表示にできます。"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das Dock wird automatisch ausgeblendet und erscheint nicht, wenn du den Zeiger an den unteren Bildschirmrand bewegst. Nach dem Beenden von Tungsten Edge ist dort kein Dock sichtbar. Drücke jederzeit ⌥⌘D, um das Dock ein- oder auszublenden. Wenn du Tungsten Edge erneut verwendest, kannst du das Dock über das Menüleistensymbol wieder ausblenden."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le Dock est masqué automatiquement et ne s’affiche pas lorsque vous placez le pointeur en bas de l’écran. Après avoir quitté Tungsten Edge, aucun Dock ne sera visible en bas de l’écran. Appuyez à tout moment sur ⌥⌘D pour afficher ou masquer le Dock. Si vous réutilisez Tungsten Edge, vous pourrez masquer le Dock de nouveau depuis son icône dans la barre des menus."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El Dock está configurado para ocultarse automáticamente y no aparece al mover el puntero al borde inferior de la pantalla. Al salir de Tungsten Edge, no verás ningún Dock en esa zona. Pulsa ⌥⌘D en cualquier momento para mostrar u ocultar el Dock. Si vuelves a usar Tungsten Edge, puedes volver a ocultar el Dock desde su icono en la barra de menús."
-          }
-        },
-        "es-419": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El Dock está configurado para ocultarse automáticamente y no aparece al mover el puntero al borde inferior de la pantalla. Cuando cierres Tungsten Edge, ya no verás un Dock en la parte inferior. Presiona ⌥⌘D en cualquier momento para mostrar u ocultar el Dock. Si vuelves a usar Tungsten Edge, puedes volver a ocultar el Dock desde su ícono en la barra de menús."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Dock está configurado para se ocultar automaticamente e não aparece quando você move o cursor para a parte inferior da tela. Ao encerrar o Tungsten Edge, não haverá Dock na parte inferior. Pressione ⌥⌘D a qualquer momento para mostrar ou ocultar o Dock. Se você voltar a usar o Tungsten Edge, poderá ocultar o Dock novamente pelo ícone do app na barra de menus."
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A Dock está configurada para se ocultar automaticamente e não aparece quando move o cursor para a parte inferior do ecrã. Ao sair do Tungsten Edge, não verá a Dock na parte inferior. Prima ⌥⌘D a qualquer momento para mostrar ou ocultar a Dock. Se voltar a usar o Tungsten Edge, pode ocultar novamente a Dock através do ícone da aplicação na barra de menus."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Il Dock è impostato per nascondersi automaticamente e non compare quando sposti il puntatore sul bordo inferiore dello schermo. Quando esci da Tungsten Edge, non vedrai più alcun Dock in basso. Premi ⌥⌘D in qualsiasi momento per mostrare o nascondere il Dock. Se usi di nuovo Tungsten Edge, puoi nascondere nuovamente il Dock dalla relativa icona nella barra dei menu."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dock은 자동으로 가려지도록 설정되어 있으며, 포인터를 화면 하단으로 이동해도 나타나지 않습니다. Tungsten Edge를 종료하면 화면 하단에 Dock이 표시되지 않습니다. 언제든지 ⌥⌘D를 눌러 Dock을 보거나 가릴 수 있습니다. Tungsten Edge를 다시 사용할 때는 메뉴 막대 아이콘에서 Dock을 다시 가릴 수 있습니다."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Для Dock включено автоматическое скрытие. Он не появляется, когда указатель перемещается к нижнему краю экрана. После завершения Tungsten Edge внизу экрана не будет видно Dock. Нажмите ⌥⌘D в любое время, чтобы показать или скрыть Dock. Если вы снова воспользуетесь Tungsten Edge, вы сможете скрыть Dock через значок приложения в строке меню."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dock otomatik olarak gizlenecek şekilde ayarlandı ve imleci ekranın alt kenarına götürdüğünüzde görünmez. Tungsten Edge’den çıkınca ekranın altında Dock görünmez. Dock’u göstermek veya gizlemek için istediğiniz zaman ⌥⌘D’ye basabilirsiniz. Tungsten Edge’i yeniden kullanırsanız menü çubuğundaki simgesinden Dock’u tekrar gizleyebilirsiniz."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dock अपने आप छिपने के लिए सेट है और पॉइंटर को स्क्रीन के निचले किनारे पर ले जाने पर भी नहीं दिखता। Tungsten Edge बंद करने के बाद स्क्रीन के नीचे कोई Dock नहीं दिखेगा। Dock को दिखाने या छिपाने के लिए कभी भी ⌥⌘D दबाएँ। Tungsten Edge का फिर से उपयोग करने पर आप उसके मेनू बार आइकन से Dock को दोबारा छिपा सकते हैं।"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dock được đặt ở chế độ tự động ẩn và không hiện khi bạn di chuyển con trỏ xuống cạnh dưới màn hình. Sau khi thoát Tungsten Edge, Dock sẽ không xuất hiện ở đó. Bạn có thể nhấn ⌥⌘D bất cứ lúc nào để hiển thị hoặc ẩn Dock. Khi dùng lại Tungsten Edge, bạn có thể ẩn Dock từ biểu tượng của ứng dụng trên thanh menu."
           }
         }
       }
