@@ -164,6 +164,13 @@ Two more settings under **System Settings → Desktop & Dock** pair well with a 
 - The interface ships in ten languages (see the note under Features) and follows your system language; a Chinese version of this README is at [README.zh-CN.md](README.zh-CN.md).
 - Feedback and issues are very welcome.
 
+## Press & Recognition
+
+- [PureApp Reviews](https://www.pureapp.reviews/tungsten-edge-review-macos-per-window-taskbar/) — Cliff Wade (November 30, 2026): “Tungsten Edge is the best per-window taskbar for MacOS”. Rated 4.6/5 for the app itself (4.2/5 including the reviewer’s personal workflow fit); the [highest app score on the site](https://www.pureapp.reviews/apps/) as of December 1, 2026.
+- [Brett Terpstra — Web Excursions](https://brettterpstra.com/2026/09/24/web-excursions-for-september-24th-2026/) — listed first in the September 24, 2026 roundup.
+- [MacMagazine](https://macmagazine.com.br/post/2026/09/28/utilitario-facilita-encontrar-e-abrir-janelas-especificas-de-apps-no-macos/) — coverage on September 28, 2026.
+- Listed in [awesome-mac](https://github.com/jaywcjlove/awesome-mac/pull/2619) and [open-source-mac-os-apps](https://github.com/serhii-londar/open-source-mac-os-apps/pull/1394).
+
 ## Community
 
 **Issues vs Discussions** — [Issues](https://github.com/moonbai-studio/tungsten-edge/issues) are for bug reports and concrete feature requests. For questions about how to use Tungsten Edge, installation help or general discussion, please use [Discussions](https://github.com/moonbai-studio/tungsten-edge/discussions).

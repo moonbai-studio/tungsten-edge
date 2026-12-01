@@ -153,6 +153,13 @@ brew install --cask tungsten-edge
 - **最小化窗口时使用 → 缩放效果**：「神奇效果」会把窗口一路吸到屏幕底边，正好扫过钨极；缩放效果更快，也不打架。
 - **将窗口最小化至应用程序图标 → 打开**：最小化的窗口在钨极上仍然是一枚芯片，Dock 右侧那份多余的缩略图就不必要了。
 
+## 评测与收录
+
+- [PureApp Reviews](https://www.pureapp.reviews/tungsten-edge-review-macos-per-window-taskbar/) —— Cliff Wade（2026 年 11 月 30 日）：「钨极是 macOS 上最好的按窗口显示的任务栏」（译自英文原文）。应用本身评分 4.6/5（计入评测者个人工作流适配度为 4.2/5），截至 2026 年 12 月 1 日为[该站最高应用评分](https://www.pureapp.reviews/apps/)。
+- [Brett Terpstra — Web Excursions](https://brettterpstra.com/2026/09/24/web-excursions-for-september-24th-2026/) —— 2026 年 9 月 24 日链接精选中列在首位。
+- [MacMagazine](https://macmagazine.com.br/post/2026/09/28/utilitario-facilita-encontrar-e-abrir-janelas-especificas-de-apps-no-macos/) —— 2026 年 9 月 28 日报道。
+- 收录于 [awesome-mac](https://github.com/jaywcjlove/awesome-mac/pull/2619) 和 [open-source-mac-os-apps](https://github.com/serhii-londar/open-source-mac-os-apps/pull/1394)。
+
 ## 社区
 
 **Issues 与 Discussions 的分工** —— [Issues](https://github.com/moonbai-studio/tungsten-edge/issues) 只收 bug 报告和明确的功能请求。用法问题、安装求助和其他交流，请到 [Discussions](https://github.com/moonbai-studio/tungsten-edge/discussions)。
