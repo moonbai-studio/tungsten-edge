@@ -189,7 +189,8 @@ final class AppTrackerAbsentSeatTests: XCTestCase {
     }
 
     func testDestroyWithinTombstoneReleasesWithoutProbing() throws {
-        let fixture = makeDestroyFixture()
+        let log = makeIssueLog()
+        let fixture = makeDestroyFixture(issueLog: log)
         let original = try XCTUnwrap(fixture.observer.subscribedElement(cgWindowID: player))
         fixture.observer.handleDestroyed(element: original.element)
         fixture.clock.value += 3
@@ -197,13 +198,18 @@ final class AppTrackerAbsentSeatTests: XCTestCase {
         XCTAssertNil(seat(fixture.tracker, player))
         XCTAssertNil(fixture.observer.subscribedElement(cgWindowID: player))
         XCTAssertTrue(fixture.tracker.takeDueAbsenceProbesForTesting(pid: pid).isEmpty)
+        XCTAssertEqual(releaseCount(log), 0)
     }
 
     func testDestroyAfterTombstoneExpiresStillRequiresTwoProbes() throws {
-        let fixture = makeDestroyFixture()
+        let log = makeIssueLog()
+        let fixture = makeDestroyFixture(issueLog: log)
         let original = try XCTUnwrap(fixture.observer.subscribedElement(cgWindowID: player))
+        let beforeDestroy = fixture.tracker.diagnosticInventory()
         XCTAssertTrue(CFEqual(original.element, fixture.playerElement))
         fixture.observer.handleDestroyed(element: fixture.playerElement)
+        XCTAssertEqual(beforeDestroy.subscriptions[pid]?[player], .present)
+        XCTAssertEqual(fixture.tracker.diagnosticInventory().subscriptions[pid]?[player], .destroyed)
         fixture.clock.value += 4
         reconcileDestroyFixture(fixture)
 
@@ -213,6 +219,7 @@ final class AppTrackerAbsentSeatTests: XCTestCase {
         reconcileDestroyFixture(fixture, evidence: first)
         XCTAssertNotNil(seat(fixture.tracker, player))
         XCTAssertEqual(probe(fixture.tracker)?.firstHidden?.instanceID, original.instanceID)
+        XCTAssertEqual(releaseCount(log), 0)
 
         fixture.clock.value += 2
         let second = try nextEvidence(fixture)
@@ -221,10 +228,12 @@ final class AppTrackerAbsentSeatTests: XCTestCase {
         XCTAssertNil(seat(fixture.tracker, player))
         XCTAssertNotNil(seat(fixture.tracker, main))
         XCTAssertNil(fixture.observer.subscribedElement(cgWindowID: player))
+        XCTAssertEqual(releaseCount(log), 1)
     }
 
     func testUnreadDestroyReadDoesNotDiscardDeadSubscription() async throws {
-        let fixture = makeDestroyFixture()
+        let log = makeIssueLog()
+        let fixture = makeDestroyFixture(issueLog: log)
         let original = try XCTUnwrap(fixture.observer.subscribedElement(cgWindowID: player))
         fixture.observer.handleDestroyed(element: fixture.playerElement)
         XCTAssertTrue(fixture.tracker.hasPendingEventReadForTesting(pid: pid))
@@ -241,6 +250,33 @@ final class AppTrackerAbsentSeatTests: XCTestCase {
         fixture.clock.value += 2
         reconcileDestroyFixture(fixture, evidence: try nextEvidence(fixture))
         XCTAssertNil(seat(fixture.tracker, player))
+        XCTAssertEqual(releaseCount(log), 1)
+    }
+
+    func testInvalidRegistrationCanReleaseWithoutDestroyObservation() throws {
+        let log = makeIssueLog()
+        let fixture = makeDestroyFixture(playerRegistration: .invalidUIElement, issueLog: log)
+        XCTAssertEqual(fixture.tracker.diagnosticInventory().subscriptions[pid]?[player], .invalidAtRegistration)
+        reconcileDestroyFixture(fixture)
+        reconcileDestroyFixture(fixture, evidence: try nextEvidence(fixture))
+        XCTAssertNotNil(seat(fixture.tracker, player))
+        fixture.clock.value += 2
+        reconcileDestroyFixture(fixture, evidence: try nextEvidence(fixture))
+        XCTAssertNil(seat(fixture.tracker, player))
+        XCTAssertEqual(releaseCount(log), 0)
+    }
+
+    func testNoDestroyNotificationUsesPresentSubscriptionWithoutDestroyObservation() throws {
+        let log = makeIssueLog()
+        let fixture = makeDestroyFixture(issueLog: log)
+        reconcileDestroyFixture(fixture)
+        XCTAssertEqual(fixture.tracker.diagnosticInventory().subscriptions[pid]?[player], .present)
+        reconcileDestroyFixture(fixture, evidence: try nextEvidence(fixture))
+        XCTAssertNotNil(seat(fixture.tracker, player))
+        fixture.clock.value += 2
+        reconcileDestroyFixture(fixture, evidence: try nextEvidence(fixture))
+        XCTAssertNil(seat(fixture.tracker, player))
+        XCTAssertEqual(releaseCount(log), 0)
     }
 
     func testSiblingMinimizeClearsFirstDestroyProbeAndAllowsConfirmationLater() throws {
@@ -312,6 +348,17 @@ final class AppTrackerAbsentSeatTests: XCTestCase {
         let clock: Clock
         let mainElement: AXUIElement
         let playerElement: AXUIElement
+    }
+
+    private func makeIssueLog() -> IssueLog {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        return IssueLog(directory: directory, enabled: true, schedulesTimer: false)
+    }
+
+    private func releaseCount(_ log: IssueLog) -> Int {
+        log.entries().filter { $0.kind == .seatReleasedAfterDestroy && $0.bundleID == "test.destroy-seat" }
+            .reduce(0) { $0 + $1.count }
     }
 
     private func makeDestroyFixture(playerRegistration: AXError = .success, issueLog: IssueLog = .shared) -> DestroyFixture {

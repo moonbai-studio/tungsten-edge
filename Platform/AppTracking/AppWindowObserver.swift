@@ -7,6 +7,13 @@ struct AXElementKey: Hashable {
     func hash(into h: inout Hasher) { h.combine(CFHash(e)) }
 }
 
+enum WindowSubscriptionDiagnosticStatus: String {
+    case none
+    case present
+    case destroyed = "dead(destroy)"
+    case invalidAtRegistration = "dead(register)"
+}
+
 @MainActor
 final class AppWindowObserver {
     typealias RegistrationOperation = (AXUIElement, WindowSubscriptionItem) -> AXError
@@ -129,6 +136,20 @@ final class AppWindowObserver {
     /// (`AbsentSeatReleaseDecision`). Nil when the window was never registered.
     func subscribedElement(cgWindowID: CGWindowID) -> (element: AXUIElement, instanceID: UInt64)? {
         subscriptions.record(for: cgWindowID).map { ($0.element.e, $0.instanceID) }
+    }
+
+    func subscriptionStatus(cgWindowID: CGWindowID) -> WindowSubscriptionDiagnosticStatus {
+        guard let record = subscriptions.record(for: cgWindowID) else { return .none }
+        switch record.deathCause {
+        case nil: return .present
+        case .destroyNotified: return .destroyed
+        case .registrationInvalid: return .invalidAtRegistration
+        }
+    }
+
+    func receivedDestroy(cgWindowID: CGWindowID, instanceID: UInt64) -> Bool {
+        guard let record = subscriptions.record(for: cgWindowID), record.instanceID == instanceID else { return false }
+        return record.deathCause == .destroyNotified
     }
 
     func retainSubscriptions(keep: Set<CGWindowID>, activeSeats: Set<CGWindowID>)

@@ -118,6 +118,18 @@ final class AppTracker: ObservableObject {
         appOrder.compactMap { apps[$0] }
     }
 
+    func diagnosticInventory() -> (apps: [AppEntry], subscriptions: [pid_t: [CGWindowID: WindowSubscriptionDiagnosticStatus]]) {
+        let apps = diagnosticApps()
+        let subscriptions = Dictionary(uniqueKeysWithValues: apps.map { app in
+            let observer = observers[app.pid]
+            let statuses = app.windowsByID.mapValues { seat in
+                observer?.subscriptionStatus(cgWindowID: seat.cgWindowID) ?? .none
+            }
+            return (app.pid, statuses)
+        })
+        return (apps, subscriptions)
+    }
+
     func noteAdmissionVerdict(pid: pid_t, verdict: String, source: String) {
         lastAdmissionVerdictByPID[pid] = DiagnosticAdmissionRecord(verdict: verdict, source: source, at: Date())
     }
@@ -1065,7 +1077,9 @@ final class AppTracker: ObservableObject {
         ))
         switch verdict {
         case .release:
-            break
+            if observers[pid]?.receivedDestroy(cgWindowID: cgID, instanceID: evidence.request.instanceID) == true {
+                issueLog.record(IssueEvent(kind: .seatReleasedAfterDestroy), bundleID: bundleID)
+            }
         case .markFirst:
             probe.firstHidden = AbsentSeatProbeState.FirstHiddenMark(
                 uptime: now, cgWindowID: cgID, instanceID: evidence.request.instanceID
