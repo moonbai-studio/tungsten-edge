@@ -35,7 +35,7 @@ enum WindowSubscriptionItemState: Equatable {
 }
 
 enum WindowSubscriptionAttemptKind: String, Codable, Equatable {
-    /// No record for this cgID yet (new seat, or the previous element's destroy removed it).
+    /// No record for this cgID yet.
     case initial
     /// The window answered with a different AX element than the one we subscribed: AppKit vends a
     /// new element every time a window is ordered out and back in, and the old one never fires again.
@@ -63,13 +63,19 @@ enum WindowSubscriptionStop: String, Codable, Equatable {
 /// lifetime. A registration whose `AXObserverAddNotification` failed was also recorded as done and
 /// never retried. This type only does bookkeeping; it never touches AX and never releases a seat.
 struct WindowSubscriptionLedger<Element: Hashable> {
+    enum DeathCause {
+        case registrationInvalid
+        case destroyNotified
+    }
+
     struct Record {
         var element: Element
         var instanceID: UInt64
         var items: [WindowSubscriptionItem: WindowSubscriptionItemState]
         var step: Int
         var retryAt: TimeInterval
-        var isDead: Bool
+        var deathCause: DeathCause?
+        var isDead: Bool { deathCause != nil }
     }
 
     /// Retry delays after a failed attempt; the last value repeats. Never gives up: a transient
@@ -115,7 +121,9 @@ struct WindowSubscriptionLedger<Element: Hashable> {
         if kind != .retry || records[cgWindowID] == nil {
             if let old = records[cgWindowID] {
                 previousInstanceID = old.instanceID
-                cgIDByElement.removeValue(forKey: old.element)
+                if cgIDByElement[old.element] == cgWindowID {
+                    cgIDByElement.removeValue(forKey: old.element)
+                }
             }
             records[cgWindowID] = Record(
                 element: element,
@@ -123,7 +131,7 @@ struct WindowSubscriptionLedger<Element: Hashable> {
                 items: Dictionary(uniqueKeysWithValues: WindowSubscriptionItem.allCases.map { ($0, .pending) }),
                 step: 0,
                 retryAt: now,
-                isDead: false
+                deathCause: nil
             )
             cgIDByElement[element] = cgWindowID
         }
@@ -145,7 +153,7 @@ struct WindowSubscriptionLedger<Element: Hashable> {
             records[cgWindowID]?.items[item] = .unsupported
         case .invalidUIElement:
             records[cgWindowID]?.items[item] = .failed
-            records[cgWindowID]?.isDead = true
+            records[cgWindowID]?.deathCause = .registrationInvalid
         default:
             records[cgWindowID]?.items[item] = .failed
         }
@@ -168,25 +176,27 @@ struct WindowSubscriptionLedger<Element: Hashable> {
         records[cgWindowID] = record
     }
 
-    /// A destroy notification arrived for `element`. Removes the record only when it is still the
-    /// current one: during an order-out/order-in blink the old element's destroy can land after the
-    /// new element was registered, and must not wipe that registration.
+    /// Retire notification routing but keep the element for absence probes once the tombstone expires.
     mutating func noteDestroyed(element: Element) -> (cgWindowID: CGWindowID, removedInstanceID: UInt64?)? {
         guard let cgWindowID = cgIDByElement.removeValue(forKey: element) else { return nil }
         guard let record = records[cgWindowID], record.element == element else {
             return (cgWindowID, nil)
         }
-        records.removeValue(forKey: cgWindowID)
+        records[cgWindowID]?.deathCause = .destroyNotified
         return (cgWindowID, record.instanceID)
     }
 
-    /// Drops records whose cgWindowID is not in `keep`; returns what was dropped.
-    mutating func retain(keep: Set<CGWindowID>) -> [(cgWindowID: CGWindowID, instanceID: UInt64)] {
-        var dropped: [(cgWindowID: CGWindowID, instanceID: UInt64)] = []
-        for (cgWindowID, record) in records where !keep.contains(cgWindowID) {
-            dropped.append((cgWindowID, record.instanceID))
+    mutating func retain(keep: Set<CGWindowID>, activeSeats: Set<CGWindowID>)
+        -> [(cgWindowID: CGWindowID, instanceID: UInt64, deathCause: DeathCause?)] {
+        var dropped: [(cgWindowID: CGWindowID, instanceID: UInt64, deathCause: DeathCause?)] = []
+        for (cgWindowID, record) in records {
+            let retainedIDs = record.deathCause == .destroyNotified ? activeSeats : keep
+            guard retainedIDs.contains(cgWindowID) == false else { continue }
+            dropped.append((cgWindowID, record.instanceID, record.deathCause))
             records.removeValue(forKey: cgWindowID)
-            cgIDByElement.removeValue(forKey: record.element)
+            if cgIDByElement[record.element] == cgWindowID {
+                cgIDByElement.removeValue(forKey: record.element)
+            }
         }
         return dropped.sorted { $0.cgWindowID < $1.cgWindowID }
     }

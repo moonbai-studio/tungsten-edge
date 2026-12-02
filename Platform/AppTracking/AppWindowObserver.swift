@@ -9,8 +9,11 @@ struct AXElementKey: Hashable {
 
 @MainActor
 final class AppWindowObserver {
+    typealias RegistrationOperation = (AXUIElement, WindowSubscriptionItem) -> AXError
+
     let pid: pid_t
     private var observer: AXObserver?
+    private var registerNotification: RegistrationOperation?
     /// Per-window subscriptions, keyed by cgWindowID **and element** (`WindowSubscriptionLedger`).
     private var subscriptions = WindowSubscriptionLedger<AXElementKey>(instanceIDs: AppWindowObserver.instanceIDs)
     private static let instanceIDs = WindowSubscriptionInstanceIDs()
@@ -26,8 +29,7 @@ final class AppWindowObserver {
     var onWindowDeminiaturized: ((pid_t, CGWindowID) -> Void)?
     var onFocusedWindowChanged: ((pid_t) -> Void)?
     var onTitleChanged: ((pid_t, CGWindowID) -> Void)?
-    /// Diagnostics only: a destroy notification matched a subscription (`removedInstanceID` nil when
-    /// it was a replaced element whose newer registration was kept).
+    /// Diagnostics only: a destroy notification matched the current subscription instance, if any.
     var onSubscriptionDestroyNotified: ((pid_t, CGWindowID, UInt64?) -> Void)?
 
     enum Registration {
@@ -41,9 +43,11 @@ final class AppWindowObserver {
 
     private static let dropsDestroyNotifications = DebugSwitch.simulateNoDestroy.isEnabled()
 
-    init(pid: pid_t, clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+    init(pid: pid_t, clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         registerNotification: RegistrationOperation? = nil) {
         self.pid = pid
         self.clock = clock
+        self.registerNotification = registerNotification
     }
 
     deinit {
@@ -65,6 +69,9 @@ final class AppWindowObserver {
 
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
         observer = obs
+        registerNotification = { element, item in
+            AXObserverAddNotification(obs, element, item.notificationName, selfPtr)
+        }
     }
 
     func stop() {
@@ -72,6 +79,7 @@ final class AppWindowObserver {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
             observer = nil
         }
+        registerNotification = nil
         subscriptions.removeAll()
     }
 
@@ -83,7 +91,7 @@ final class AppWindowObserver {
     /// Initial and renewal attempts run now (same timing as the old new-seat registration); a due
     /// retry is only returned as a candidate, never run here (`performRetry`).
     func registerWindow(_ element: AXUIElement, cgWindowID: CGWindowID) -> Registration {
-        guard let obs = observer else { return .none }
+        guard let registerNotification else { return .none }
         let key = AXElementKey(e: element)
         let now = clock()
         guard let kind = subscriptions.attemptKind(cgWindowID: cgWindowID, element: key, now: now) else {
@@ -95,20 +103,20 @@ final class AppWindowObserver {
                 pid: pid, cgWindowID: cgWindowID, element: key, retryAt: retryAt
             ))
         }
-        return .attempted(perform(obs, key: key, cgWindowID: cgWindowID, kind: kind, timeLimit: nil))
+        return .attempted(perform(registerNotification, key: key, cgWindowID: cgWindowID, kind: kind, timeLimit: nil))
     }
 
     func isRetryValid(_ candidate: WindowSubscriptionRetryCandidate<AXElementKey>) -> Bool {
-        guard observer != nil, candidate.pid == pid else { return false }
+        guard registerNotification != nil, candidate.pid == pid else { return false }
         return subscriptions.attemptKind(
             cgWindowID: candidate.cgWindowID, element: candidate.element, now: clock()
         ) == .retry
     }
 
     func performRetry(_ candidate: WindowSubscriptionRetryCandidate<AXElementKey>) -> WindowSubscriptionAttemptReport? {
-        guard let obs = observer, isRetryValid(candidate) else { return nil }
+        guard let registerNotification, isRetryValid(candidate) else { return nil }
         return perform(
-            obs, key: candidate.element, cgWindowID: candidate.cgWindowID, kind: .retry,
+            registerNotification, key: candidate.element, cgWindowID: candidate.cgWindowID, kind: .retry,
             timeLimit: Self.retryTimeLimit
         )
     }
@@ -123,13 +131,13 @@ final class AppWindowObserver {
         subscriptions.record(for: cgWindowID).map { ($0.element.e, $0.instanceID) }
     }
 
-    /// Drops subscriptions whose window is in none of `keep`; returns them for diagnostics.
-    func retainSubscriptions(keep: Set<CGWindowID>) -> [(cgWindowID: CGWindowID, instanceID: UInt64)] {
-        subscriptions.retain(keep: keep)
+    func retainSubscriptions(keep: Set<CGWindowID>, activeSeats: Set<CGWindowID>)
+        -> [(cgWindowID: CGWindowID, instanceID: UInt64, deathCause: WindowSubscriptionLedger<AXElementKey>.DeathCause?)] {
+        subscriptions.retain(keep: keep, activeSeats: activeSeats)
     }
 
     private func perform(
-        _ obs: AXObserver,
+        _ registerNotification: RegistrationOperation,
         key: AXElementKey,
         cgWindowID: CGWindowID,
         kind: WindowSubscriptionAttemptKind,
@@ -137,7 +145,6 @@ final class AppWindowObserver {
     ) -> WindowSubscriptionAttemptReport {
         let start = clock()
         let begun = subscriptions.beginAttempt(cgWindowID: cgWindowID, element: key, kind: kind, now: start)
-        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
         var results: [WindowSubscriptionItem: AXError] = [:]
         var sawTimeout = false
         var sawFailure = false
@@ -153,7 +160,7 @@ final class AppWindowObserver {
                 if let reason { stop = reason }
                 break attempt
             }
-            let result = AXObserverAddNotification(obs, key.e, item.notificationName, selfPtr)
+            let result = registerNotification(key.e, item)
             results[item] = result
             subscriptions.record(cgWindowID: cgWindowID, item: item, result: result)
             if result == .invalidUIElement { stop = .dead; break attempt }
@@ -179,6 +186,15 @@ final class AppWindowObserver {
         )
     }
 
+    func handleDestroyed(element: AXUIElement) {
+        // A destroyed element can no longer resolve its window id (`_AXUIElementGetWindow`
+        // fails), so the subscription ledger is the lookup.
+        if let hit = subscriptions.noteDestroyed(element: AXElementKey(e: element)) {
+            onSubscriptionDestroyNotified?(pid, hit.cgWindowID, hit.removedInstanceID)
+            onWindowDestroyed?(pid, hit.cgWindowID)
+        }
+    }
+
     fileprivate func handleNotification(element: AXUIElement, notification: CFString) {
         let notifStr = notification as String
         if notifStr == (kAXWindowCreatedNotification as String) {
@@ -187,12 +203,7 @@ final class AppWindowObserver {
             onFocusedWindowChanged?(pid)
         } else if notifStr == (kAXUIElementDestroyedNotification as String) {
             if Self.dropsDestroyNotifications { return }
-            // A destroyed element can no longer resolve its window id (`_AXUIElementGetWindow`
-            // fails), so the subscription ledger is the lookup.
-            if let hit = subscriptions.noteDestroyed(element: AXElementKey(e: element)) {
-                onSubscriptionDestroyNotified?(pid, hit.cgWindowID, hit.removedInstanceID)
-                onWindowDestroyed?(pid, hit.cgWindowID)
-            }
+            handleDestroyed(element: element)
         } else if notifStr == (kAXWindowMiniaturizedNotification as String) {
             // Ledger fallback: a dropped minimize would leave `seat.isMinimized` false, and the
             // absence fallback relies on that flag for subscribed windows.

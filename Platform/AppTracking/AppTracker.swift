@@ -136,7 +136,15 @@ final class AppTracker: ObservableObject {
     /// `PlatformActionExecutor`。刻意不进 `DockSnapshot`，理由见 `AXElementCache`。
     private let elementCache = AXElementCache.shared
     private var destroyedCGIDs: [CGWindowID: Date] = [:]
-    private static let tombstoneTTL: TimeInterval = 3.0
+    private let tombstoneClock: () -> Date
+    private static let tombstoneTTL: TimeInterval = {
+        #if DEBUG
+        if let milliseconds = Int(DebugSwitch.tombstoneTTLMS.value() ?? ""), milliseconds >= 0 {
+            return TimeInterval(milliseconds) / 1_000
+        }
+        #endif
+        return 3
+    }()
     /// 幽灵座位自愈门槛：min 保留的座位 AX 连续缺席多久后才允许进入 PhantomSeatDecision 判定
     /// （还要过 everSeenVisible / CG 在场 / AX 读健康 / 有 AX 在场兄弟座位 四道门）。
     private static let phantomReapGrace: TimeInterval = 10.0
@@ -289,6 +297,7 @@ final class AppTracker: ObservableObject {
         absentSeatReleaseEnabled: Bool = DebugSwitch.absentSeatRelease.isEnabled(in: ProcessInfo.processInfo.environment),
         absentSeatProber: any AbsentSeatProbing = LiveAbsentSeatProber(),
         uptimeProvider: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+        tombstoneClock: @escaping () -> Date = { Date() },
         displayTableProvider: @escaping @MainActor () -> WindowDisplayAttribution.Table = { .empty }
     ) {
         self.inventoryLog = inventoryLog
@@ -308,6 +317,7 @@ final class AppTracker: ObservableObject {
         self.absentSeatReleaseEnabled = absentSeatReleaseEnabled && eventAXAsyncEnabled
         self.absentSeatProber = absentSeatProber
         self.uptimeProvider = uptimeProvider
+        self.tombstoneClock = tombstoneClock
     }
 
     func start() {
@@ -384,11 +394,11 @@ final class AppTracker: ObservableObject {
 
     private func isTombstoned(_ cgID: CGWindowID) -> Bool {
         guard let removedAt = destroyedCGIDs[cgID] else { return false }
-        return Date().timeIntervalSince(removedAt) <= Self.tombstoneTTL
+        return tombstoneClock().timeIntervalSince(removedAt) <= Self.tombstoneTTL
     }
 
     private func purgeStaleTombstones() {
-        let now = Date()
+        let now = tombstoneClock()
         destroyedCGIDs = destroyedCGIDs.filter { _, date in
             now.timeIntervalSince(date) <= Self.tombstoneTTL
         }
@@ -983,12 +993,13 @@ final class AppTracker: ObservableObject {
         // its AX reads land), and skip entirely when the capture failed.
         if !cgSnapshot.captureFailed, let observer = observers[pid] {
             let dropped = observer.retainSubscriptions(
-                keep: cgIDs.union(newOrder).union(eligibleByCgID.keys)
+                keep: cgIDs.union(newOrder).union(eligibleByCgID.keys), activeSeats: Set(newOrder)
             )
             if inventoryLog.isEnabled {
                 for entry in dropped {
                     recordSubscriptionEvent(InventoryWindowSubscriptionPayload(
-                        event: .leftCG, context: reconcileContext, flushID: nil, pid: pid,
+                        event: entry.deathCause == .destroyNotified ? .deadReleased : .leftCG,
+                        context: reconcileContext, flushID: nil, pid: pid,
                         bundleID: app.bundleIdentifier, cgWindowID: entry.cgWindowID,
                         instanceID: entry.instanceID
                     ))
@@ -1681,23 +1692,27 @@ final class AppTracker: ObservableObject {
         scanCandidateCache = nil
 
         if AXIsProcessTrusted() {
-            let obs = AppWindowObserver(pid: pid)
-            obs.onWindowCreated = { [weak self] pid in self?.handleWindowCreated(pid: pid) }
-            obs.onWindowDestroyed = { [weak self] pid, cgID in self?.handleWindowDestroyed(pid: pid, cgWindowID: cgID) }
-            obs.onWindowMinimized = { [weak self] pid, cgID in self?.handleWindowMinimized(pid: pid, cgWindowID: cgID) }
-            obs.onWindowDeminiaturized = { [weak self] pid, cgID in self?.handleWindowDeminiaturized(pid: pid, cgWindowID: cgID) }
-            obs.onFocusedWindowChanged = { [weak self] pid in self?.handleFocusedWindowChanged(pid: pid) }
-            obs.onTitleChanged = { [weak self] pid, cgID in self?.handleTitleChanged(pid: pid, cgWindowID: cgID) }
-            obs.onSubscriptionDestroyNotified = { [weak self] pid, cgID, removedInstanceID in
-                self?.noteSubscriptionDestroyNotified(pid: pid, cgWindowID: cgID, removedInstanceID: removedInstanceID)
-            }
-            obs.start()
-            observers[pid] = obs
+            let observer = AppWindowObserver(pid: pid)
+            attachWindowObserver(observer)
+            observer.start()
         }
 
         if enumerateImmediately {
             enumerateWindows(for: pid, source: source)
         }
+    }
+
+    private func attachWindowObserver(_ observer: AppWindowObserver) {
+        observer.onWindowCreated = { [weak self] pid in self?.handleWindowCreated(pid: pid) }
+        observer.onWindowDestroyed = { [weak self] pid, cgID in self?.handleWindowDestroyed(pid: pid, cgWindowID: cgID) }
+        observer.onWindowMinimized = { [weak self] pid, cgID in self?.handleWindowMinimized(pid: pid, cgWindowID: cgID) }
+        observer.onWindowDeminiaturized = { [weak self] pid, cgID in self?.handleWindowDeminiaturized(pid: pid, cgWindowID: cgID) }
+        observer.onFocusedWindowChanged = { [weak self] pid in self?.handleFocusedWindowChanged(pid: pid) }
+        observer.onTitleChanged = { [weak self] pid, cgID in self?.handleTitleChanged(pid: pid, cgWindowID: cgID) }
+        observer.onSubscriptionDestroyNotified = { [weak self] pid, cgID, removedInstanceID in
+            self?.noteSubscriptionDestroyNotified(pid: pid, cgWindowID: cgID, removedInstanceID: removedInstanceID)
+        }
+        observers[observer.pid] = observer
     }
 
     private func scheduleRetryAdmission(app: NSRunningApplication, delays: [TimeInterval]) {
@@ -1960,7 +1975,9 @@ final class AppTracker: ObservableObject {
         markReconcileGateDirty(pid: pid)
         clearFirstHiddenMarks(pid: pid)
         invalidateEventReads(pid: pid)
-        destroyedCGIDs[cgWindowID] = Date()
+        if Self.tombstoneTTL > 0 {
+            destroyedCGIDs[cgWindowID] = tombstoneClock()
+        }
         purgeFromSeatHistories(cgWindowID)
         // 真关掉了才删元素缓存。destroy 通知可能早于 CG 全列表更新，所以这里显式删一次，
         // 不等下面 reconcileSeats 里的 CG 求交。
@@ -2898,6 +2915,13 @@ final class AppTracker: ObservableObject {
     }
 
     #if DEBUG
+    func installWindowObserverForTesting(pid: pid_t, register: @escaping AppWindowObserver.RegistrationOperation)
+        -> AppWindowObserver {
+        let observer = AppWindowObserver(pid: pid, clock: uptimeProvider, registerNotification: register)
+        attachWindowObserver(observer)
+        return observer
+    }
+
     func setSubscribedElementForTesting(pid: pid_t, cgWindowID: CGWindowID, element: AXUIElement?, instanceID: UInt64) {
         var overrides = subscribedElementOverridesForTesting[pid] ?? [:]
         overrides[cgWindowID] = element.map { ($0, instanceID) }

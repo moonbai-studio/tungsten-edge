@@ -53,18 +53,24 @@ final class WindowSubscriptionLedgerTests: XCTestCase {
         XCTAssertNil(ledger.cgWindowID(forElement: "E1"))
     }
 
-    /// Blink order 1: the old element's destroy lands first and removes the record; the window then
-    /// comes back with a new element, which must subscribe as `.initial` with an unused instance id.
-    func testDestroyOfCurrentElementRemovesRecordAndNeverReusesInstance() {
+    func testDestroyOfCurrentElementKeepsDeadRecordUntilRenewal() {
         var ledger = Ledger()
         let first = attempt(&ledger, element: "E1", kind: .initial, now: 0)
         let hit = ledger.noteDestroyed(element: "E1")
         XCTAssertEqual(hit?.cgWindowID, 7)
         XCTAssertEqual(hit?.removedInstanceID, first.instanceID)
-        XCTAssertNil(ledger.record(for: 7))
-        XCTAssertEqual(ledger.attemptKind(cgWindowID: 7, element: "E2", now: 0.1), .initial)
-        let second = attempt(&ledger, element: "E2", kind: .initial, now: 0.1)
+        XCTAssertEqual(ledger.record(for: 7)?.element, "E1")
+        XCTAssertEqual(ledger.record(for: 7)?.instanceID, first.instanceID)
+        XCTAssertEqual(ledger.record(for: 7)?.isDead, true)
+        XCTAssertEqual(ledger.record(for: 7)?.deathCause, .destroyNotified)
+        XCTAssertFalse(ledger.isCovered(cgWindowID: 7))
+        XCTAssertNil(ledger.cgWindowID(forElement: "E1"))
+        XCTAssertNil(ledger.noteDestroyed(element: "E1"))
+        XCTAssertEqual(ledger.attemptKind(cgWindowID: 7, element: "E2", now: 0.1), .renewal)
+        let second = attempt(&ledger, element: "E2", kind: .renewal, now: 0.1)
+        XCTAssertEqual(second.previousInstanceID, first.instanceID)
         XCTAssertGreaterThan(second.instanceID, first.instanceID)
+        XCTAssertNil(ledger.record(for: 7)?.deathCause)
     }
 
     /// Code review 1-1: the old element's subscription failed and the window comes back with a new
@@ -157,6 +163,7 @@ final class WindowSubscriptionLedgerTests: XCTestCase {
         var ledger = Ledger()
         attempt(&ledger, element: "E1", kind: .initial, now: 0, results: [.destroyed: .invalidUIElement])
         XCTAssertTrue(ledger.record(for: 7)!.isDead)
+        XCTAssertEqual(ledger.record(for: 7)?.deathCause, .registrationInvalid)
         XCTAssertFalse(ledger.isCovered(cgWindowID: 7))
         XCTAssertNil(ledger.attemptKind(cgWindowID: 7, element: "E1", now: 100))
         XCTAssertEqual(ledger.attemptKind(cgWindowID: 7, element: "E2", now: 0.1), .renewal)
@@ -173,12 +180,28 @@ final class WindowSubscriptionLedgerTests: XCTestCase {
         var ledger = Ledger()
         attempt(&ledger, cg: 7, element: "E7", kind: .initial, now: 0)
         attempt(&ledger, cg: 8, element: "E8", kind: .initial, now: 0)
-        let dropped = ledger.retain(keep: [7])
+        let dropped = ledger.retain(keep: [7], activeSeats: [7])
         XCTAssertEqual(dropped.map(\.cgWindowID), [8])
         XCTAssertNotNil(ledger.record(for: 7))
         XCTAssertNil(ledger.cgWindowID(forElement: "E8"))
         ledger.removeAll()
         XCTAssertNil(ledger.record(for: 7))
+    }
+
+    func testOnlyDestroyNotifiedRecordsRequireAnActiveSeat() {
+        var ledger = Ledger()
+        let destroyed = attempt(&ledger, cg: 7, element: "E7", kind: .initial, now: 0)
+        _ = ledger.noteDestroyed(element: "E7")
+        attempt(&ledger, cg: 8, element: "E8", kind: .initial, now: 0, defaultResult: .invalidUIElement)
+        attempt(&ledger, cg: 9, element: "E9", kind: .initial, now: 0)
+        XCTAssertTrue(ledger.retain(keep: [7, 8, 9], activeSeats: [7]).isEmpty)
+
+        let dropped = ledger.retain(keep: [7, 8, 9], activeSeats: [])
+        XCTAssertEqual(dropped.map(\.instanceID), [destroyed.instanceID])
+        XCTAssertEqual(dropped.first?.deathCause, .destroyNotified)
+        XCTAssertNil(ledger.record(for: 7))
+        XCTAssertEqual(ledger.record(for: 8)?.deathCause, .registrationInvalid)
+        XCTAssertTrue(ledger.isCovered(cgWindowID: 9))
     }
 
     // MARK: - Attempt policy
