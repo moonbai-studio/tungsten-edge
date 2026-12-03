@@ -124,6 +124,7 @@ enum DebugSwitch: String, CaseIterable, Sendable {
     case simulateNoDestroy = "DOCK_SIMULATE_NO_DESTROY"
 
     // MARK: 取值型（调用点自己解析）
+    case tombstoneTTLMS = "DOCK_TOMBSTONE_TTL_MS"
     /// 周期对账 AX 读超时毫秒（默认 100；0 = 旧同步路径）
     case reconcileAxTimeoutMs = "DOCK_RECONCILE_AX_TIMEOUT_MS"
     /// 启动 seed 探针 AX 超时毫秒（0 = 不限时）
@@ -196,7 +197,7 @@ enum DebugSwitch: String, CaseIterable, Sendable {
              .spaceIntentTrace, .scrollReverserTrace, .windowLiftTrace, .minimizeAppFallback,
              .simulateNoDestroy:
             return .trace
-        case .reconcileAxTimeoutMs, .seedAxTimeoutMs, .dragFlightMs, .labelAnim, .inventoryLog,
+        case .reconcileAxTimeoutMs, .seedAxTimeoutMs, .dragFlightMs, .labelAnim, .inventoryLog, .tombstoneTTLMS,
              .panelLevel, .panelMaterial, .panelSaturation, .panelThickness,
              .chipPillFill, .labelInactive, .shelfTile, .liquidGlassClearTint,
              .liquidGlassWhiteOverlay, .liquidGlassDimming, .liquidGlassBorder, .liquidGlassBorderEdge,

@@ -10,7 +10,7 @@ enum DiagnosticSnapshotCollector {
         appVersion: String?, includeTitles: Bool, completion: @escaping (String) -> Void
     ) {
         let at = Date()
-        let tracked = runtime.diagnosticApps()
+        let (tracked, subscriptions) = runtime.diagnosticInventory()
         let admissions = runtime.diagnosticAdmissions
         var apps = tracked
         let trackedPIDs = Set(tracked.map(\.pid))
@@ -118,8 +118,9 @@ enum DiagnosticSnapshotCollector {
                                 surface + ":" + StripProjectionRegistry.exclusion(token: seat.token, cgID: seat.cgWindowID, bundleID: bid, in: record.projection)
                             }.joined(separator: ",")
                         let presence: Bool? = cg.captureFailed ? nil : cg.layerByWindowID[seat.cgWindowID] != nil
+                        let subscription = subscriptions[app.pid]?[seat.cgWindowID] ?? .none
                         return DiagnosticInventorySeat(identity: identity(seat), title: seat.title,
-                            retention: "everSeenVisible=\(seat.everSeenVisible) minAbsentAge=\(seat.minAbsentSince.map { String(at.timeIntervalSince($0)) } ?? "none") absentProbe=\(seat.absentProbe != nil) display=\(seat.displayUUID.map { String($0.prefix(8)) } ?? "?") age=\(at.timeIntervalSince(seat.createdAt)) CGpresent=\(DiagnosticText.flag(presence)) onScreen=\(DiagnosticText.flag(cg.captureFailed ? nil : cg.diagnosticOnScreenWindowIDs.contains(seat.cgWindowID))) shadowPool=\(app.shadowTabCgIDs.contains(seat.cgWindowID))",
+                            retention: "everSeenVisible=\(seat.everSeenVisible) minAbsentAge=\(seat.minAbsentSince.map { String(at.timeIntervalSince($0)) } ?? "none") absentProbe=\(seat.absentProbe != nil) sub=\(subscription.rawValue) display=\(seat.displayUUID.map { String($0.prefix(8)) } ?? "?") age=\(at.timeIntervalSince(seat.createdAt)) CGpresent=\(DiagnosticText.flag(presence)) onScreen=\(DiagnosticText.flag(cg.captureFailed ? nil : cg.diagnosticOnScreenWindowIDs.contains(seat.cgWindowID))) shadowPool=\(app.shadowTabCgIDs.contains(seat.cgWindowID))",
                             placement: location.isEmpty ? "unknown" : location,
                             titleRules: titleRules(seat.title, bid: bid, messagingIDs: messagingIDs)
                                 + " messagingAbsorbed=\(projections.values.contains { $0.projection.messagingAbsorbedIDs.contains(seat.token) })")

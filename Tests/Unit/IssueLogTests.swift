@@ -183,6 +183,19 @@ final class IssueLogTests: XCTestCase {
         XCTAssertTrue(IssueList.rows(log.entries()).isEmpty)
     }
 
+    func testReleaseAfterDestroySurvivesReloadAsReportOnlyObservation() {
+        let log = log()
+        log.record(IssueEvent(kind: .seatReleasedAfterDestroy), bundleID: "test.app", at: at)
+        log.flush()
+        let reloaded = IssueLog(directory: log.fileURL.deletingLastPathComponent(), enabled: true,
+                                now: { [at] in at }, schedulesTimer: false)
+        XCTAssertEqual(reloaded.entries().map(\.kind), [.seatReleasedAfterDestroy])
+        XCTAssertEqual(reloaded.entries().map(\.count), [1])
+        XCTAssertTrue(reloaded.reportLines().first?.hasPrefix("observation ") == true)
+        XCTAssertTrue(reloaded.reportLines().first?.contains("seatReleasedAfterDestroy") == true)
+        XCTAssertTrue(IssueList.rows(reloaded.entries()).isEmpty)
+    }
+
     func testKillSwitchAndInventoryLogIndependence() {
         XCTAssertEqual(DebugSwitch.issueLog.kind, .killSwitch)
         XCTAssertTrue(DebugSwitch.issueLog.isEnabled(in: [:]))

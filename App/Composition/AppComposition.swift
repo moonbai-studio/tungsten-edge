@@ -84,6 +84,9 @@ final class AppRuntime: ObservableObject {
     private let tracker: AppTracker
 
     func diagnosticApps() -> [AppEntry] { tracker.diagnosticApps() }
+    func diagnosticInventory() -> (apps: [AppEntry], subscriptions: [pid_t: [CGWindowID: WindowSubscriptionDiagnosticStatus]]) {
+        tracker.diagnosticInventory()
+    }
     var diagnosticAdmissions: [pid_t: DiagnosticAdmissionRecord] { tracker.lastAdmissionVerdictByPID }
     private let displayTableProvider: @MainActor () -> WindowDisplayAttribution.Table
     private let intentPipeline = IntentPipeline(actionPlanning: LifecycleActionPlanner())

@@ -402,6 +402,7 @@ struct InventoryWindowSubscriptionPayload: Codable, Equatable {
         case attempt
         case destroyNotified
         case leftCG
+        case deadReleased
     }
 
     let event: Event
