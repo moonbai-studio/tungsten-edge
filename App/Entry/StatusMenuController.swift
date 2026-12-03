@@ -80,6 +80,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     /// 子菜单一开一关会被当成主菜单开关，提前解除边缘自动隐藏抑制。内容改为在父菜单
     /// 显示前（`prepareMenuForPresentation`）建好。
     private let taskbarScreenMenu = NSMenu()
+    /// 多屏模式下「在以下屏幕显示」的自定义行：点击直接切换且不关闭菜单，供连续勾选。
+    private var multiDisplayToggleRows: [(uuid: String, item: NSMenuItem, view: MenuDisplayToggleRowView)] = []
     /// The parent row's icon, swapped from the main menu's own `willHighlight`.
     private let taskbarScreenParentIconSwapper = MenuGlassIconSwapper()
     /// Always present (rows must not be added or removed while the menu is up); state lands in
@@ -267,6 +269,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         // 一旦混进与任务条无关的行，读者就只能靠文案自己猜它归谁管了。
         // `taskbarScreenItem` 的显隐仍只在 `prepareMenuForPresentation` 翻转
         //（菜单在屏时增删行会让任务条弹出路径的锚点漂移）。
+        taskbarScreenMenu.delegate = self
         taskbarScreenItem.submenu = taskbarScreenMenu
         taskbarScreenItem.isHidden = true
         menu.addItem(taskbarScreenItem)
@@ -334,8 +337,14 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     func menuDidClose(_ menu: NSMenu) {
+        if menu === taskbarScreenMenu {
+            multiDisplayToggleRows.forEach { $0.view.clearHover() }
+            return
+        }
+        guard menu === self.menu else { return }
         isMenuOpen = false
         isPresentedFromTaskbar = false
+        multiDisplayToggleRows.forEach { $0.view.clearHover() }
         // A menu dismissed mid-drag must not leave the bars in the resize transaction.
         taskbarSizeSliderView.finishEditing()
         onMenuVisibilityChanged(false)
@@ -346,6 +355,13 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     /// Backstop for the tile row's own `mouseExited`, which a fast pointer can skip: the menu
     /// always moves its highlight off the row once the pointer is elsewhere.
     func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        if menu === taskbarScreenMenu {
+            for row in multiDisplayToggleRows where row.view !== item?.view {
+                row.view.clearHover()
+            }
+            return
+        }
+        guard menu === self.menu else { return }
         if item?.view !== taskbarToggleTiles {
             taskbarToggleTiles.clearHover()
         }
@@ -353,6 +369,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        guard menu === self.menu else { return }
         isMenuOpen = true
         onMenuVisibilityChanged(true)
         if !isPreparedForTaskbarPresentation {
@@ -409,7 +426,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private func rebuildTaskbarScreenMenu() {
         let presentation = TaskbarScreenMenuPresentation(
             placement: store.taskbarScreenPlacement,
-            connectedScreens: connectedScreensCache
+            connectedScreens: connectedScreensCache,
+            excludedMultiDisplayUUIDs: store.multiDisplayExcludedDisplayUUIDs
         )
         taskbarScreenItem.isHidden = presentation.isHidden
         taskbarScreenSeparator.isHidden = presentation.isHidden
@@ -417,6 +435,11 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             applyTaskbarScreenItemTitle()
         }
         taskbarScreenMenu.removeAllItems()
+        multiDisplayToggleRows.removeAll()
+        let checkedMultiDisplayCount = presentation.items.filter {
+            if case .multiDisplayScreen = $0.selection { return $0.isChecked }
+            return false
+        }.count
         for row in presentation.rows {
             switch row {
             case .header(let title):
@@ -428,6 +451,23 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             case .separator:
                 taskbarScreenMenu.addItem(.separator())
             case .option(let item):
+                if case .multiDisplayScreen(let uuid) = item.selection {
+                    let isInteractive = !item.isChecked || checkedMultiDisplayCount > 1
+                    let rowView = MenuDisplayToggleRowView(
+                        title: item.title,
+                        isChecked: item.isChecked,
+                        isInteractive: isInteractive
+                    ) { [weak self] in
+                        self?.toggleMultiDisplayScreenInPlace(uuid: uuid)
+                    }
+                    let menuItem = NSMenuItem(title: item.title, action: nil, keyEquivalent: "")
+                    menuItem.representedObject = item.selection.token
+                    menuItem.state = item.isChecked ? .on : .off
+                    menuItem.view = rowView
+                    multiDisplayToggleRows.append((uuid: uuid, item: menuItem, view: rowView))
+                    taskbarScreenMenu.addItem(menuItem)
+                    continue
+                }
                 let menuItem = NSMenuItem(
                     title: item.title,
                     action: #selector(selectTaskbarScreen(_:)),
@@ -450,6 +490,28 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
                 }
                 taskbarScreenMenu.addItem(menuItem)
             }
+        }
+    }
+
+    private func toggleMultiDisplayScreenInPlace(uuid: String) {
+        store.toggleMultiDisplayScreen(
+            uuid: uuid,
+            connectedUUIDs: connectedScreensCache.map(\.uuid)
+        )
+        refreshMultiDisplayScreenToggleViews()
+    }
+
+    private func refreshMultiDisplayScreenToggleViews() {
+        let activeUUIDs = Set(TaskbarDisplaySet.activeDisplayKeys(
+            connectedKeys: connectedScreensCache.map(\.uuid),
+            excludedMultiDisplayKeys: store.multiDisplayExcludedDisplayUUIDs
+        ))
+        let checkedCount = activeUUIDs.count
+        for row in multiDisplayToggleRows {
+            let checked = activeUUIDs.contains(row.uuid)
+            row.item.state = checked ? .on : .off
+            row.view.isChecked = checked
+            row.view.isInteractive = !checked || checkedCount > 1
         }
     }
 
@@ -711,6 +773,11 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             store.setTaskbarScreenPlacement(.allScreens)
         case .allScreensPerDisplay:
             store.setTaskbarScreenPlacement(.allScreensPerDisplay)
+        case .multiDisplayScreen(let uuid):
+            store.toggleMultiDisplayScreen(
+                uuid: uuid,
+                connectedUUIDs: connectedScreensCache.map(\.uuid)
+            )
         case .screen(let uuid):
             // name 只是展示快照：在场屏取去重后的展示名；重选那块断开的屏时沿用旧快照。
             let name = connectedScreensCache.first(where: { $0.uuid == uuid })?.title

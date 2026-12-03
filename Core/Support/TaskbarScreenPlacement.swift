@@ -119,8 +119,10 @@ struct TaskbarScreenMenuPresentation {
         case screen(uuid: String)
         case allScreens
         case allScreensPerDisplay
+        case multiDisplayScreen(uuid: String)
 
         private static let screenPrefix = "screen:"
+        private static let multiDisplayScreenPrefix = "multiDisplayScreen:"
 
         var token: String {
             switch self {
@@ -128,6 +130,7 @@ struct TaskbarScreenMenuPresentation {
             case .allScreens: return "allScreens"
             case .allScreensPerDisplay: return "allScreensPerDisplay"
             case .screen(let uuid): return Self.screenPrefix + uuid
+            case .multiDisplayScreen(let uuid): return Self.multiDisplayScreenPrefix + uuid
             }
         }
 
@@ -137,10 +140,17 @@ struct TaskbarScreenMenuPresentation {
             case "allScreens": self = .allScreens
             case "allScreensPerDisplay": self = .allScreensPerDisplay
             default:
-                guard token.hasPrefix(Self.screenPrefix) else { return nil }
-                let uuid = String(token.dropFirst(Self.screenPrefix.count))
-                guard !uuid.isEmpty else { return nil }
-                self = .screen(uuid: uuid)
+                if token.hasPrefix(Self.screenPrefix) {
+                    let uuid = String(token.dropFirst(Self.screenPrefix.count))
+                    guard !uuid.isEmpty else { return nil }
+                    self = .screen(uuid: uuid)
+                } else if token.hasPrefix(Self.multiDisplayScreenPrefix) {
+                    let uuid = String(token.dropFirst(Self.multiDisplayScreenPrefix.count))
+                    guard !uuid.isEmpty else { return nil }
+                    self = .multiDisplayScreen(uuid: uuid)
+                } else {
+                    return nil
+                }
             }
         }
 
@@ -184,8 +194,14 @@ struct TaskbarScreenMenuPresentation {
         }
     }
 
-    /// - Parameter connectedScreens: 当前在场的屏，`title` 已去重（`displayTitles`）。
-    init(placement: TaskbarScreenPlacement, connectedScreens: [(uuid: String, title: String)]) {
+    /// - Parameters:
+    ///   - connectedScreens: 当前在场的屏，`title` 已去重（`displayTitles`）。
+    ///   - excludedMultiDisplayUUIDs: 多屏模式下用户取消勾选的屏 UUID 集合。
+    init(
+        placement: TaskbarScreenPlacement,
+        connectedScreens: [(uuid: String, title: String)],
+        excludedMultiDisplayUUIDs: Set<String> = []
+    ) {
         let pinned = placement.pinnedSelection
         // 只有一块屏**且**当前既不是固定档也不是所有屏档才隐藏。少了后半句会出死角：
         // 固定到外接屏后把它拔掉 / 开着「所有屏幕」拔到只剩一块，整行消失 → 再也切不回「跟随鼠标」。
@@ -236,6 +252,21 @@ struct TaskbarScreenMenuPresentation {
             hint: nil,
             isChecked: placement == .allScreensPerDisplay
         )))
+        if placement.showsOnEveryDisplay, connectedScreens.count >= 2 {
+            let activeUUIDs = Set(TaskbarDisplaySet.activeDisplayKeys(
+                connectedKeys: connectedScreens.map(\.uuid),
+                excludedMultiDisplayKeys: excludedMultiDisplayUUIDs
+            ))
+            rows.append(.header(String(localized: "Show on displays")))
+            rows += connectedScreens.map { screen in
+                .option(Item(
+                    selection: .multiDisplayScreen(uuid: screen.uuid),
+                    title: screen.title,
+                    hint: nil,
+                    isChecked: activeUUIDs.contains(screen.uuid)
+                ))
+            }
+        }
         self.rows = rows
     }
 }

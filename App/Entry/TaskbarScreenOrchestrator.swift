@@ -54,6 +54,7 @@ final class TaskbarScreenOrchestrator: NSObject, WindowLiftAvoidanceHost {
     private var started = false
     private var isSuspended = false
     private var placementSubscription: AnyCancellable?
+    private var multiDisplayExcludedSubscription: AnyCancellable?
     private var fullscreenIntentEnabledSubscription: AnyCancellable?
     private var fullscreenIntentMonitor: FullscreenIntentMonitor?
     private var perDisplaySeedController: TaskbarPerDisplaySeedController?
@@ -204,6 +205,18 @@ final class TaskbarScreenOrchestrator: NSObject, WindowLiftAvoidanceHost {
                 )
                 self.reconcileHoverMouseMonitors()
             }
+        multiDisplayExcludedSubscription = settingsStore.$multiDisplayExcludedDisplayUUIDs
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.rebuildUnits(
+                    reason: "multi-display-screens",
+                    connectedKeys: self.displayTopologyStore.latestSnapshot.identifiedDisplayUUIDs
+                )
+                self.reconcileHoverMouseMonitors()
+            }
         fullscreenIntentEnabledSubscription = settingsStore.$fullscreenIntentEnabled
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
@@ -236,6 +249,7 @@ final class TaskbarScreenOrchestrator: NSObject, WindowLiftAvoidanceHost {
         perDisplaySeedController?.cancel()
         perDisplaySeedController = nil
         placementSubscription = nil
+        multiDisplayExcludedSubscription = nil
         fullscreenIntentEnabledSubscription = nil
         NotificationCenter.default.removeObserver(self)
     }
@@ -256,7 +270,8 @@ final class TaskbarScreenOrchestrator: NSObject, WindowLiftAvoidanceHost {
         endLayoutSession()
         let desired = TaskbarDisplaySet.desiredUnitKeys(
             placement: settingsStore.taskbarScreenPlacement,
-            connectedKeys: connectedKeys
+            connectedKeys: connectedKeys,
+            excludedMultiDisplayKeys: settingsStore.multiDisplayExcludedDisplayUUIDs
         )
         let current = units.map(\.key)
         guard desired != current else { return }

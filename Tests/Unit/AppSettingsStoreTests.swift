@@ -1592,6 +1592,40 @@ final class AppSettingsStoreTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: "com.tungsten.edge.windowLiftEnabled"))
     }
 
+    func testMultiDisplayExcludedDisplayUUIDsRoundTripsAndGuardsLastScreen() {
+        let defaults = makeDefaults()
+        let store = AppSettingsStore(defaults: defaults)
+        XCTAssertTrue(store.multiDisplayExcludedDisplayUUIDs.isEmpty)
+
+        store.toggleMultiDisplayScreen(uuid: "B", connectedUUIDs: ["A", "B"])
+        XCTAssertEqual(store.multiDisplayExcludedDisplayUUIDs, ["B"])
+        XCTAssertEqual(
+            AppSettingsStore(defaults: defaults).multiDisplayExcludedDisplayUUIDs,
+            ["B"]
+        )
+
+        // 不允许把最后一块在场屏也取消勾选
+        store.toggleMultiDisplayScreen(uuid: "A", connectedUUIDs: ["A", "B"])
+        XCTAssertEqual(store.multiDisplayExcludedDisplayUUIDs, ["B"])
+
+        // 重新启用 B
+        store.toggleMultiDisplayScreen(uuid: "B", connectedUUIDs: ["A", "B"])
+        XCTAssertTrue(store.multiDisplayExcludedDisplayUUIDs.isEmpty)
+    }
+
+    func testToggleMultiDisplayScreenWhenAllConnectedFallbackExcluded() {
+        let defaults = makeDefaults()
+        let store = AppSettingsStore(defaults: defaults)
+        // 先在三屏下排除 A、B，随后 C 被拔掉，在场仅剩 A、B（界面回落为全部勾选）
+        store.setMultiDisplayScreenEnabled("A", enabled: false, connectedUUIDs: ["A", "B", "C"])
+        store.setMultiDisplayScreenEnabled("B", enabled: false, connectedUUIDs: ["A", "B", "C"])
+        XCTAssertEqual(store.multiDisplayExcludedDisplayUUIDs, ["A", "B"])
+
+        // 此时点击 B 取消勾选，应保持 A 启用、仅排除 B
+        store.toggleMultiDisplayScreen(uuid: "B", connectedUUIDs: ["A", "B"])
+        XCTAssertEqual(store.multiDisplayExcludedDisplayUUIDs, ["B"])
+    }
+
     private func makeDefaults() -> UserDefaults {
         let suiteName = "com.tungsten.edge.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
