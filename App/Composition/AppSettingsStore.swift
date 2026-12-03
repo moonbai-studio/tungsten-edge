@@ -137,6 +137,8 @@ final class AppSettingsStore: ObservableObject {
     @Published private(set) var scrollReverserEnabled: Bool
     /// 任务条显示位置。默认 `.followMouse` = 现状（底边停留切屏）；`.pinned` 固定到某屏。
     @Published private(set) var taskbarScreenPlacement: TaskbarScreenPlacement
+    /// 多屏模式下用户选择不展示任务条的屏幕 UUID 集合（空集合 = 所有在场屏都展示）。
+    @Published private(set) var multiDisplayExcludedDisplayUUIDs: Set<String>
     /// 这台机器上已经成功提交过邮箱订阅。只用来把设置里那段订阅区块收起来，
     /// 免得已经留过邮箱的人被同一段话反复看见。**不是**「是否为原始用户」的凭据——
     /// 那个凭据是 `InstallationRecord` 的首装时间戳，以及服务端那份名单。
@@ -233,6 +235,8 @@ final class AppSettingsStore: ObservableObject {
             // 降级不毁掉用户在新版本里做的选择。
             taskbarScreenPlacement = .followMouse
         }
+        let storedExcluded = defaults.stringArray(forKey: Keys.multiDisplayExcludedDisplayUUIDs) ?? []
+        multiDisplayExcludedDisplayUUIDs = Set(storedExcluded.filter { !$0.isEmpty })
         // Bar height: the new key wins; a user upgrading from the four-tier releases carries only
         // the legacy `dockSize` string, which is mapped once (the legacy key is read here and
         // never written or removed, so a rollback still finds it). Corrupt values fall back to
@@ -355,6 +359,45 @@ final class AppSettingsStore: ObservableObject {
         }
         // 切回 followMouse 时**保留** pinned 字典不删（remembered 惯例，
         // 同 lastEnabledEdgeAutoHideDelay 的精神：再切回固定档时还记得上次选的屏）。
+    }
+
+    func setMultiDisplayScreenEnabled(_ uuid: String, enabled: Bool, connectedUUIDs: [String] = []) {
+        guard !uuid.isEmpty else { return }
+        var updated = multiDisplayExcludedDisplayUUIDs
+        if enabled {
+            updated.remove(uuid)
+        } else {
+            // 至少保留一块在场屏显示任务条，避免多屏模式下全部取消勾选。
+            // 若所有在场屏此前都在排除列表里（例如仅剩的启用屏刚被拔掉，界面回落为全部勾选），
+            // 取消勾选其中一块屏时应保留其余在场屏处于启用态。
+            if !connectedUUIDs.isEmpty {
+                if connectedUUIDs.allSatisfy({ updated.contains($0) }) {
+                    for other in connectedUUIDs where other != uuid {
+                        updated.remove(other)
+                    }
+                }
+                let remaining = connectedUUIDs.filter { $0 != uuid && !updated.contains($0) }
+                guard !remaining.isEmpty else { return }
+            }
+            updated.insert(uuid)
+        }
+        guard updated != multiDisplayExcludedDisplayUUIDs else { return }
+        multiDisplayExcludedDisplayUUIDs = updated
+        defaults.set(updated.sorted(), forKey: Keys.multiDisplayExcludedDisplayUUIDs)
+    }
+
+    func toggleMultiDisplayScreen(uuid: String, connectedUUIDs: [String]) {
+        let currentlyEnabled: Bool
+        if connectedUUIDs.isEmpty {
+            currentlyEnabled = !multiDisplayExcludedDisplayUUIDs.contains(uuid)
+        } else {
+            let activeUUIDs = Set(TaskbarDisplaySet.activeDisplayKeys(
+                connectedKeys: connectedUUIDs,
+                excludedMultiDisplayKeys: multiDisplayExcludedDisplayUUIDs
+            ))
+            currentlyEnabled = activeUUIDs.contains(uuid)
+        }
+        setMultiDisplayScreenEnabled(uuid, enabled: !currentlyEnabled, connectedUUIDs: connectedUUIDs)
     }
 
     /// Only a genuinely fresh install may arm this; the store's own init never creates the key.
@@ -613,6 +656,8 @@ private enum Keys {
     static let taskbarScreenMode = "com.tungsten.edge.taskbarScreen.mode"
     /// 固定屏身份（字典：uuid / name）。切回 followMouse 时保留不删。
     static let taskbarScreenPinned = "com.tungsten.edge.taskbarScreen.pinned"
+    /// 多屏模式下不展示任务条的屏幕 UUID 数组。缺键 = 全部屏幕都展示。
+    static let multiDisplayExcludedDisplayUUIDs = "com.tungsten.edge.taskbarScreen.multiDisplayExcludedUUIDs"
     /// A fresh install waiting to first see multiple displays. Missing key = existing user,
     /// false = already consumed.
     static let taskbarScreenPerDisplaySeedPending = "com.tungsten.edge.taskbarScreen.perDisplaySeedPending"
