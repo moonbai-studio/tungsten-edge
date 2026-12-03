@@ -22,10 +22,28 @@ enum TaskbarDisplaySet {
         )
     }
 
-    /// 期望存在的单元 key：①② 恰好一个「跟随设置」的单元（nil），③④ 每块在场屏一个。
+    /// 多屏模式下实际启用的屏 UUID 列表。若所有在场屏都在排除列表里（例如只剩最后一块屏时它恰好被排除），
+    /// 回落为全部 `connectedKeys`，保证任务条不会凭空消失。
+    static func activeDisplayKeys(
+        connectedKeys: [String],
+        excludedMultiDisplayKeys: Set<String>
+    ) -> [String] {
+        guard !connectedKeys.isEmpty else { return [] }
+        let active = connectedKeys.filter { !excludedMultiDisplayKeys.contains($0) }
+        return active.isEmpty ? connectedKeys : active
+    }
+
+    /// 期望存在的单元 key：①② 恰好一个「跟随设置」的单元（nil），③④ 每块已启用的在场屏一个。
     /// `connectedKeys` 为空时（所有屏都拔了、或 UUID 全读不到）退化为单单元，任务条不会凭空消失。
-    static func desiredUnitKeys(placement: TaskbarScreenPlacement, connectedKeys: [String]) -> [String?] {
+    static func desiredUnitKeys(
+        placement: TaskbarScreenPlacement,
+        connectedKeys: [String],
+        excludedMultiDisplayKeys: Set<String> = []
+    ) -> [String?] {
         guard placement.showsOnEveryDisplay, !connectedKeys.isEmpty else { return [nil] }
-        return connectedKeys
+        return activeDisplayKeys(
+            connectedKeys: connectedKeys,
+            excludedMultiDisplayKeys: excludedMultiDisplayKeys
+        )
     }
 }

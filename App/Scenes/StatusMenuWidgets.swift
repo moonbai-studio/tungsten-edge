@@ -979,3 +979,247 @@ final class MenuToggleTile: NSView {
         )
     }
 }
+
+/// A native-styled checkmark row for the "Show on displays" section of the display submenu.
+///
+/// Handles mouse tracking itself so clicking a display toggles it immediately **without** closing
+/// the menu, letting the user configure multiple screens in a single visit.
+final class MenuDisplayToggleRowView: NSView {
+    private let checkmarkView = NSImageView()
+    private let titleLabel: NSTextField
+    private let onToggle: () -> Void
+
+    private static let rowHeight: CGFloat = 22
+    private static let highlightInsetX: CGFloat = 5
+    private static let cornerRadius: CGFloat = 6
+    private static let checkmarkX: CGFloat = 16
+    private static let checkmarkSize: CGFloat = 13
+    private static let titleX: CGFloat = 33
+    private static let trailingPadding: CGFloat = 16
+    private static let minimumWidth: CGFloat = 180
+
+    var isChecked: Bool {
+        didSet {
+            guard isChecked != oldValue else { return }
+            applyVisualState()
+        }
+    }
+
+    /// False for the last remaining enabled display so it cannot be toggled off.
+    var isInteractive: Bool {
+        didSet {
+            guard isInteractive != oldValue else { return }
+            if !isInteractive {
+                isHovering = false
+                isPressed = false
+                stopHoverWatch()
+            }
+            applyVisualState()
+        }
+    }
+
+    private var isHovering = false {
+        didSet {
+            guard isHovering != oldValue else { return }
+            applyVisualState()
+        }
+    }
+
+    private var isPressed = false {
+        didSet {
+            guard isPressed != oldValue else { return }
+            needsDisplay = true
+        }
+    }
+
+    private var hoverWatch: Timer?
+
+    init(title: String, isChecked: Bool, isInteractive: Bool, onToggle: @escaping () -> Void) {
+        self.isChecked = isChecked
+        self.isInteractive = isInteractive
+        self.onToggle = onToggle
+        self.titleLabel = NSTextField(labelWithString: title)
+
+        let font = NSFont.menuFont(ofSize: 0)
+        titleLabel.font = font
+        titleLabel.lineBreakMode = .byTruncatingTail
+        let titleWidth = ceil((title as NSString).size(withAttributes: [.font: font]).width)
+        let width = max(Self.minimumWidth, Self.titleX + titleWidth + Self.trailingPadding)
+
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.rowHeight))
+        autoresizingMask = [.width]
+
+        let symbolConfig = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+        let image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
+            .withSymbolConfiguration(symbolConfig)
+        image?.isTemplate = true
+        checkmarkView.image = image
+        checkmarkView.imageScaling = .scaleProportionallyDown
+
+        addSubview(checkmarkView)
+        addSubview(titleLabel)
+
+        setAccessibilityRole(.checkBox)
+        setAccessibilityLabel(title)
+        applyVisualState()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        bounds.contains(convert(point, from: superview)) ? self : nil
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let width = window?.frame.width, width > frame.width {
+            frame.size.width = width
+        }
+        clearHover()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyVisualState()
+    }
+
+    override func accessibilityValue() -> Any? { isChecked ? 1 : 0 }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isInteractive else { return false }
+        onToggle()
+        return true
+    }
+
+    func clearHover() {
+        isPressed = false
+        isHovering = false
+        stopHoverWatch()
+    }
+
+    func performClickForTesting() {
+        guard isInteractive else { return }
+        onToggle()
+    }
+
+    private func updateHover(at windowPoint: NSPoint) {
+        guard isInteractive else {
+            clearHover()
+            return
+        }
+        let inside = bounds.contains(convert(windowPoint, from: nil))
+        isHovering = inside
+        inside ? startHoverWatch() : stopHoverWatch()
+    }
+
+    private func startHoverWatch() {
+        guard hoverWatch == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let window = self.window else {
+                    self?.clearHover()
+                    return
+                }
+                self.updateHover(at: window.convertPoint(fromScreen: NSEvent.mouseLocation))
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        hoverWatch = timer
+    }
+
+    private func stopHoverWatch() {
+        hoverWatch?.invalidate()
+        hoverWatch = nil
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self
+        ))
+    }
+
+    override func mouseEntered(with event: NSEvent) { updateHover(at: event.locationInWindow) }
+    override func mouseMoved(with event: NSEvent) { updateHover(at: event.locationInWindow) }
+    override func mouseExited(with event: NSEvent) { clearHover() }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isInteractive else { return }
+        isPressed = true
+        var releasedInside = true
+        window?.trackEvents(
+            matching: [.leftMouseDragged, .leftMouseUp],
+            timeout: NSEvent.foreverDuration,
+            mode: .eventTracking
+        ) { trackedEvent, stop in
+            guard let trackedEvent else {
+                stop.pointee = true
+                return
+            }
+            let local = self.convert(trackedEvent.locationInWindow, from: nil)
+            releasedInside = self.bounds.contains(local)
+            self.isPressed = releasedInside
+            if trackedEvent.type == .leftMouseUp {
+                stop.pointee = true
+            }
+        }
+        isPressed = false
+        isHovering = releasedInside && isInteractive
+        if releasedInside {
+            onToggle()
+        }
+    }
+
+    private func applyVisualState() {
+        let highlighted = isHovering && isInteractive
+        checkmarkView.isHidden = !isChecked
+        if highlighted {
+            titleLabel.textColor = .alternateSelectedControlTextColor
+            checkmarkView.contentTintColor = .alternateSelectedControlTextColor
+        } else {
+            titleLabel.textColor = .labelColor
+            checkmarkView.contentTintColor = isInteractive ? .labelColor : .secondaryLabelColor
+        }
+        setAccessibilityValue(isChecked ? 1 : 0)
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard isHovering && isInteractive else { return }
+        let pill = NSRect(
+            x: Self.highlightInsetX,
+            y: 0,
+            width: max(0, bounds.width - Self.highlightInsetX * 2),
+            height: bounds.height
+        )
+        let color = isPressed
+            ? NSColor.selectedContentBackgroundColor.blended(withFraction: 0.12, of: .black)
+                ?? NSColor.selectedContentBackgroundColor
+            : NSColor.selectedContentBackgroundColor
+        color.setFill()
+        NSBezierPath(roundedRect: pill, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius).fill()
+    }
+
+    override func layout() {
+        super.layout()
+        checkmarkView.frame = NSRect(
+            x: Self.checkmarkX,
+            y: ((bounds.height - Self.checkmarkSize) / 2).rounded(),
+            width: Self.checkmarkSize,
+            height: Self.checkmarkSize
+        )
+        let labelHeight = ceil(titleLabel.intrinsicContentSize.height)
+        titleLabel.frame = NSRect(
+            x: Self.titleX,
+            y: ((bounds.height - labelHeight) / 2).rounded(),
+            width: max(0, bounds.width - Self.titleX - Self.trailingPadding),
+            height: labelHeight
+        )
+    }
+}

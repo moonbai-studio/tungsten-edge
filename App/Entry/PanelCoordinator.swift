@@ -268,6 +268,7 @@ final class PanelCoordinator: NSObject {
     var dragInhibitorSubscription: AnyCancellable?
     var edgeDelaySubscription: AnyCancellable?
     var taskbarScreenPlacementSubscription: AnyCancellable?
+    var multiDisplayExcludedSubscription: AnyCancellable?
     var displayTopologySubscription: AnyCancellable?
     var showShelfSubscription: AnyCancellable?
     var showTrashSubscription: AnyCancellable?

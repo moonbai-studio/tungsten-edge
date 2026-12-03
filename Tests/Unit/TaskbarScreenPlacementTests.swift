@@ -194,9 +194,13 @@ final class TaskbarScreenPlacementTests: XCTestCase {
 
     func testAllScreensIsTheOnlyCheckedItemAndSitsAfterScreens() {
         let presentation = TaskbarScreenMenuPresentation(placement: .allScreens, connectedScreens: screens)
-        XCTAssertEqual(presentation.items.filter(\.isChecked).map(\.selection), [.allScreens])
+        let modeItems = presentation.items.filter {
+            if case .multiDisplayScreen = $0.selection { return false }
+            return true
+        }
+        XCTAssertEqual(modeItems.filter(\.isChecked).map(\.selection), [.allScreens])
         // 顺序：跟随鼠标 / 各屏 / 所有屏幕 / 所有屏幕（各屏只显示本屏窗口）。
-        XCTAssertEqual(presentation.items.map(\.selection).suffix(2), [.allScreens, .allScreensPerDisplay])
+        XCTAssertEqual(modeItems.map(\.selection).suffix(2), [.allScreens, .allScreensPerDisplay])
     }
 
     /// 开着「所有屏幕」拔到只剩一块屏：整行必须还在，否则切不回「跟随鼠标」。
@@ -206,6 +210,10 @@ final class TaskbarScreenPlacementTests: XCTestCase {
             connectedScreens: [(uuid: "A", title: "内建显示器")]
         )
         XCTAssertFalse(presentation.isHidden)
+        XCTAssertFalse(presentation.items.contains {
+            if case .multiDisplayScreen = $0.selection { return true }
+            return false
+        })
     }
 
     /// ④ 行恒在（2026-09-02 随里程碑二上线），只有选中它时才打勾。
@@ -214,7 +222,11 @@ final class TaskbarScreenPlacementTests: XCTestCase {
         XCTAssertEqual(plain.items.last?.selection, .allScreensPerDisplay)
         XCTAssertEqual(plain.items.filter(\.isChecked).map(\.selection), [.followMouse])
         let selected = TaskbarScreenMenuPresentation(placement: .allScreensPerDisplay, connectedScreens: screens)
-        XCTAssertEqual(selected.items.filter(\.isChecked).map(\.selection), [.allScreensPerDisplay])
+        let selectedModeItems = selected.items.filter {
+            if case .multiDisplayScreen = $0.selection { return false }
+            return true
+        }
+        XCTAssertEqual(selectedModeItems.filter(\.isChecked).map(\.selection), [.allScreensPerDisplay])
     }
 
     /// Two groups with dimmed headers: 单屏模式 (hover-to-switch / each screen / a disconnected pinned row), then 多屏模式 (③④).
@@ -255,5 +267,26 @@ final class TaskbarScreenPlacementTests: XCTestCase {
         XCTAssertNil(Selection(token: "garbage"))
         XCTAssertEqual(Selection.screen(uuid: "A").screenUUID, "A")
         XCTAssertNil(Selection.allScreens.screenUUID)
+    }
+
+    func testMultiDisplayModeIncludesDisplaySelectionRows() {
+        let presentation = TaskbarScreenMenuPresentation(
+            placement: .allScreensPerDisplay,
+            connectedScreens: screens,
+            excludedMultiDisplayUUIDs: ["B"]
+        )
+        let multiItems = presentation.items.filter {
+            if case .multiDisplayScreen = $0.selection { return true }
+            return false
+        }
+        XCTAssertEqual(multiItems.map(\.selection), [.multiDisplayScreen(uuid: "A"), .multiDisplayScreen(uuid: "B")])
+        XCTAssertEqual(multiItems.map(\.isChecked), [true, false])
+    }
+
+    func testMultiDisplayScreenTokenRoundTrips() {
+        typealias Selection = TaskbarScreenMenuPresentation.Selection
+        let sel = Selection.multiDisplayScreen(uuid: "37D8832A-2D66-02CA-B9F7-8F30A301B230")
+        XCTAssertEqual(Selection(token: sel.token), sel)
+        XCTAssertNil(Selection(token: "multiDisplayScreen:"))
     }
 }
