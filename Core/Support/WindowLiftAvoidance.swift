@@ -184,22 +184,33 @@ enum WindowLiftAvoidance {
             )
         }
 
-        /// A suppressed window shows a frame that is not its old native one: may it start a fresh
-        /// lift? A tile's native frame is not unique (left half → right half, a margin toggle), so
-        /// "wait for the exact native frame" alone would leave a re-tiled window under the taskbar
-        /// for good. Released only when the external frame that cleared the session was the user's
-        /// (`externalFrameIsUserEra`), the new frame is eligible, and it is not maximized → maximized
-        /// (that pair keeps the exact-native rule it always had).
+        /// A suppressed window shows an eligible frame that is not its old native one: may it start
+        /// a fresh lift? `self` is the geometry of the screen the frame belongs to now.
+        ///
+        /// - Another screen: always. The suppression pinned a frame on the old screen; without this
+        ///   a window cleared there stays under this screen's taskbar until the app quits.
+        /// - A user-era clear with tiles on, unless maximized → maximized: a tile's native frame is
+        ///   not unique (left half → right half, a margin toggle).
+        /// - Otherwise only past `appReassertWindow` after the clear and away from `heldFrame` (where
+        ///   the window settled while the app was answering): an app or window manager parks the
+        ///   window on its answer and stays there, so that frame keeps holding — releasing it starts
+        ///   a fresh session with a fresh standoff budget and the window bounces forever.
         func suppressionReleasesOnNewFrame(
             _ frame: CGRect,
             suppressedNative: CGRect,
             userEra: Bool,
-            includesTiles: Bool
+            includesTiles: Bool,
+            heldFrame: CGRect?,
+            pastReassertWindow: Bool
         ) -> Bool {
-            guard includesTiles, userEra, isLiftEligible(frame, includesTiles: true) else {
-                return false
+            guard isLiftEligible(frame, includesTiles: includesTiles) else { return false }
+            if !mostlyBelongsToScreen(suppressedNative) { return true }
+            if includesTiles, userEra,
+               !(fillsVisibleFrame(suppressedNative) && fillsVisibleFrame(frame)) {
+                return true
             }
-            return !(fillsVisibleFrame(suppressedNative) && fillsVisibleFrame(frame))
+            guard pastReassertWindow, let heldFrame else { return false }
+            return !WindowLiftAvoidance.framesMatch(frame, heldFrame)
         }
 
         /// 保持窗口顶、左、宽不变，只把底边收至系统保留区和钨极任务栏之上。
@@ -617,6 +628,18 @@ enum WindowLiftAvoidance {
                         action: .none
                     )
                 case .external:
+                    // Our own write re-anchored by the app: the writer settles it
+                    // (`settleWithoutAnimation`); clearing here would cancel that and roll back.
+                    if isReanchoredWrite(
+                        frame,
+                        nativeFrame: attempt.nativeFrame,
+                        targetFrame: attempt.targetFrame
+                    ) {
+                        return Transition(
+                            state: writingAttempt(attempt, observing: generation),
+                            action: .none
+                        )
+                    }
                     return Transition(state: .idle, action: .clear)
                 }
 
@@ -744,6 +767,20 @@ enum WindowLiftAvoidance {
     /// than the user maximizing it again.
     static func isDetourReturn(clearedAt: TimeInterval, at: TimeInterval) -> Bool {
         at - clearedAt <= appReassertWindow
+    }
+
+    /// The frame a suppression keeps holding (`Geometry.suppressionReleasesOnNewFrame`): it follows
+    /// the window while the app may still be answering (within `appReassertWindow` of the clear —
+    /// a window manager animates through intermediate frames first), then stays put. A window
+    /// first seen later is held where it is first seen.
+    static func suppressionHeldFrame(
+        observed frame: CGRect,
+        previous: CGRect?,
+        clearedAt: TimeInterval,
+        at: TimeInterval
+    ) -> CGRect {
+        guard let previous, at - clearedAt > appReassertWindow else { return frame }
+        return previous
     }
 
     /// Whether the external frame that is about to clear `state` counts as the user's own action.
@@ -1012,7 +1049,59 @@ enum WindowLiftAvoidance {
         case clearSession(preservingFrame: CGRect)
         case restartFromNative(nativeFrame: CGRect, nextReliftCount: Int)
         case reliftLimitReached(actualFrame: CGRect, reliftCount: Int)
+        /// The app keeps the bottom edge and pushes the top edge down under rapid size writes
+        /// (Chrome web apps): stop animating and land the target without the animation.
+        case settleWithoutAnimation(actualFrame: CGRect)
         case abandonWriteFailed
+    }
+
+    /// How far a re-anchor may drop the top before the frame reads as the user's. Chrome drops
+    /// 10–30pt per burst; a bigger drop is somebody resizing the window.
+    static let reanchorMaximumDrop: CGFloat = 120
+
+    /// A frame our lift could have produced once the app re-anchored a size write at the bottom:
+    /// left edge and width unchanged, bottom on the native → target path, top below the native top
+    /// by at most `reanchorMaximumDrop`.
+    static func isReanchoredWrite(
+        _ frame: CGRect,
+        nativeFrame: CGRect,
+        targetFrame: CGRect,
+        tolerance: CGFloat = verificationTolerance
+    ) -> Bool {
+        guard isValid(frame: frame),
+              isValid(frame: nativeFrame),
+              isValid(frame: targetFrame) else {
+            return false
+        }
+        let lowerBottom = min(nativeFrame.minY, targetFrame.minY)
+        let upperBottom = max(nativeFrame.minY, targetFrame.minY)
+        return abs(frame.minX - nativeFrame.minX) <= tolerance
+            && abs(frame.width - nativeFrame.width) <= tolerance
+            && frame.minY >= lowerBottom - tolerance
+            && frame.minY <= upperBottom + tolerance
+            && frame.maxY < nativeFrame.maxY - tolerance
+            && frame.maxY >= nativeFrame.maxY - reanchorMaximumDrop
+    }
+
+    /// The readback kept the last acknowledged bottom edge but lost height off the top — the app
+    /// re-anchored our size write at the bottom (AppKit origin) instead of the top. Chrome web
+    /// apps do this asynchronously when size writes arrive every frame; a single write is clean.
+    static func isBottomAnchoredRebound(
+        _ actualFrame: CGRect,
+        lastAcknowledgedFrame: CGRect,
+        nativeFrame: CGRect,
+        tolerance: CGFloat = verificationTolerance
+    ) -> Bool {
+        guard isValid(frame: actualFrame),
+              isValid(frame: lastAcknowledgedFrame),
+              isValid(frame: nativeFrame) else {
+            return false
+        }
+        return abs(actualFrame.minX - lastAcknowledgedFrame.minX) <= tolerance
+            && abs(actualFrame.width - lastAcknowledgedFrame.width) <= tolerance
+            && abs(actualFrame.minY - lastAcknowledgedFrame.minY) <= tolerance
+            && actualFrame.maxY < nativeFrame.maxY - tolerance
+            && actualFrame.maxY < lastAcknowledgedFrame.maxY - tolerance
     }
 
     /// Decides whether an interrupted serial animation still owns the observed frame.
@@ -1050,6 +1139,15 @@ enum WindowLiftAvoidance {
                isValid(frame: lastAcknowledgedFrame),
                framesMatch(actualFrame, lastAcknowledgedFrame) {
                 return .continueFromActual(actualFrame: actualFrame)
+            }
+            // Chrome-based apps echo an older bottom from our own write sequence back with the
+            // newest height: the whole window looks shifted down, not just its top.
+            let reboundsOffLastWrite = lastAcknowledgedFrame.map {
+                isBottomAnchoredRebound(actualFrame, lastAcknowledgedFrame: $0, nativeFrame: nativeFrame)
+            } ?? false
+            if reboundsOffLastWrite
+                || isReanchoredWrite(actualFrame, nativeFrame: nativeFrame, targetFrame: targetFrame) {
+                return .settleWithoutAnimation(actualFrame: actualFrame)
             }
             switch frameClassification(
                 of: actualFrame,

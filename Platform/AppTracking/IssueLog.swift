@@ -6,12 +6,17 @@ enum IssueKind: String, Codable, CaseIterable {
     case phantomHealed, appUnreadable, fullscreenFlapping, windowLiftStopped
     case tabFoldSplit, seatReleasedEarly, seatCreatedBySweep, seatReleasedAfterDestroy
     case fileDropCopyRestored, fileDropFailed
+    /// The lift looked through an app's non-resizable overlay to the window under it.
+    case windowLiftOverlaySkipped
+    /// A maximized window stays under the taskbar because its app answered our lift there.
+    case windowLiftHeld
 
     var isIssue: Bool {
         switch self {
         case .phantomHealed, .appUnreadable, .fullscreenFlapping, .windowLiftStopped,
              .fileDropCopyRestored, .fileDropFailed: return true
-        case .tabFoldSplit, .seatReleasedEarly, .seatCreatedBySweep, .seatReleasedAfterDestroy: return false
+        case .tabFoldSplit, .seatReleasedEarly, .seatCreatedBySweep, .seatReleasedAfterDestroy,
+             .windowLiftOverlaySkipped, .windowLiftHeld: return false
         }
     }
 
@@ -23,7 +28,8 @@ enum IssueKind: String, Codable, CaseIterable {
         case .windowLiftStopped: return String(localized: "A maximized window couldn't be kept clear of the taskbar, so adjusting it was paused")
         case .fileDropCopyRestored: return String(localized: "A dragged file arrived as a temporary copy; the original file was used instead")
         case .fileDropFailed: return String(localized: "A file dropped on the taskbar couldn't be handled and was left where it was")
-        case .tabFoldSplit, .seatReleasedEarly, .seatCreatedBySweep, .seatReleasedAfterDestroy: return rawValue
+        case .tabFoldSplit, .seatReleasedEarly, .seatCreatedBySweep, .seatReleasedAfterDestroy,
+             .windowLiftOverlaySkipped, .windowLiftHeld: return rawValue
         }
     }
 
@@ -32,7 +38,8 @@ enum IssueKind: String, Codable, CaseIterable {
         switch self {
         case .phantomHealed, .fileDropCopyRestored: return String(localized: "Fixed automatically")
         case .appUnreadable, .fullscreenFlapping, .windowLiftStopped, .fileDropFailed: return String(localized: "Recorded")
-        case .tabFoldSplit, .seatReleasedEarly, .seatCreatedBySweep, .seatReleasedAfterDestroy: return ""
+        case .tabFoldSplit, .seatReleasedEarly, .seatCreatedBySweep, .seatReleasedAfterDestroy,
+             .windowLiftOverlaySkipped, .windowLiftHeld: return ""
         }
     }
 }

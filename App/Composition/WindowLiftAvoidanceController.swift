@@ -43,7 +43,8 @@ enum WindowLiftCGWindowProbe {
         excludingPID selfPID: pid_t,
         includeLiveWindowKeys: Bool,
         includesTiles: Bool,
-        trackedKeys: Set<WindowLiftAvoidance.WindowKey>
+        trackedKeys: Set<WindowLiftAvoidance.WindowKey>,
+        skippedOverlays: [WindowLiftAvoidance.WindowKey: CGRect] = [:]
     ) -> WindowLiftCGScanResult {
         let onScreenList = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
@@ -78,7 +79,8 @@ enum WindowLiftCGWindowProbe {
                 context: context,
                 excludingPID: selfPID,
                 includesTiles: includesTiles,
-                trackedKeys: trackedKeys
+                trackedKeys: trackedKeys,
+                skippedOverlays: skippedOverlays
             ) {
                 candidates[index] = candidate
             }
@@ -146,13 +148,19 @@ enum WindowLiftCGWindowProbe {
         return nil
     }
 
+    /// Still one candidate per screen. A confirmed overlay (`skippedOverlays`, at the frame it was
+    /// confirmed at) is looked through to the *same app's* next candidate only — another app's
+    /// candidate behind it ends the walk with none, so an overlay never exposes a covered window
+    /// of a different app.
     private static func frontmostLiftCandidate(
         in list: [[String: Any]],
         context: WindowLiftAvoidanceContext,
         excludingPID selfPID: pid_t,
         includesTiles: Bool,
-        trackedKeys: Set<WindowLiftAvoidance.WindowKey>
+        trackedKeys: Set<WindowLiftAvoidance.WindowKey>,
+        skippedOverlays: [WindowLiftAvoidance.WindowKey: CGRect]
     ) -> WindowLiftCGCandidate? {
+        var overlayPID: pid_t?
         for info in list {
             guard number(in: info, key: kCGWindowLayer)?.intValue == 0,
                   let key = windowKey(in: info),
@@ -168,6 +176,12 @@ enum WindowLiftCGWindowProbe {
                       context: context,
                       includesTiles: includesTiles
                   ) else {
+                continue
+            }
+            if let overlayPID, key.pid != overlayPID { return nil }
+            if let overlayFrame = skippedOverlays[key],
+               WindowLiftAvoidance.framesMatch(bounds, overlayFrame) {
+                overlayPID = key.pid
                 continue
             }
             return WindowLiftCGCandidate(key: key, quartzFrame: bounds)
@@ -220,6 +234,10 @@ final class WindowLiftAvoidanceController {
         case frameMismatch
         case capabilityUnavailable
         case sizeNotSettable
+        /// Size not settable, not a standard window, neither main nor focused: a transparent layer
+        /// an app keeps over its own window (Feishu's enterprise watermark). The scan looks through
+        /// it to the same app's next window (`skippedOverlays`).
+        case nonResizableOverlay
     }
 
     private enum ValidationOutcome {
@@ -252,6 +270,13 @@ final class WindowLiftAvoidanceController {
         let clearedAt: TimeInterval
     }
 
+    private struct SuppressionHold {
+        let clearedAt: TimeInterval
+        var heldAppKit: CGRect?
+        /// The held-diagnostic (`IssueEvent.windowLiftHeld`) went out for this suppression.
+        var reported = false
+    }
+
     private enum OperationOutcome {
         case completed(CGRect, reliftCount: Int, anomalies: [WriteAnomaly])
         case externalFrame(CGRect, anomalies: [WriteAnomaly])
@@ -266,6 +291,18 @@ final class WindowLiftAvoidanceController {
         case transientValidation(ValidationStage)
         case unsupportedValidation(ValidationStage)
         case cancelled
+
+        var anomalies: [WriteAnomaly] {
+            switch self {
+            case let .completed(_, _, anomalies),
+                 let .externalFrame(_, anomalies),
+                 let .reliftLimitReached(_, _, anomalies),
+                 let .failed(_, _, _, _, anomalies):
+                return anomalies
+            case .transientValidation, .unsupportedValidation, .cancelled:
+                return []
+            }
+        }
     }
 
     private static let trackedProbeInterval = WindowLiftAvoidance.trackedSessionProbeInterval
@@ -304,6 +341,20 @@ final class WindowLiftAvoidanceController {
     /// Suppressed keys cleared by `.afterAppAnswer`. Subset of `suppressedFrames.keys`, disjoint from
     /// `userEraSuppressedKeys`, same three writers.
     private var detourCarries: [WindowLiftAvoidance.WindowKey: DetourCarry] = [:]
+    /// Every suppressed key's release bookkeeping (`Geometry.suppressionReleasesOnNewFrame`). Keys
+    /// equal `suppressedFrames.keys`: added and removed only by the same three writers; the scan
+    /// only updates the held frame of an existing entry.
+    private var suppressionHolds: [WindowLiftAvoidance.WindowKey: SuppressionHold] = [:]
+    /// Confirmed `nonResizableOverlay` windows and the Quartz frame they were confirmed at. Kept
+    /// out of `states` / `suppressedFrames` on purpose: those pin the 0.2s cadence and the 50ms
+    /// probe, and `.abandoned` would reopen and re-validate the overlay every second. Evicted when
+    /// the frame changes or the window leaves the screen, on a context change, app quit and stop.
+    private var skippedOverlays: [WindowLiftAvoidance.WindowKey: CGRect] = [:]
+    /// Processes seen re-anchoring animated size writes (`settleWithoutAnimation`): their later lifts
+    /// are one write. Dropped when the app quits (pid reuse).
+    private var instantWritePIDs: Set<pid_t> = []
+    /// `windowLiftOverlaySkipped` goes out once per process. Dropped when the app quits.
+    private var reportedOverlayPIDs: Set<pid_t> = []
     private var observationWatermarks: [WindowLiftAvoidance.WindowKey: UInt64] = [:]
     private var validationGenerations: [WindowLiftAvoidance.WindowKey: UInt64] = [:]
     private var lastTraceClassifications: [
@@ -556,6 +607,7 @@ final class WindowLiftAvoidanceController {
         lastContexts = []
         sessionContexts.removeAll()
         userFrames.removeAll()
+        skippedOverlays.removeAll()
         lastDoubleClick = nil
     }
 
@@ -578,6 +630,9 @@ final class WindowLiftAvoidanceController {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.cancelWrites(except: activePID)
+                // Re-check an activated app's overlays once: a window can become main or focused
+                // at the frame it was confirmed at.
+                self.skippedOverlays = self.skippedOverlays.filter { $0.key.pid != activePID }
                 self.geometryObserver?.activate(pid: activePID)
                 self.requestEventPoll()
             }
@@ -615,13 +670,15 @@ final class WindowLiftAvoidanceController {
         let selfPID = pid_t(ProcessInfo.processInfo.processIdentifier)
         let includesTiles = includesTiles
         let trackedKeys = Set(states.keys)
+        let skippedOverlays = skippedOverlays
         scanTask = Task.detached { [weak self] in
             let result = WindowLiftCGWindowProbe.capture(
                 on: contexts,
                 excludingPID: selfPID,
                 includeLiveWindowKeys: tracked,
                 includesTiles: includesTiles,
-                trackedKeys: trackedKeys
+                trackedKeys: trackedKeys,
+                skippedOverlays: skippedOverlays
             )
             guard !Task.isCancelled else { return }
             await MainActor.run { [weak self] in
@@ -905,6 +962,7 @@ final class WindowLiftAvoidanceController {
         guard contexts != lastContexts else { return }
         observationWatermarks.removeAll()
         clearAllSuppressions()
+        skippedOverlays.removeAll()
         scanGeneration &+= 1
         scanTask?.cancel()
         scanTask = nil
@@ -946,6 +1004,9 @@ final class WindowLiftAvoidanceController {
             observationGeneration: observationGeneration
         )
         rememberUserFrames(result.onScreenFrames, contexts: contexts)
+        skippedOverlays = skippedOverlays.filter { key, frame in
+            result.onScreenFrames[key].map { WindowLiftAvoidance.framesMatch($0, frame) } ?? false
+        }
 
         // 每块屏各自的候选；跨屏窗口只归面积主体所在的那块屏。只有前台 app 的窗口会抬，
         // 所以按屏序取第一个能过全部闸的候选即可。
@@ -988,13 +1049,39 @@ final class WindowLiftAvoidanceController {
                 targetFrame: suppressed.targetAppKit
             )
             traceClassification(classification, for: candidate.key)
+            let now = ProcessInfo.processInfo.systemUptime
+            var hold = suppressionHolds[candidate.key]
+                ?? SuppressionHold(clearedAt: now)
             guard classification == .native
                 || context.geometry.suppressionReleasesOnNewFrame(
                     appKitFrame,
                     suppressedNative: suppressed.nativeAppKit,
                     userEra: userEraSuppressedKeys.contains(candidate.key),
-                    includesTiles: includesTiles
+                    includesTiles: includesTiles,
+                    heldFrame: hold.heldAppKit,
+                    pastReassertWindow: now - hold.clearedAt > WindowLiftAvoidance.appReassertWindow
                 ) else {
+                hold.heldAppKit = WindowLiftAvoidance.suppressionHeldFrame(
+                    observed: appKitFrame,
+                    previous: hold.heldAppKit,
+                    clearedAt: hold.clearedAt,
+                    at: now
+                )
+                // An eligible frame left under the taskbar on purpose: say so once, or the report
+                // cannot tell this from the lift silently not running.
+                if !hold.reported,
+                   now - hold.clearedAt > WindowLiftAvoidance.appReassertWindow,
+                   context.geometry.isLiftEligible(appKitFrame, includesTiles: includesTiles) {
+                    hold.reported = true
+                    logger.notice(
+                        "lift held after app answer pid=\(candidate.key.pid, privacy: .public) wid=\(candidate.key.cgWindowID, privacy: .public) userEra=\(self.userEraSuppressedKeys.contains(candidate.key), privacy: .public)"
+                    )
+                    IssueLog.shared.record(
+                        IssueEvent(kind: .windowLiftHeld),
+                        bundleID: NSRunningApplication(processIdentifier: candidate.key.pid)?.bundleIdentifier
+                    )
+                }
+                suppressionHolds[candidate.key] = hold
                 return false
             }
             if classification == .native,
@@ -1170,7 +1257,7 @@ final class WindowLiftAvoidanceController {
         )
         validationGenerations[key] = generation
 
-        let animate = usesAnimatedLift
+        let animate = usesAnimatedLift && !instantWritePIDs.contains(key.pid)
         let reader = AXWindowReader()
         var drains = writeDrainTasks.removeValue(forKey: key) ?? []
         if let previousWriter = writeTasks.removeValue(forKey: key) {
@@ -1350,7 +1437,23 @@ final class WindowLiftAvoidanceController {
             case .settable:
                 break
             case .notSettable:
-                return .unsupported(.sizeNotSettable)
+                let subrole = reader.stringAttribute(
+                    kAXSubroleAttribute as CFString,
+                    from: element,
+                    maxAttempts: 1
+                )
+                let isStandard = subrole == nil || subrole == (kAXStandardWindowSubrole as String)
+                // Only a read-back "no" counts: an unreadable attribute keeps the window blocking.
+                let isConfirmedBackground = reader.boolAttribute(
+                    kAXMainAttribute as CFString,
+                    from: element,
+                    maxAttempts: 1
+                ) == false && reader.boolAttribute(
+                    kAXFocusedAttribute as CFString,
+                    from: element,
+                    maxAttempts: 1
+                ) == false
+                return .unsupported(!isStandard && isConfirmedBackground ? .nonResizableOverlay : .sizeNotSettable)
             case .unread:
                 lastTransientStage = .capabilityUnavailable
                 continue
@@ -1423,7 +1526,8 @@ final class WindowLiftAvoidanceController {
                     primaryScreenHeight: primaryScreenHeight
                 )
 
-            case let .failure(reason, rollback):
+            case let .failure(writeFailure, rollback):
+                let reason = await rereadIfUnverified(writeFailure, reader: reader, element: element)
                 let decision = animationFailureDecision(
                     for: reason,
                     nativeFrame: nativeFrame,
@@ -1433,7 +1537,7 @@ final class WindowLiftAvoidanceController {
                     primaryScreenHeight: primaryScreenHeight
                 )
                 let anomaly = WriteAnomaly(
-                    reason: reason,
+                    reason: writeFailure,
                     rollback: rollback,
                     decision: decision,
                     progress: 1
@@ -1473,6 +1577,17 @@ final class WindowLiftAvoidanceController {
                         frame,
                         reliftCount: count,
                         anomalies: [anomaly]
+                    )
+                case let .settleWithoutAnimation(reboundFrame):
+                    return await settleWithoutAnimation(
+                        reader: reader,
+                        element: element,
+                        nativeFrame: nativeFrame,
+                        targetFrame: targetFrame,
+                        reboundFrame: reboundFrame,
+                        reliftCount: initialReliftCount,
+                        anomalies: [anomaly],
+                        primaryScreenHeight: primaryScreenHeight
                     )
                 case .abandonWriteFailed:
                     return .failed(
@@ -1534,7 +1649,8 @@ final class WindowLiftAvoidanceController {
                         primaryScreenHeight: primaryScreenHeight
                     )
 
-                case let .failure(reason, rollback):
+                case let .failure(writeFailure, rollback):
+                    let reason = await rereadIfUnverified(writeFailure, reader: reader, element: element)
                     let decision = animationFailureDecision(
                         for: reason,
                         nativeFrame: nativeFrame,
@@ -1543,6 +1659,19 @@ final class WindowLiftAvoidanceController {
                         lastAcknowledgedFrame: expectedFrame,
                         primaryScreenHeight: primaryScreenHeight
                     )
+                    // A recovered AX timeout still switches this app to single writes.
+                    if writeFailure != reason {
+                        switch decision {
+                        case .complete, .continueFromActual:
+                            recordBounded(
+                                WriteAnomaly(reason: writeFailure, rollback: rollback,
+                                             decision: decision, progress: 1),
+                                in: &anomalies
+                            )
+                        default:
+                            break
+                        }
+                    }
                     switch decision {
                     case let .complete(actualFrame):
                         return completedOrRolledBack(
@@ -1566,7 +1695,7 @@ final class WindowLiftAvoidanceController {
                             continue
                         }
                         let anomaly = WriteAnomaly(
-                            reason: reason,
+                            reason: writeFailure,
                             rollback: rollback,
                             decision: decision,
                             progress: 1
@@ -1588,7 +1717,7 @@ final class WindowLiftAvoidanceController {
                         )
                     case let .clearSession(frame):
                         recordBounded(WriteAnomaly(
-                            reason: reason,
+                            reason: writeFailure,
                             rollback: rollback,
                             decision: decision,
                             progress: 1
@@ -1596,7 +1725,7 @@ final class WindowLiftAvoidanceController {
                         return .externalFrame(frame, anomalies: anomalies)
                     case let .restartFromNative(frame, nextReliftCount):
                         recordBounded(WriteAnomaly(
-                            reason: reason,
+                            reason: writeFailure,
                             rollback: rollback,
                             decision: decision,
                             progress: 1
@@ -1617,15 +1746,32 @@ final class WindowLiftAvoidanceController {
                         )
                     case let .reliftLimitReached(frame, count):
                         recordBounded(WriteAnomaly(
-                            reason: reason,
+                            reason: writeFailure,
                             rollback: rollback,
                             decision: decision,
                             progress: 1
                         ), in: &anomalies)
                         return .reliftLimitReached(frame, reliftCount: count, anomalies: anomalies)
+                    case let .settleWithoutAnimation(reboundFrame):
+                        recordBounded(WriteAnomaly(
+                            reason: writeFailure,
+                            rollback: rollback,
+                            decision: decision,
+                            progress: 1
+                        ), in: &anomalies)
+                        return await settleWithoutAnimation(
+                            reader: reader,
+                            element: element,
+                            nativeFrame: nativeFrame,
+                            targetFrame: targetFrame,
+                            reboundFrame: reboundFrame,
+                            reliftCount: reliftCount,
+                            anomalies: anomalies,
+                            primaryScreenHeight: primaryScreenHeight
+                        )
                     case .abandonWriteFailed:
                         recordBounded(WriteAnomaly(
-                            reason: reason,
+                            reason: writeFailure,
                             rollback: rollback,
                             decision: decision,
                             progress: 1
@@ -1714,7 +1860,8 @@ final class WindowLiftAvoidanceController {
                     )
                     return .cancelled
                 }
-            case let .failure(reason, rollback):
+            case let .failure(writeFailure, rollback):
+                let reason = await rereadIfUnverified(writeFailure, reader: reader, element: element)
                 let decision = animationFailureDecision(
                     for: reason,
                     nativeFrame: nativeFrame,
@@ -1725,10 +1872,18 @@ final class WindowLiftAvoidanceController {
                 )
                 if case let .continueFromActual(actualFrame) = decision {
                     // 停滞或轨迹内自愈：不算异常，进度表下一帧自然补上步长。
+                    // A recovered AX timeout is kept: it switches this app to single writes.
+                    if writeFailure != reason {
+                        recordBounded(
+                            WriteAnomaly(reason: writeFailure, rollback: rollback,
+                                         decision: decision, progress: overallProgress),
+                            in: &anomalies
+                        )
+                    }
                     expectedFrame = actualFrame
                 } else {
                     let anomaly = WriteAnomaly(
-                        reason: reason,
+                        reason: writeFailure,
                         rollback: rollback,
                         decision: decision,
                         progress: overallProgress
@@ -1758,6 +1913,17 @@ final class WindowLiftAvoidanceController {
                         continue
                     case let .reliftLimitReached(frame, count):
                         return .reliftLimitReached(frame, reliftCount: count, anomalies: anomalies)
+                    case let .settleWithoutAnimation(reboundFrame):
+                        return await settleWithoutAnimation(
+                            reader: reader,
+                            element: element,
+                            nativeFrame: nativeFrame,
+                            targetFrame: targetFrame,
+                            reboundFrame: reboundFrame,
+                            reliftCount: reliftCount,
+                            anomalies: anomalies,
+                            primaryScreenHeight: primaryScreenHeight
+                        )
                     case .abandonWriteFailed:
                         let safeRollback = rollbackAfterAnimationFailure(
                             rollback,
@@ -1784,6 +1950,164 @@ final class WindowLiftAvoidanceController {
             let completedSlots = floor(elapsedAfterWrite / frameInterval)
             nextDeadline = animationStartedAt + (completedSlots + 1) * frameInterval
         }
+    }
+
+    /// The app re-anchored our animated size writes (`settleWithoutAnimation`): Chrome-based apps
+    /// echo an older bottom edge back with the new height, so the top drops 10–30pt. Wait for the
+    /// echoes to stop (two equal reads), then a size write and, after a pause, a position write for
+    /// the dropped top. Measured on Chrome web apps: a write sent while echoes are still landing is
+    /// dropped, and size + position back to back (one `setFrame`) loses the size — each write needs
+    /// the pause before it. The app may echo once more after landing, so one more round.
+    ///
+    /// Ours is the frame last seen or written here, or another echo of the same kind (bounded by
+    /// `isReanchoredWrite`). Anything else, or any left-button press since the settle began (a
+    /// top-edge drag has the same shape), is handed back untouched.
+    nonisolated private static func settleWithoutAnimation(
+        reader: AXWindowReader,
+        element: AXUIElement,
+        nativeFrame: CGRect,
+        targetFrame: CGRect,
+        reboundFrame: CGRect,
+        reliftCount: Int,
+        anomalies: [WriteAnomaly],
+        primaryScreenHeight: CGFloat
+    ) async -> OperationOutcome {
+        let tolerance = WindowLiftAvoidance.verificationTolerance
+        func appKit(_ frame: CGRect) -> CGRect {
+            WindowLiftAvoidance.appKitFrame(fromQuartz: frame, primaryScreenHeight: primaryScreenHeight)
+        }
+        func isEcho(_ frame: CGRect) -> Bool {
+            WindowLiftAvoidance.isReanchoredWrite(
+                appKit(frame),
+                nativeFrame: appKit(nativeFrame),
+                targetFrame: appKit(targetFrame)
+            )
+        }
+        // A drag that starts and ends between two samples leaves the button up: count presses too.
+        let mouseDownsAtStart = CGEventSource.counterForEventType(.combinedSessionState, eventType: .leftMouseDown)
+        func mouseIsDown() -> Bool {
+            CGEventSource.buttonState(.combinedSessionState, button: .left)
+                || CGEventSource.counterForEventType(.combinedSessionState, eventType: .leftMouseDown)
+                    != mouseDownsAtStart
+        }
+        func read() -> CGRect? {
+            reader.frame(of: element, messagingTimeout: windowLiftAXMessagingTimeout)
+        }
+        func unavailable() -> OperationOutcome {
+            .failed(reason: .initialFrameUnavailable, rollback: .notRequested, progress: 1,
+                    reliftCount: reliftCount, anomalies: anomalies)
+        }
+        func cancelled(_ owned: CGRect) -> OperationOutcome {
+            rollbackCancelledWrite(reader: reader, element: element,
+                                   nativeFrame: nativeFrame, attemptedFrame: owned)
+            return .cancelled
+        }
+        /// One write, then the readback. Chrome applies a position write over ~0.1s: a readback
+        /// mid-way is late, not a refusal, until it still disagrees a beat later.
+        func land(_ step: CGRect, from current: CGRect, sizeOnly: Bool) async -> CGRect? {
+            guard !mouseIsDown() else { return nil }
+            let result = sizeOnly
+                ? reader.setSize(step.size, for: element,
+                                 messagingTimeout: windowLiftAXMessagingTimeout,
+                                 verificationTolerance: tolerance,
+                                 onlyIfCurrentMatches: current, restoreOnFailureTo: nil)
+                : reader.setFrame(step, for: element,
+                                  messagingTimeout: windowLiftAXMessagingTimeout,
+                                  verificationTolerance: tolerance,
+                                  onlyIfCurrentMatches: current, restoreOnFailureTo: nil)
+            if case let .success(actualFrame) = result { return actualFrame }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            guard let settled = read(), WindowLiftAvoidance.framesMatch(settled, step) else { return nil }
+            return settled
+        }
+
+        var owned = reboundFrame
+        for round in 0..<2 {
+            var stable: CGRect?
+            for _ in 0..<6 {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                guard let current = read() else { return Task.isCancelled ? .cancelled : unavailable() }
+                guard !Task.isCancelled else { return cancelled(owned) }
+                let unchanged = WindowLiftAvoidance.framesMatch(current, owned)
+                guard unchanged || isEcho(current), !mouseIsDown() else {
+                    return .externalFrame(current, anomalies: anomalies)
+                }
+                owned = current
+                if unchanged { stable = current; break }
+            }
+            guard let stable else { return .externalFrame(owned, anomalies: anomalies) }
+            if WindowLiftAvoidance.framesMatch(stable, targetFrame) { break }
+
+            // Quartz: a size write keeps the top, so the bottom lands at top + target height.
+            guard stable.minY + targetFrame.height <= nativeFrame.maxY + tolerance else {
+                return .externalFrame(stable, anomalies: anomalies)
+            }
+            let sizeStep = CGRect(origin: stable.origin, size: targetFrame.size)
+            if !WindowLiftAvoidance.framesMatch(stable, sizeStep) {
+                guard let sized = await land(sizeStep, from: stable, sizeOnly: true) else {
+                    if Task.isCancelled { return .cancelled }
+                    return .externalFrame(read() ?? stable, anomalies: anomalies)
+                }
+                owned = sized
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                guard let current = read() else { return Task.isCancelled ? .cancelled : unavailable() }
+                guard !Task.isCancelled else { return cancelled(owned) }
+                guard WindowLiftAvoidance.framesMatch(current, owned), !mouseIsDown() else {
+                    return .externalFrame(current, anomalies: anomalies)
+                }
+            }
+            guard let placed = await land(targetFrame, from: owned, sizeOnly: false) else {
+                if Task.isCancelled { return cancelled(owned) }
+                return .externalFrame(read() ?? owned, anomalies: anomalies)
+            }
+            owned = placed
+
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard let after = read() else { return Task.isCancelled ? .cancelled : unavailable() }
+            guard !Task.isCancelled else { return cancelled(owned) }
+            if WindowLiftAvoidance.framesMatch(after, targetFrame) { owned = after; break }
+            guard round == 0, isEcho(after), !mouseIsDown() else {
+                return .externalFrame(after, anomalies: anomalies)
+            }
+            owned = after
+        }
+        guard WindowLiftAvoidance.framesMatch(owned, targetFrame) else {
+            return .externalFrame(owned, anomalies: anomalies)
+        }
+        return completedOrRolledBack(
+            reader: reader,
+            element: element,
+            actualFrame: owned,
+            nativeFrame: nativeFrame,
+            targetFrame: targetFrame,
+            reliftCount: reliftCount,
+            anomalies: anomalies,
+            primaryScreenHeight: primaryScreenHeight
+        )
+    }
+
+    /// A read or the write itself timed out (Feishu answers AX slowly while it lays out a resize).
+    /// Ask again with a longer wait and let the readback decide, instead of giving up with the
+    /// window left half-lifted.
+    nonisolated private static func rereadIfUnverified(
+        _ failure: AXWindowFrameWriteFailure,
+        reader: AXWindowReader,
+        element: AXUIElement
+    ) async -> AXWindowFrameWriteFailure {
+        switch failure {
+        case .verificationUnavailable, .initialFrameUnavailable, .writeFailed(_, .cannotComplete):
+            break
+        default:
+            return failure
+        }
+        for _ in 0..<3 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            if Task.isCancelled { return failure }
+            if let actualFrame = reader.frame(of: element, messagingTimeout: 0.3) {
+                return .verificationMismatch(expected: .zero, actual: actualFrame)
+            }
+        }
+        return failure
     }
 
     nonisolated private static func completedOrRolledBack(
@@ -1901,6 +2225,8 @@ final class WindowLiftAvoidanceController {
                 actualFrame: quartz(frame),
                 reliftCount: count
             )
+        case let .settleWithoutAnimation(frame):
+            return .settleWithoutAnimation(actualFrame: quartz(frame))
         case .abandonWriteFailed:
             return .abandonWriteFailed
         }
@@ -2051,6 +2377,21 @@ final class WindowLiftAvoidanceController {
         }
         writeTasks.removeValue(forKey: key)
         let finishedAt = ProcessInfo.processInfo.systemUptime
+        // Re-anchored writes (Chromium) or AX timeouts mid-animation (Feishu): this app copes
+        // with one write, not fifteen in half a second.
+        if outcome.anomalies.contains(where: {
+            if case .settleWithoutAnimation = $0.decision { return true }
+            switch $0.reason {
+            case .verificationUnavailable, .initialFrameUnavailable, .writeFailed(_, .cannotComplete):
+                return true
+            default:
+                return false
+            }
+        }), instantWritePIDs.insert(key.pid).inserted {
+            logger.notice(
+                "lift switches to single writes pid=\(key.pid, privacy: .public)"
+            )
+        }
 
         switch outcome {
         case .cancelled:
@@ -2069,6 +2410,24 @@ final class WindowLiftAvoidanceController {
                 reason: stage.rawValue,
                 suppression: attempt.standoffRounds > 0 ? .afterAppAnswer : .none
             )
+
+        case .unsupportedValidation(.nonResizableOverlay):
+            let isNew = reportedOverlayPIDs.insert(key.pid).inserted
+            if let frames = managedFrames[key] {
+                skippedOverlays[key] = frames.nativeQuartz
+            }
+            clearManagedSession(for: key, cancelWriter: false, reason: "nonResizableOverlay")
+            if isNew {
+                logger.notice(
+                    "lift skipped overlay pid=\(key.pid, privacy: .public) wid=\(key.cgWindowID, privacy: .public)"
+                )
+                IssueLog.shared.record(
+                    IssueEvent(kind: .windowLiftOverlaySkipped),
+                    bundleID: NSRunningApplication(processIdentifier: key.pid)?.bundleIdentifier
+                )
+            }
+            // Lift the window under it now, not on the next idle tick.
+            requestEventPoll()
 
         case let .unsupportedValidation(stage):
             let transition = WindowLiftAvoidance.reduce(
@@ -2201,6 +2560,9 @@ final class WindowLiftAvoidanceController {
         for key in keys {
             clearManagedSession(for: key, cancelWriter: true, reason: "applicationTerminated")
         }
+        skippedOverlays = skippedOverlays.filter { $0.key.pid != pid }
+        instantWritePIDs.remove(pid)
+        reportedOverlayPIDs.remove(pid)
     }
 
     private func pruneDeadWindowStates(
@@ -2727,18 +3089,21 @@ final class WindowLiftAvoidanceController {
             userEraSuppressedKeys.remove(key)
         }
         detourCarries[key] = userEra ? nil : detourCarry
+        suppressionHolds[key] = SuppressionHold(clearedAt: ProcessInfo.processInfo.systemUptime)
     }
 
     private func clearSuppression(for key: WindowLiftAvoidance.WindowKey) {
         suppressedFrames.removeValue(forKey: key)
         userEraSuppressedKeys.remove(key)
         detourCarries.removeValue(forKey: key)
+        suppressionHolds.removeValue(forKey: key)
     }
 
     private func clearAllSuppressions() {
         suppressedFrames.removeAll()
         userEraSuppressedKeys.removeAll()
         detourCarries.removeAll()
+        suppressionHolds.removeAll()
     }
 
     private static func standoffRounds(of state: WindowLiftAvoidance.SessionState) -> Int {

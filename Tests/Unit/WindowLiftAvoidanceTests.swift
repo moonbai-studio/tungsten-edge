@@ -342,7 +342,9 @@ final class WindowLiftAvoidanceTests: XCTestCase {
                 frame,
                 suppressedNative: native,
                 userEra: userEra,
-                includesTiles: tiles
+                includesTiles: tiles,
+                heldFrame: nil,
+                pastReassertWindow: false
             )
         }
 
@@ -366,6 +368,83 @@ final class WindowLiftAvoidanceTests: XCTestCase {
         // Not eligible, or the kill switch is off.
         XCTAssertFalse(releases(CGRect(x: 300, y: 200, width: 900, height: 600), native: leftHalf))
         XCTAssertFalse(releases(rightHalf, native: leftHalf, tiles: false))
+    }
+
+    /// A suppression pinned on one screen must not follow the window to another: the user's
+    /// maximize there is a new episode, whoever cleared the old one and whatever the kill switch.
+    func testSuppressionReleasesWhenTheWindowIsMaximizedOnAnotherScreen() {
+        let secondScreen = WindowLiftAvoidance.Geometry(
+            screenFrame: CGRect(x: 1920, y: 0, width: 1920, height: 1080),
+            visibleFrame: CGRect(x: 1920, y: 0, width: 1920, height: 1050),
+            taskbarTop: 72
+        )
+        let maximizedHere = secondScreen.visibleFrame
+        for userEra in [false, true] {
+            for tiles in [false, true] {
+                XCTAssertTrue(secondScreen.suppressionReleasesOnNewFrame(
+                    maximizedHere,
+                    suppressedNative: tileGeometry.visibleFrame,
+                    userEra: userEra,
+                    includesTiles: tiles,
+                    heldFrame: maximizedHere,
+                    pastReassertWindow: false
+                ))
+            }
+        }
+        // Still only an eligible frame: a window dragged across is not released mid-drag.
+        XCTAssertFalse(secondScreen.suppressionReleasesOnNewFrame(
+            CGRect(x: 2300, y: 200, width: 900, height: 600),
+            suppressedNative: tileGeometry.visibleFrame,
+            userEra: false,
+            includesTiles: true,
+            heldFrame: nil,
+            pastReassertWindow: true
+        ))
+    }
+
+    /// Once the app had its chance to answer, only the frame it settled on keeps holding; a
+    /// different eligible frame later is the user's, maximized → maximized included.
+    func testSuppressionHoldsOnlyTheFrameTheWindowSettledOn() {
+        let native = CGRect(x: 0, y: 0, width: 1920, height: 1050)
+        let answer = CGRect(x: 6, y: 4, width: 1908, height: 1042)
+        let userMaximize = CGRect(x: 0, y: 8, width: 1920, height: 1042)
+        func releases(_ frame: CGRect, held: CGRect?, past: Bool, userEra: Bool = false, tiles: Bool = false) -> Bool {
+            tileGeometry.suppressionReleasesOnNewFrame(
+                frame,
+                suppressedNative: native,
+                userEra: userEra,
+                includesTiles: tiles,
+                heldFrame: held,
+                pastReassertWindow: past
+            )
+        }
+        XCTAssertFalse(releases(answer, held: answer, past: true))
+        XCTAssertFalse(releases(userMaximize, held: answer, past: false))
+        XCTAssertFalse(releases(userMaximize, held: nil, past: true))
+        XCTAssertTrue(releases(userMaximize, held: answer, past: true))
+        // The user-era twin with tiles off (maximized → maximized 3–12pt apart).
+        let unmaximized = CGRect(x: 300, y: 200, width: 900, height: 600)
+        XCTAssertTrue(releases(userMaximize, held: unmaximized, past: true, userEra: true))
+        XCTAssertFalse(releases(unmaximized, held: answer, past: true))
+    }
+
+    func testSuppressionHeldFrameFollowsTheWindowOnlyWhileTheAppMayAnswer() {
+        let first = CGRect(x: 0, y: 40, width: 1920, height: 1000)
+        let settled = CGRect(x: 6, y: 4, width: 1908, height: 1042)
+        let later = CGRect(x: 0, y: 0, width: 1920, height: 1050)
+        let window = WindowLiftAvoidance.appReassertWindow
+        XCTAssertEqual(
+            WindowLiftAvoidance.suppressionHeldFrame(observed: settled, previous: first, clearedAt: 10, at: 10 + window),
+            settled
+        )
+        XCTAssertEqual(
+            WindowLiftAvoidance.suppressionHeldFrame(observed: later, previous: settled, clearedAt: 10, at: 10.01 + window),
+            settled
+        )
+        XCTAssertEqual(
+            WindowLiftAvoidance.suppressionHeldFrame(observed: later, previous: nil, clearedAt: 10, at: 30),
+            later
+        )
     }
 
     func testLiftCandidateGateAddsTilesAndTrackedWindowsToTheWidthGate() {
@@ -771,6 +850,63 @@ final class WindowLiftAvoidanceTests: XCTestCase {
         )
     }
 
+    /// While our write is in flight the CG probe can see the app's re-anchor of it (top dropped,
+    /// bottom on our path) before the writer does; clearing then would cancel the writer's
+    /// settle and roll the window back. Anything else external still clears.
+    func testWritingKeepsAReanchoredWriteButClearsOtherExternalFrames() throws {
+        let target = try XCTUnwrap(geometry.adjustedFrame(for: visibleFrame))
+        let writing = WindowLiftAvoidance.reduce(
+            state: .idle,
+            event: .maximizedDetected(generation: 1, at: 1000, nativeFrame: visibleFrame, targetFrame: target)
+        ).state
+        let midBottom = (visibleFrame.minY + target.minY) / 2
+        let reanchored = CGRect(
+            x: visibleFrame.minX,
+            y: midBottom,
+            width: visibleFrame.width,
+            height: visibleFrame.maxY - 25 - midBottom
+        )
+        XCTAssertTrue(WindowLiftAvoidance.isReanchoredWrite(reanchored, nativeFrame: visibleFrame, targetFrame: target))
+        let kept = WindowLiftAvoidance.reduce(
+            state: writing,
+            event: .nonMaximizedObserved(generation: 2, at: 1000.2, frame: reanchored)
+        )
+        XCTAssertEqual(kept.action, .none)
+        guard case .writing = kept.state else { return XCTFail("Expected the write to stay active") }
+
+        // Bottom off the native → target path, or moved sideways: someone else's frame.
+        let belowPath = CGRect(x: visibleFrame.minX, y: visibleFrame.minY - 40, width: visibleFrame.width, height: 700)
+        let sideways = reanchored.offsetBy(dx: 30, dy: 0)
+        let userDraggedTop = CGRect(
+            x: visibleFrame.minX,
+            y: midBottom,
+            width: visibleFrame.width,
+            height: visibleFrame.maxY - WindowLiftAvoidance.reanchorMaximumDrop - 10 - midBottom
+        )
+        for frame in [belowPath, sideways, userDraggedTop] {
+            XCTAssertFalse(WindowLiftAvoidance.isReanchoredWrite(frame, nativeFrame: visibleFrame, targetFrame: target))
+            XCTAssertEqual(
+                WindowLiftAvoidance.reduce(
+                    state: writing,
+                    event: .nonMaximizedObserved(generation: 3, at: 1000.3, frame: frame)
+                ),
+                .init(state: .idle, action: .clear)
+            )
+        }
+        // Once lifted, the same shape is the app answering: it clears as before.
+        let lifted = WindowLiftAvoidance.reduce(
+            state: writing,
+            event: .writeFinished(generation: 1, at: 1000.5, actualFrame: target, reliftCount: 0)
+        ).state
+        XCTAssertEqual(
+            WindowLiftAvoidance.reduce(
+                state: lifted,
+                event: .nonMaximizedObserved(generation: 4, at: 1000.7, frame: reanchored)
+            ).action,
+            .clear
+        )
+    }
+
     func testWritingManagedTrajectoryContinuesButExternalFrameClearsAndLateCompletionIsIgnored() throws {
         let target = try XCTUnwrap(geometry.adjustedFrame(for: visibleFrame))
         let writing = WindowLiftAvoidance.reduce(
@@ -1074,6 +1210,86 @@ final class WindowLiftAvoidanceTests: XCTestCase {
                 reliftCount: 0
             ),
             .abandonWriteFailed
+        )
+    }
+
+    /// Chrome web apps re-anchor rapid size writes at the bottom: the top edge drops while the
+    /// bottom stays where the last write put it. That is ours to finish without the animation,
+    /// not an external frame that clears the session.
+    func testBottomAnchoredReboundSettlesWithoutAnimation() throws {
+        let native = CGRect(x: 0, y: 29, width: 2560, height: 1381)
+        let target = CGRect(x: 0, y: 72, width: 2560, height: 1338)
+        let lastAcknowledged = CGRect(x: 0, y: 29, width: 2560, height: 1381)
+        let rebound = CGRect(x: 0, y: 28, width: 2560, height: 1357)
+        XCTAssertEqual(
+            WindowLiftAvoidance.animationWriteFailureDecision(
+                .initialFrameMismatch(actualFrame: rebound),
+                nativeFrame: native,
+                targetFrame: target,
+                reliftCount: 0,
+                lastAcknowledgedFrame: lastAcknowledged
+            ),
+            .settleWithoutAnimation(actualFrame: rebound)
+        )
+        let midway = CGRect(x: 0, y: 50, width: 2560, height: 1360)
+        let reboundMidway = CGRect(x: 0, y: 50, width: 2560, height: 1345)
+        XCTAssertEqual(
+            WindowLiftAvoidance.animationWriteFailureDecision(
+                .initialFrameMismatch(actualFrame: reboundMidway),
+                nativeFrame: native,
+                targetFrame: target,
+                reliftCount: 0,
+                lastAcknowledgedFrame: midway
+            ),
+            .settleWithoutAnimation(actualFrame: reboundMidway)
+        )
+        // Real Chrome web app (AppKit, 2560×1440 screen): an older bottom echoed back with the
+        // newest height — the whole window reads as shifted down, still on the lift path.
+        let chromeNative = CGRect(x: 0, y: 0, width: 2560, height: 1410)
+        let chromeTarget = CGRect(x: 0, y: 69, width: 2560, height: 1341)
+        let chromeEcho = CGRect(x: 0, y: 27, width: 2560, height: 1357)
+        XCTAssertEqual(
+            WindowLiftAvoidance.animationWriteFailureDecision(
+                .initialFrameMismatch(actualFrame: chromeEcho),
+                nativeFrame: chromeNative,
+                targetFrame: chromeTarget,
+                reliftCount: 0,
+                lastAcknowledgedFrame: CGRect(x: 0, y: 53, width: 2560, height: 1357)
+            ),
+            .settleWithoutAnimation(actualFrame: chromeEcho)
+        )
+        // The bottom moved too, or the window moved sideways: not ours — the session clears.
+        let dragged = CGRect(x: 0, y: 120, width: 2560, height: 1200)
+        XCTAssertEqual(
+            WindowLiftAvoidance.animationWriteFailureDecision(
+                .initialFrameMismatch(actualFrame: dragged),
+                nativeFrame: native,
+                targetFrame: target,
+                reliftCount: 0,
+                lastAcknowledgedFrame: midway
+            ),
+            .clearSession(preservingFrame: dragged)
+        )
+        let shifted = CGRect(x: 40, y: 50, width: 2560, height: 1345)
+        XCTAssertEqual(
+            WindowLiftAvoidance.animationWriteFailureDecision(
+                .initialFrameMismatch(actualFrame: shifted),
+                nativeFrame: native,
+                targetFrame: target,
+                reliftCount: 0,
+                lastAcknowledgedFrame: midway
+            ),
+            .clearSession(preservingFrame: shifted)
+        )
+        // Without a last acknowledged frame the lift path alone still recognises the echo.
+        XCTAssertEqual(
+            WindowLiftAvoidance.animationWriteFailureDecision(
+                .initialFrameMismatch(actualFrame: rebound),
+                nativeFrame: native,
+                targetFrame: target,
+                reliftCount: 0
+            ),
+            .settleWithoutAnimation(actualFrame: rebound)
         )
     }
 
