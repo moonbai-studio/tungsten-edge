@@ -71,6 +71,20 @@ final class AppSettingsStoreTests: XCTestCase {
         }
     }
 
+    func testWindowLabelWidthSurvivesTurningFixedWidthOffAndOn() {
+        let defaults = makeDefaults()
+        let store = AppSettingsStore(defaults: defaults)
+        store.setFixedWindowLabelWidth(true)
+        store.setWindowLabelWidth(WindowLabelWidth(clamping: 200))
+        store.setFixedWindowLabelWidth(false)
+        XCTAssertFalse(store.fixedWindowLabelWidth)
+        XCTAssertEqual(store.windowLabelWidth.points, 200)
+        let reloaded = AppSettingsStore(defaults: defaults)
+        reloaded.setFixedWindowLabelWidth(true)
+        XCTAssertEqual(reloaded.windowLabelWidth.points, 200)
+        XCTAssertTrue(reloaded.fixedWindowLabelWidth)
+    }
+
     func testLayoutHandlerBracketsPublicationAndUnchangedSizingIsSilent() {
         let store = AppSettingsStore(defaults: makeDefaults())
         var prepared = false

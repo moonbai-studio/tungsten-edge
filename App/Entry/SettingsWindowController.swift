@@ -107,6 +107,29 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             }
             .store(in: &sessionSubscriptions)
 
+        tabState.$advancedSettingsExpanded
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard self?.tabState.selected == .advanced else { return }
+                    self?.resizeToFitKeepingTopEdge(animated: true)
+                }
+            }
+            .store(in: &sessionSubscriptions)
+
+        store.$fixedWindowLabelWidth
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self, self.tabState.selected == .advanced,
+                          self.tabState.advancedSettingsExpanded else { return }
+                    self.resizeToFitKeepingTopEdge(animated: true)
+                }
+            }
+            .store(in: &sessionSubscriptions)
+
         resizeToFitKeepingTopEdge()
         repairPlacement(isFirstPresentation: !hasPresented)
         hasPresented = true
@@ -126,6 +149,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         diagnosticsSession?.close()
         diagnosticsSession = nil
         sessionSubscriptions.removeAll()
+        tabState.advancedSettingsExpanded = false
         window.contentView = NSView()
         hostingView = nil
         // tabState 与 feedbackDraft 有意不重置：重开回到同一标签，写了一半的反馈还在。
@@ -188,7 +212,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         return window
     }
 
-    /// `animated` 只有切页路径传 true（顶边左边固定、底边动画到新页高度）。
+    /// 切页与高级设置展开/收起走动画（顶边左边固定、底边动画到新高度）。
     /// `present()` 与授权 sink 走默认 false——与一页式时代的行为一致。
     private func resizeToFitKeepingTopEdge(animated: Bool = false) {
         guard let window, let diagnosticsSession else { return }

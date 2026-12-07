@@ -237,17 +237,24 @@ struct SettingsWindowContent: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Section {
-                    drawerCapsuleAlwaysOpensDrawerToggle
-                        .toggleStyle(.switch)
-                } header: {
-                    Text("Drawer Settings")
+                    advancedSettingsDisclosure
                 }
-                Section {
-                    fixedWindowLabelWidthToggle
-                        .toggleStyle(.switch)
-                    windowLabelWidthControls
-                } header: {
-                    Text("Customization")
+                if tabState.advancedSettingsExpanded {
+                    Section {
+                        drawerCapsuleAlwaysOpensDrawerToggle
+                            .toggleStyle(.switch)
+                    } header: {
+                        Text("Drawer Settings")
+                    }
+                    Section {
+                        fixedWindowLabelWidthToggle
+                            .toggleStyle(.switch)
+                        if store.fixedWindowLabelWidth {
+                            windowLabelWidthControls
+                        }
+                    } header: {
+                        Text("Window Labels")
+                    }
                 }
             }
             .padding(.bottom, Self.afterFormMargin)
@@ -256,36 +263,64 @@ struct SettingsWindowContent: View {
                 settingRow(note: fullscreenIntentNote) {
                     fullscreenIntentToggle
                 }
-                settingsSection("Drawer Settings") {
-                    settingsGroup {
-                        groupRow {
-                            Text("Clicking the drawer icon always opens the drawer")
-                        } control: {
-                            drawerCapsuleAlwaysOpensDrawerToggle
-                                .toggleStyle(.switch)
-                                .controlSize(.small)
-                                .labelsHidden()
+                settingsGroup {
+                    advancedSettingsDisclosure
+                        .padding(.vertical, 11)
+                }
+                if tabState.advancedSettingsExpanded {
+                    settingsSection("Drawer Settings") {
+                        settingsGroup {
+                            groupRow {
+                                Text("Clicking the drawer icon always opens the drawer")
+                            } control: {
+                                drawerCapsuleAlwaysOpensDrawerToggle
+                                    .toggleStyle(.switch)
+                                    .controlSize(.small)
+                                    .labelsHidden()
+                            }
                         }
                     }
-                }
-                settingsSection("Customization") {
-                    settingsGroup {
-                        groupRow {
-                            Text("Fixed window label width")
-                        } control: {
-                            fixedWindowLabelWidthToggle
-                                .toggleStyle(.switch)
-                                .controlSize(.small)
-                                .labelsHidden()
+                    settingsSection("Window Labels") {
+                        settingsGroup {
+                            groupRow {
+                                Text("Fixed window label width")
+                            } control: {
+                                fixedWindowLabelWidthToggle
+                                    .toggleStyle(.switch)
+                                    .controlSize(.small)
+                                    .labelsHidden()
+                            }
+                            if store.fixedWindowLabelWidth {
+                                Divider().opacity(0.5)
+                                windowLabelWidthControls
+                                    .padding(.vertical, 11)
+                            }
                         }
-                        Divider().opacity(0.5)
-                        windowLabelWidthControls
-                            .padding(.vertical, 11)
                     }
                 }
             }
             .padding(Self.paneMargin)
         }
+    }
+
+    private var advancedSettingsDisclosure: some View {
+        Button {
+            coordinator.endLayoutEditing()
+            tabState.advancedSettingsExpanded.toggle()
+        } label: {
+            HStack {
+                Text("Advanced Settings")
+                Spacer(minLength: 12)
+                Image(systemName: tabState.advancedSettingsExpanded ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(tabState.advancedSettingsExpanded ? Text("Expanded") : Text("Collapsed"))
     }
 
     private var fullscreenIntentToggle: some View {

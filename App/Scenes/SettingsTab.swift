@@ -42,6 +42,8 @@ enum SettingsTab: String, CaseIterable {
 @MainActor
 final class SettingsTabState: ObservableObject {
     @Published var selected: SettingsTab = .general
+    // Shared by the live pane and its height probe; reset when the settings window closes.
+    @Published var advancedSettingsExpanded = false
 }
 
 @MainActor
