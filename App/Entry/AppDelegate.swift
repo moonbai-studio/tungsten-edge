@@ -23,7 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) lazy var runtime = AppRuntime(
         inventoryLog: inventoryLog,
         displayTableProvider: { [displayTopologyStore] in displayTopologyStore.table },
-        isAccessibilityTrusted: { [weak self] in self?.cachedAccessibilityTrusted ?? false }
+        isAccessibilityTrusted: { [weak self] in self?.cachedAccessibilityTrusted ?? false },
+        messagingBundleIDs: { [messagingStore] in messagingStore.bundleIDs }
     )
     let drawerStore = DrawerStore()
     let messagingStore = MessagingAppStore()
@@ -535,7 +536,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // now" reading is only ever consumed for apps not yet in the list; existing members are
         // never re-tested and therefore never flap out of the zone.
         messagingAutoRegisterSubscription = runningApplicationStore.$runningBundleIDs
-            .combineLatest(runtime.$snapshot)
+            .combineLatest(runtime.windowTitleSnapshots.$snapshot)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] running, snapshot in
                 guard let self else { return }
@@ -701,7 +702,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         window.title = "任务条调试台"
         window.contentView = NSHostingView(
-            rootView: DebugConsoleView()
+            rootView: DebugConsoleView(snapshots: runtime.windowTitleSnapshots)
                 .environmentObject(runtime)
                 .environmentObject(runtime.debugState)
         )

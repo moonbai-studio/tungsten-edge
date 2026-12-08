@@ -37,7 +37,8 @@ enum DiagnosticSnapshotCollector {
             "height=\(store.dockPanelHeight) shelf=\(store.showShelf) trash=\(store.showTrash) hover=\(store.hoverStyle)",
             "windowLift=\(store.windowLiftEnabled) fullscreenIntent=\(store.fullscreenIntentEnabled) frontWindow=\(store.frontWindowBar) scrollReverse=\(store.scrollReverserEnabled) capsuleOpensDrawer=\(store.drawerCapsuleAlwaysOpensDrawer)",
             "language=\(DiagnosticText.clean(Bundle.main.preferredLocalizations.first ?? "en")) selection=\(DiagnosticText.clean((CFPreferencesCopyAppValue("AppleLanguages" as CFString, kCFPreferencesCurrentApplication) as? [String])?.joined(separator: ",") ?? "system"))",
-            "kept=\(kept.bundleIDs.count) drawer=\(drawer.bundleIDs.count) pinnedFolders=\(folders.folderPaths.count)"
+            "kept=\(kept.bundleIDs.count) drawer=\(drawer.bundleIDs.count) pinnedFolders=\(folders.folderPaths.count)",
+            "titleSettle heldChipIDs=\(runtime.heldLabelTitlesByChipID.keys.sorted().joined(separator: ",")) suppressedSnapshots=\(runtime.windowTitleSnapshots.suppressedSnapshotCount) lastSuppressedChipIDs=\(runtime.windowTitleSnapshots.lastSuppressedChipIDs.sorted().joined(separator: ","))"
         ]
         var panelLines = NSScreen.screens.enumerated().map { index, screen in
             let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber

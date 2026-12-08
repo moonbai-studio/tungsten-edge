@@ -89,19 +89,61 @@ enum WindowTitleTextMetrics {
     static func maximumWidth(for scale: CGFloat) -> CGFloat { maximumWidth * scale }
 
     static func font(scale: CGFloat) -> NSFont {
-        let size = max(10, 12 * scale)
-        let base = NSFont.systemFont(ofSize: size, weight: .medium)
-        guard let descriptor = base.fontDescriptor.withDesign(.rounded),
-              let rounded = NSFont(descriptor: descriptor, size: size) else {
-            return base
-        }
-        return rounded
+        cache.font(size: pointSize(for: scale))
     }
 
     static func intrinsicWidth(of title: String, scale: CGFloat) -> CGFloat {
-        (title as NSString).size(withAttributes: [.font: font(scale: scale)]).width
+        cache.width(of: title, size: pointSize(for: scale))
     }
 
+    private static func pointSize(for scale: CGFloat) -> CGFloat { max(10, 12 * scale) }
+
+    private static let cache = Cache()
+
+    private final class Cache: @unchecked Sendable {
+        private struct Key: Hashable {
+            let title: String
+            let size: CGFloat
+        }
+
+        private let lock = NSLock()
+        private var fonts: [CGFloat: NSFont] = [:]
+        private var widths: [Key: (title: String, width: CGFloat)] = [:]
+
+        func font(size: CGFloat) -> NSFont {
+            lock.lock()
+            defer { lock.unlock() }
+            return fontUnderLock(size: size)
+        }
+
+        func width(of title: String, size: CGFloat) -> CGFloat {
+            lock.lock()
+            defer { lock.unlock() }
+            let key = Key(title: title, size: size)
+            if let cached = widths[key], cached.title.utf8.elementsEqual(title.utf8) { return cached.width }
+            let width = (title as NSString).size(withAttributes: [.font: fontUnderLock(size: size)]).width
+            if widths.count >= 1024 { widths.removeAll(keepingCapacity: true) }
+            widths[key] = (title, width)
+            return width
+        }
+
+        private func fontUnderLock(size: CGFloat) -> NSFont {
+            if let font = fonts[size] { return font }
+            let font = Self.makeFont(size: size)
+            if fonts.count >= 128 { fonts.removeAll(keepingCapacity: true) }
+            fonts[size] = font
+            return font
+        }
+
+        private static func makeFont(size: CGFloat) -> NSFont {
+            let base = NSFont.systemFont(ofSize: size, weight: .medium)
+            guard let descriptor = base.fontDescriptor.withDesign(.rounded),
+                  let rounded = NSFont(descriptor: descriptor, size: size) else {
+                return base
+            }
+            return rounded
+        }
+    }
 }
 
 /// 标签变长变短那条路的曲线，只驱动条内的 `LabelBoxWidthDriver`；面板底板不跑自己的动画，而是在
