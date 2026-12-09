@@ -2,6 +2,11 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct MenuBarIconSettingsActions {
+    let choose: (@escaping (Result<MenuBarIconStore.ImportPreview, Error>) -> Void) -> Void
+    let remove: (@escaping () -> Void) -> Void
+}
+
 struct SettingsWindowView: View {
     static let contentWidth: CGFloat = 560
 
@@ -11,6 +16,7 @@ struct SettingsWindowView: View {
     static let repositoryURL = URL(string: "https://github.com/moonbai-studio/tungsten-edge")!
 
     @ObservedObject var store: AppSettingsStore
+    @ObservedObject var menuBarIconStore: MenuBarIconStore
     @ObservedObject var coordinator: SettingsCoordinator
     @ObservedObject var licenseStore: LicenseStore
     @ObservedObject var tabState: SettingsTabState
@@ -20,6 +26,7 @@ struct SettingsWindowView: View {
     /// 「通用」页那颗「重新打开新手引导」按钮的动作。**不给默认值**：这里没有任何测试
     /// 会检查 SwiftUI 调用点，给了默认值就等于让"漏传"编译通过（AGENTS.md 的 no-default 铁律）。
     let onShowWelcomeGuide: () -> Void
+    let iconActions: MenuBarIconSettingsActions
 
     var body: some View {
         // ScrollView 保留作小屏兜底：每页正常都短于一屏，量高把窗口撑到内容高度，滚动不出现。
@@ -28,13 +35,15 @@ struct SettingsWindowView: View {
         ScrollView(.vertical, showsIndicators: false) {
             SettingsWindowContent(
                 store: store,
+                menuBarIconStore: menuBarIconStore,
                 coordinator: coordinator,
                 licenseStore: licenseStore,
                 tabState: tabState,
                 feedbackDraft: feedbackDraft,
                 diagnostics: diagnostics,
                 collectDiagnostics: collectDiagnostics,
-                onShowWelcomeGuide: onShowWelcomeGuide
+                onShowWelcomeGuide: onShowWelcomeGuide,
+                iconActions: iconActions
             )
         }
         .frame(width: Self.contentWidth)
@@ -43,6 +52,7 @@ struct SettingsWindowView: View {
 
 struct SettingsWindowContent: View {
     @ObservedObject var store: AppSettingsStore
+    @ObservedObject var menuBarIconStore: MenuBarIconStore
     @ObservedObject var coordinator: SettingsCoordinator
     @ObservedObject var licenseStore: LicenseStore
     @ObservedObject var tabState: SettingsTabState
@@ -52,8 +62,10 @@ struct SettingsWindowContent: View {
     @ObservedObject var diagnostics: DiagnosticsSession
     let collectDiagnostics: (Bool, @escaping (String) -> Void) -> Void
     let onShowWelcomeGuide: () -> Void
+    let iconActions: MenuBarIconSettingsActions?
 
     @State private var presentedAlert: SettingsAlert?
+    @State private var menuBarIconImportPreview: MenuBarIconStore.ImportPreview?
     @State private var showsScrollReverserHelp = false
     @State private var subscriptionEmail = ""
     @State private var licenseKeyInput = ""
@@ -74,6 +86,11 @@ struct SettingsWindowContent: View {
         // **不许写死宽度**：外面套着 ScrollView，刚性宽度在可视区变窄时会被居中 = 整页平移。
         // 弹性宽度下左边缘恒在 padding 处，最多重排换行。测高探针给的仍是 contentWidth 的提案。
         .frame(maxWidth: .infinity, alignment: .leading)
+        .sheet(item: $menuBarIconImportPreview) { preview in
+            MenuBarIconImportSheet(store: menuBarIconStore, preview: preview) {
+                menuBarIconImportPreview = nil
+            }
+        }
         .alert(item: $presentedAlert) { alert in
             guard let actionTitle = alert.actionTitle, let action = alert.action else {
                 return Alert(
@@ -255,6 +272,11 @@ struct SettingsWindowContent: View {
                     } header: {
                         Text("Window Labels")
                     }
+                    Section {
+                        menuBarIconControls
+                    } header: {
+                        Text("Menu Bar Icon")
+                    }
                 }
             }
             .padding(.bottom, Self.afterFormMargin)
@@ -297,9 +319,113 @@ struct SettingsWindowContent: View {
                             }
                         }
                     }
+                    settingsSection("Menu Bar Icon") {
+                        settingsGroup {
+                            menuBarIconControls
+                                .padding(.vertical, 11)
+                        }
+                    }
                 }
             }
             .padding(Self.paneMargin)
+        }
+    }
+
+    private var menuBarIconControls: some View {
+        HStack(spacing: 8) {
+            ForEach(MenuBarIconChoice.allCases, id: \.self) { choice in
+                let image = menuBarIconStore.assets.image(for: choice, custom: menuBarIconStore.state.customImage)
+                SettingsChoiceCard(selected: menuBarIconStore.state.selection == choice) {
+                    if choice == .custom, image == nil {
+                        chooseMenuBarIcon()
+                    } else {
+                        menuBarIconStore.select(choice)
+                    }
+                } label: {
+                    VStack(spacing: 5) {
+                        if let image {
+                            MenuBarIconGlyph(image: image)
+                        } else {
+                            Image(systemName: "plus")
+                                .font(.system(size: 13, weight: .medium))
+                                .frame(width: 20, height: 20)
+                                .accessibilityHidden(true)
+                        }
+                        menuBarIconTitle(choice)
+                            .font(.caption)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if choice == .custom, image != nil {
+                        Menu {
+                            Button("Replace Icon…", action: chooseMenuBarIcon)
+                            Button("Remove Icon", action: confirmRemoveMenuBarIcon)
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 24, height: 24)
+                                .contentShape(Rectangle())
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .help("Custom Icon Options")
+                        .accessibilityLabel(Text("Custom Icon Options"))
+                        .padding(2)
+                    }
+                }
+            }
+        }
+        .disabled(menuBarIconStore.isBusy)
+    }
+
+    private func menuBarIconTitle(_ choice: MenuBarIconChoice) -> Text {
+        switch choice {
+        case .brand: return Text("Brand")
+        case .wordmark: return Text("Wordmark")
+        case .text: return Text("Text")
+        case .custom: return Text("Custom")
+        }
+    }
+
+    private func chooseMenuBarIcon() {
+        guard menuBarIconImportPreview == nil, presentedAlert == nil else { return }
+        iconActions?.choose { result in
+            handleMenuBarIconImport(result)
+        }
+    }
+
+    private func confirmRemoveMenuBarIcon() {
+        guard menuBarIconImportPreview == nil, presentedAlert == nil else { return }
+        iconActions?.remove {
+            presentedAlert = SettingsAlert(
+                title: String(localized: "Could Not Remove Icon"),
+                message: String(localized: "The saved copy could not be removed. Your current icon has not changed.")
+            )
+        }
+    }
+
+    private func handleMenuBarIconImport(_ result: Result<MenuBarIconStore.ImportPreview, Error>) {
+        switch result {
+        case let .success(preview):
+            menuBarIconImportPreview = preview
+        case let .failure(error):
+            let message: String
+            switch error as? MenuBarIconImport.Failure {
+            case .noVisibleShape:
+                message = String(localized: "No clear shape was found. Try a high-contrast icon on a plain or transparent background.")
+            case .unsupportedSVG:
+                message = String(localized: "This SVG uses unsupported features. Export a static SVG with outlined shapes and no external files, or use a PNG.")
+            case .sizeLimit:
+                message = String(localized: "This image is too large or complex. Export a smaller PNG or simplify the SVG.")
+            default:
+                message = String(localized: "This image could not be read. Re-export it as a PNG or SVG, or choose another file.")
+            }
+            presentedAlert = SettingsAlert(title: String(localized: "Could Not Import Icon"), message: message)
         }
     }
 
@@ -1249,6 +1375,73 @@ struct SettingsWindowContent: View {
     }
 }
 
+private struct MenuBarIconGlyph: View {
+    let image: NSImage
+
+    var body: some View {
+        Image(nsImage: image)
+            .renderingMode(.template)
+            .resizable()
+            .frame(width: 20, height: 20)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct MenuBarIconImportSheet: View {
+    @ObservedObject var store: MenuBarIconStore
+    let preview: MenuBarIconStore.ImportPreview
+    let dismiss: () -> Void
+    @State private var saveFailed = false
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Menu Bar Icon").font(.headline)
+            HStack(spacing: 12) {
+                sample("Light", foreground: .black, background: Color(white: 0.95))
+                sample("Dark", foreground: .white, background: Color(white: 0.19))
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", action: dismiss).keyboardShortcut(.cancelAction)
+                Button("Use Icon", action: save).keyboardShortcut(.defaultAction)
+            }
+            .disabled(store.isBusy)
+        }
+        .frame(minWidth: 280)
+        .padding(20)
+        .onAppear { preview.timing.mark("preview sheet appeared") }
+        .interactiveDismissDisabled(store.isBusy)
+        .alert("Could Not Import Icon", isPresented: $saveFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The icon could not be saved. Your current icon has not changed.")
+        }
+    }
+
+    private func sample(_ title: LocalizedStringKey, foreground: Color, background: Color) -> some View {
+        VStack(spacing: 5) {
+            MenuBarIconGlyph(image: preview.image)
+                .foregroundStyle(foreground)
+                .frame(width: 64, height: 32)
+                .background(background, in: RoundedRectangle(cornerRadius: 6))
+            Text(title).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func save() {
+        Task { @MainActor in
+            do {
+                try await store.saveImport(preview)
+                dismiss()
+            } catch is CancellationError {
+                return
+            } catch {
+                saveFailed = true
+            }
+        }
+    }
+}
+
 /// The three `AppearanceMode` choices as plain cards: a symbol over the name, the chosen one
 /// tinted and ringed in the accent colour.
 private struct AppearanceModeCards: View {
@@ -1259,7 +1452,7 @@ private struct AppearanceModeCards: View {
         HStack(spacing: 8) {
             ForEach(AppearanceMode.allCases, id: \.self) { mode in
                 let isSelected = mode == selection
-                Button { onSelect(mode) } label: {
+                SettingsChoiceCard(selected: isSelected) { onSelect(mode) } label: {
                     VStack(spacing: 5) {
                         Image(systemName: Self.symbolName(for: mode))
                             .font(.system(size: 16))
@@ -1268,21 +1461,7 @@ private struct AppearanceModeCards: View {
                         Text(mode.displayName)
                             .font(.caption)
                     }
-                    .padding(.horizontal, 10)
-                    .frame(minWidth: 76, minHeight: 52)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(isSelected ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(Color.accentColor, lineWidth: 1.5)
-                            .opacity(isSelected ? 1 : 0)
-                    )
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
     }
@@ -1293,6 +1472,32 @@ private struct AppearanceModeCards: View {
         case .light: return "sun.max"
         case .dark: return "moon"
         }
+    }
+}
+
+private struct SettingsChoiceCard<Content: View>: View {
+    let selected: Bool
+    let action: () -> Void
+    @ViewBuilder let label: () -> Content
+
+    var body: some View {
+        Button(action: action) {
+            label()
+                .padding(.horizontal, 10)
+                .frame(minWidth: 76, minHeight: 52)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(selected ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.accentColor, lineWidth: 1.5)
+                        .opacity(selected ? 1 : 0)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

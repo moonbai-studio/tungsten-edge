@@ -433,6 +433,11 @@ final class SettingsCoordinatorTests: XCTestCase {
     ) -> StatusMenuController {
         StatusMenuController(
             store: store,
+            menuBarIconStore: MenuBarIconStore(
+                defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                file: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),
+                queue: .global(qos: .utility)
+            ),
             settingsCoordinator: makeCoordinator(store: store, native: native),
             isAccessibilityTrusted: { true },
             onShowDebugConsole: {},

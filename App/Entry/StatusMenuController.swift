@@ -13,6 +13,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     typealias TerminationScheduler = (@escaping @MainActor () -> Void) -> Void
 
     private let store: AppSettingsStore
+    private let menuBarIconStore: MenuBarIconStore
+    private var menuBarIconSubscription: AnyCancellable?
+    private var statusImage: NSImage?
+    private var badgedStatusImage: NSImage?
     private let settingsCoordinator: SettingsCoordinator
     // 闭包注入而非直接依赖 PermissionService：测试 target 编译本文件但不含 PermissionService.swift。
     private let isAccessibilityTrusted: () -> Bool
@@ -108,6 +112,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private let taskbarSizeSliderView = TaskbarSizeMenuItemView(accessibilityTitle: String(localized: "Taskbar Size"))
 
     init(store: AppSettingsStore,
+         menuBarIconStore: MenuBarIconStore,
          settingsCoordinator: SettingsCoordinator,
          isAccessibilityTrusted: @escaping () -> Bool,
          onShowDebugConsole: @escaping () -> Void,
@@ -121,6 +126,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
          promptQuit: @escaping @MainActor () async -> QuitChoice = StatusMenuController.presentQuitPrompt,
          showError: @escaping @MainActor (String, String) async -> Void = StatusMenuController.presentError) {
         self.store = store
+        self.menuBarIconStore = menuBarIconStore
         self.settingsCoordinator = settingsCoordinator
         self.isAccessibilityTrusted = isAccessibilityTrusted
         self.onShowDebugConsole = onShowDebugConsole
@@ -160,7 +166,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
                 self.refreshStatusItemBadge()
                 self.refreshUpdateItem()
             }
-        refreshStatusItemBadge()
+        menuBarIconSubscription = menuBarIconStore.$state.sink { [weak self] state in
+            guard let self else { return }
+            self.setStatusImage(self.menuBarIconStore.statusImage(for: state))
+        }
         refreshSystemTruth()
         // 屏幕列表只在拔插时重算一次，菜单打开时读缓存（见 connectedScreensCache）。
         connectedScreensCache = connectedScreens()
@@ -183,7 +192,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     private func configureStatusItem() {
-        statusItem.button?.image = Self.statusItemImage(badged: false)
         statusItem.menu = menu
     }
 
@@ -664,51 +672,18 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     /// **必须和菜单项分开刷**——菜单项只在菜单将开时同步，而这个点的全部意义就是
     /// 「菜单没打开时也看得见」。所以它挂在 `settingsCoordinator` 的变更订阅上。
     private func refreshStatusItemBadge() {
-        statusItem.button?.image = Self.statusItemImage(
-            badged: settingsCoordinator.pendingUpdateVersion != nil
-        )
+        let image = settingsCoordinator.pendingUpdateVersion == nil ? statusImage : badgedStatusImage
+        if statusItem.button?.image !== image { statusItem.button?.image = image }
     }
 
-    /// 状态栏图标。`badged` 时在右上角画一个小圆点。
-    ///
-    /// ⚠️ **整张图仍然是 template**（单色，由系统按明暗和高亮自动反色）。圆点做不成红色：
-    /// 红点要求 `isTemplate = false`，那会一并丢掉系统的自动反色，深色菜单栏和菜单展开时
-    /// 的高亮底上图标都会糊掉。所以用「先挖空一圈、再填实心点」的画法让它和图形本体分开，
-    /// 靠形状而不是颜色让人看见。
-    private static func statusItemImage(badged: Bool) -> NSImage? {
-        let base = NSImage(named: "MenuBarIcon")
-            ?? NSImage(systemSymbolName: "rectangle.3.offgrid.fill", accessibilityDescription: "Tungsten Edge")
-        guard let base else { return nil }
-        base.isTemplate = true
-        guard badged else {
-            base.accessibilityDescription = "Tungsten Edge"
-            return base
+    private func setStatusImage(_ image: NSImage?) {
+        if let image, statusImage !== image {
+            image.isTemplate = true
+            image.accessibilityDescription = "Tungsten Edge"
+            statusImage = image
+            badgedStatusImage = MenuBarIconAssets.badged(image)
         }
-
-        let size = base.size
-        let image = NSImage(size: size, flipped: false) { rect in
-            base.draw(in: rect)
-
-            let diameter = max(3.5, size.width * 0.20)
-            let edgeInset: CGFloat = 0.5
-            let dot = NSRect(
-                x: rect.maxX - diameter - edgeInset,
-                y: rect.maxY - diameter - edgeInset,
-                width: diameter,
-                height: diameter
-            )
-            // 先把点周围掏空一圈，再填实心——否则单色的点贴在同样单色的图形上会连成一片。
-            let moat = dot.insetBy(dx: -1, dy: -1)
-            NSGraphicsContext.current?.compositingOperation = .clear
-            NSBezierPath(ovalIn: moat).fill()
-            NSGraphicsContext.current?.compositingOperation = .sourceOver
-            NSColor.black.setFill()
-            NSBezierPath(ovalIn: dot).fill()
-            return true
-        }
-        image.isTemplate = true
-        image.accessibilityDescription = String(localized: "Tungsten Edge — update available")
-        return image
+        refreshStatusItemBadge()
     }
 
     @objc private func toggleLaunchAtLogin() {

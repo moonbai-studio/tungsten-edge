@@ -38,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
     let drawerOrderStore = DrawerOrderStore()
     let settingsStore = AppSettingsStore()
+    private lazy var menuBarIconStore = MenuBarIconStore(queue: AppRuntime.actionQueue)
     let pinnedFolderStore = PinnedFolderStore()
     let shelfStore = ShelfStore()
     let runningApplicationStore = RunningApplicationStore()
@@ -73,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let licenseStore = LicenseStore()
     private lazy var settingsWindowController = SettingsWindowController(
         store: settingsStore,
+        menuBarIconStore: menuBarIconStore,
         coordinator: settingsCoordinator,
         licenseStore: licenseStore,
         collectDiagnostics: { [weak self] includesTitles, completion in
@@ -122,6 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let permissionLogger = Logger(subsystem: "com.caye.macosdockcc.v2", category: "permissions")
     private lazy var statusMenuController = StatusMenuController(
         store: settingsStore,
+        menuBarIconStore: menuBarIconStore,
         settingsCoordinator: settingsCoordinator,
         isAccessibilityTrusted: { [weak self] in self?.cachedAccessibilityTrusted ?? false },
         onShowDebugConsole: { [weak self] in self?.showDebugConsole() },
