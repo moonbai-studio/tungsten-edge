@@ -689,15 +689,16 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         let image = NSImage(size: size, flipped: false) { rect in
             base.draw(in: rect)
 
-            let diameter = max(3.5, size.width * 0.24)
+            let diameter = max(3.5, size.width * 0.20)
+            let edgeInset: CGFloat = 0.5
             let dot = NSRect(
-                x: rect.maxX - diameter,
-                y: rect.maxY - diameter,
+                x: rect.maxX - diameter - edgeInset,
+                y: rect.maxY - diameter - edgeInset,
                 width: diameter,
                 height: diameter
             )
             // 先把点周围掏空一圈，再填实心——否则单色的点贴在同样单色的图形上会连成一片。
-            let moat = dot.insetBy(dx: -1.2, dy: -1.2)
+            let moat = dot.insetBy(dx: -1, dy: -1)
             NSGraphicsContext.current?.compositingOperation = .clear
             NSBezierPath(ovalIn: moat).fill()
             NSGraphicsContext.current?.compositingOperation = .sourceOver
