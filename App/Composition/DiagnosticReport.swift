@@ -11,6 +11,7 @@ struct DiagnosticReport: Equatable {
         let reading: String?
         /// Only for a live panel on the system-variant plate: which window state its material is.
         var state: GlassState? = nil
+        var face: String? = nil
     }
 
     /// Which window state AppKit sampled into a live glass panel, decided against two throwaway
@@ -94,15 +95,16 @@ struct DiagnosticReport: Equatable {
 
     private static func line(_ reading: GlassReading) -> String {
         let base = "\(reading.label)=\(reading.reading ?? "unreadable")"
-        switch reading.state {
-        case nil: return base
-        case .active?: return base + " [active]"
-        case .inactive?: return base + " [inactive]"
+        let state = switch reading.state {
+        case nil: ""
+        case .active?: " [active]"
+        case .inactive?: " [inactive]"
         case .unmatched(let inactive, let active)?:
-            return base + " [unmatched; inactive=\(inactive ?? "unreadable") active=\(active ?? "unreadable")]"
+            " [unmatched; inactive=\(inactive ?? "unreadable") active=\(active ?? "unreadable")]"
         case .undecidable(let inactive, let active)?:
-            return base + " [undecidable; inactive=\(inactive) active=\(active)]"
+            " [undecidable; inactive=\(inactive) active=\(active)]"
         }
+        return base + state + (reading.face.map { " face=\($0)" } ?? "")
     }
 
     private static func joined(_ items: [String], separator: String) -> String {

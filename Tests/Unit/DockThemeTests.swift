@@ -382,6 +382,25 @@ final class DockThemeTests: XCTestCase {
         XCTAssertEqual(dark.tooltipRim.base, .white, "a dark rim is no rim")
     }
 
+    func testTooltipGlassTintIsOnlyForDarkLiquidGlassOnMacOS26() {
+        XCTAssertEqual(dark.tooltipGlassTint, .black(0.6))
+        XCTAssertNil(theme.tooltipGlassTint)
+
+        for version in [12, 15, 25, 26, 27, 28] {
+            XCTAssertEqual(DockThemeTokens.resolvedTooltipGlassTint(
+                theme: dark, usesLiquidGlass: true, osMajorVersion: version
+            ), version == 26 ? .black(0.6) : nil, "macOS \(version)")
+        }
+        XCTAssertNil(DockThemeTokens.resolvedTooltipGlassTint(
+            theme: dark, usesLiquidGlass: false, osMajorVersion: 26
+        ))
+        for usesLiquidGlass in [true, false] {
+            XCTAssertNil(DockThemeTokens.resolvedTooltipGlassTint(
+                theme: theme, usesLiquidGlass: usesLiquidGlass, osMajorVersion: 26
+            ))
+        }
+    }
+
     /// No unaccepted effect rides in with the dark column: zero means the layers never enter the tree.
     func testDarkColumnCarriesNoEffectCandidates() {
         XCTAssertFalse(dark.drawsPanelThickness)
@@ -435,6 +454,6 @@ private extension DockThemeTokens {
          folderDropRing, folderThumbHairline,
          stackPopupText, stackPopupNote, stackPopupGlyph, stackPopupBackFill,
          stackPopupHairline, stackPopupSeparator, stackPopupShadow.tint,
-         tooltipRim, tooltipText, tooltipShadow.tint]
+         tooltipRim, tooltipText, tooltipShadow.tint] + [tooltipGlassTint].compactMap { $0 }
     }
 }

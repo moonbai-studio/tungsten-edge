@@ -864,10 +864,14 @@ struct WindowTitleTooltipView: View {
         // 白底上把气泡压到 174（原生 249），降不透明度也救不回来（要板色 384）。
         let plate = shape.fill(theme.tooltipPlate.color.opacity(theme.tooltipPlateOpacity))
         if #available(macOS 26.0, *), usesLiquidGlass, theme.tooltipGlassSurface == .regularGlassAlone {
-            // Dark: the native bubble is this material, measured (`DockThemeTokens.dark`).
+            let tint = DockThemeTokens.resolvedTooltipGlassTint(
+                theme: theme, usesLiquidGlass: usesLiquidGlass,
+                osMajorVersion: ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+            )
+            let glass = tint.map { Glass.regular.tint($0.color) } ?? Glass.regular
             shape
                 .fill(Color.clear)
-                .glassEffect(.regular.interactive(false), in: shape)
+                .glassEffect(glass.interactive(false), in: shape)
                 .materialActiveAppearance(.active)
                 .environment(\.appearsActive, true)
         } else if #available(macOS 26.0, *), usesLiquidGlass {

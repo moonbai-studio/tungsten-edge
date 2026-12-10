@@ -348,6 +348,16 @@ struct DockThemeTokens: Equatable {
     let tooltipShadow: DockShadow
     /// Liquid Glass path only; the frosted path always draws the plate, rim and shadow above.
     let tooltipGlassSurface: DockTooltipSurface
+    let tooltipGlassTint: DockTint?
+
+    static func resolvedTooltipGlassTint(theme: DockThemeTokens, usesLiquidGlass: Bool,
+                                         osMajorVersion: Int) -> DockTint? {
+        // On 26, regular glass lightens over bright backdrops but the text stays white.
+        // On 27 it no longer flips, so tinting would depart from the native look.
+        guard usesLiquidGlass, theme.tooltipGlassSurface == .regularGlassAlone,
+              osMajorVersion == 26 else { return nil }
+        return theme.tooltipGlassTint
+    }
 
     /// 这一套值到底画不画厚度层。**深色必须是 `false`**——不是"画一层全透明的"，而是
     /// 整层根本不进视图树。`.blur(radius: 0)` 在 SwiftUI 里仍可能触发离屏渲染，
@@ -446,7 +456,8 @@ extension DockThemeTokens {
         tooltipShadow: DockShadow(tint: .black(0.14), radius: 5, y: 2),
         // Regular glass alone was measured and rejected here: it follows the backdrop down to 45
         // on black, where the native light bubble stays 173 (`hover-bubble.md`).
-        tooltipGlassSurface: .plateOverClearGlass
+        tooltipGlassSurface: .plateOverClearGlass,
+        tooltipGlassTint: nil
     )
 
     /// The dark column: white marks on the system Dock glass in its dark appearance.
@@ -512,17 +523,15 @@ extension DockThemeTokens {
         stackPopupSeparator: .white(0.1),
         stackPopupShadow: light.stackPopupShadow,
 
-        // The native dark bubble *is* the system's regular glass in its dark appearance: fill
-        // 64 over a 35 backdrop and 172 over 219, and the same edge profile and shadow, row for
-        // row. So the glass path draws that material and nothing of ours on top.
-        // The plate below is the frosted path's stand-in, solved from those two readings
-        // (grey 105 at 0.41); it matches them but not a coloured backdrop, which it greys out.
+        // The frosted plate matches regular glass on the two grey reference backdrops
+        // (64 over 35, 172 over 219), but greys out a coloured backdrop.
         tooltipPlate: DockRGB(105.0 / 255.0, 105.0 / 255.0, 105.0 / 255.0),
         tooltipPlateOpacity: 0.41,
         tooltipRim: .white(0.12),
         tooltipText: .white(0.96),
         tooltipTextSmoothing: false,
         tooltipShadow: DockShadow(tint: .black(0.25), radius: 5, y: 2),
-        tooltipGlassSurface: .regularGlassAlone
+        tooltipGlassSurface: .regularGlassAlone,
+        tooltipGlassTint: .black(0.6)
     )
 }

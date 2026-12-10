@@ -104,41 +104,70 @@ BOOL TEDockGlassSetPath(id glassView, CGPathRef path) {
     }
 }
 
-static void TEDockGlassCollectReadings(CALayer *layer, NSMutableOrderedSet<NSString *> *readings) {
+static NSString *TEDockGlassFilterReading(id filter) {
+    if (![filter respondsToSelector:NSSelectorFromString(@"inputKeys")]) return nil;
+    NSArray *keys = [filter valueForKey:@"inputKeys"];
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    NSArray<NSArray<NSString *> *> *fields = @[
+        @[@"L", @"inputBlurFillLightenOpacity"], @[@"N", @"inputBlurFillNormalOpacity"],
+        @[@"R", @"inputInnerRefractionAmount"], @[@"B", @"inputBlurRadius"],
+        @[@"S", @"inputFaceColorMatrixSaturation"], @[@"O", @"inputBlurOpacity1"],
+    ];
+    for (NSArray<NSString *> *field in fields) {
+        id value = [keys containsObject:field[1]] ? [filter valueForKey:field[1]] : nil;
+        [parts addObject:[value isKindOfClass:NSNumber.class]
+            ? [NSString stringWithFormat:@"%@%.2f", field[0], [value doubleValue]]
+            : [field[0] stringByAppendingString:@"?"]];
+    }
+    [parts addObject:[NSString stringWithFormat:@"K%lu", (unsigned long)keys.count]];
+    return [parts componentsJoinedByString:@" "];
+}
+
+static NSString *TEDockGlassFaceComponent(id filter, NSArray *keys, NSString *key) {
+    id value = [keys containsObject:key] ? [filter valueForKey:key] : nil;
+    return [value isKindOfClass:NSNumber.class] ? [NSString stringWithFormat:@"%.2f", [value doubleValue]] : @"?";
+}
+
+static NSString *TEDockGlassFaceReading(id filter) {
+    NSArray *keys = [filter respondsToSelector:NSSelectorFromString(@"inputKeys")]
+        ? [filter valueForKey:@"inputKeys"] : nil;
+    return [NSString stringWithFormat:@"W%@/%@",
+        TEDockGlassFaceComponent(filter, keys, @"inputFaceColorMatrixWhite"),
+        TEDockGlassFaceComponent(filter, keys, @"inputFaceColorMatrixBlack")];
+}
+
+typedef NSString *(*TEDockGlassFilterReader)(id filter);
+
+static void TEDockGlassCollectReadings(CALayer *layer, NSMutableOrderedSet<NSString *> *readings,
+                                      TEDockGlassFilterReader reader) {
     for (id filter in layer.filters) {
         if (![filter respondsToSelector:NSSelectorFromString(@"type")] ||
-            ![[filter valueForKey:@"type"] isEqual:@"glassBackground"] ||
-            ![filter respondsToSelector:NSSelectorFromString(@"inputKeys")]) continue;
-        NSArray *keys = [filter valueForKey:@"inputKeys"];
-        NSMutableArray<NSString *> *parts = [NSMutableArray array];
-        NSArray<NSArray<NSString *> *> *fields = @[
-            @[@"L", @"inputBlurFillLightenOpacity"], @[@"N", @"inputBlurFillNormalOpacity"],
-            @[@"R", @"inputInnerRefractionAmount"], @[@"B", @"inputBlurRadius"],
-            @[@"S", @"inputFaceColorMatrixSaturation"], @[@"O", @"inputBlurOpacity1"],
-        ];
-        for (NSArray<NSString *> *field in fields) {
-            id value = [keys containsObject:field[1]] ? [filter valueForKey:field[1]] : nil;
-            [parts addObject:[value isKindOfClass:NSNumber.class]
-                ? [NSString stringWithFormat:@"%@%.2f", field[0], [value doubleValue]]
-                : [field[0] stringByAppendingString:@"?"]];
-        }
-        [parts addObject:[NSString stringWithFormat:@"K%lu", (unsigned long)keys.count]];
-        [readings addObject:[parts componentsJoinedByString:@" "]];
+            ![[filter valueForKey:@"type"] isEqual:@"glassBackground"]) continue;
+        NSString *reading = reader(filter);
+        if (reading != nil) [readings addObject:reading];
     }
     for (CALayer *sublayer in layer.sublayers) {
-        TEDockGlassCollectReadings(sublayer, readings);
+        TEDockGlassCollectReadings(sublayer, readings, reader);
     }
 }
 
-NSString *TEDockGlassDescribeLayer(id candidate) {
+static NSString *TEDockGlassDescribe(id candidate, TEDockGlassFilterReader reader) {
     if (![candidate isKindOfClass:CALayer.class]) return nil;
     @try {
         NSMutableOrderedSet<NSString *> *readings = [NSMutableOrderedSet orderedSet];
-        TEDockGlassCollectReadings(candidate, readings);
+        TEDockGlassCollectReadings(candidate, readings, reader);
         return readings.count > 0 ? [readings.array componentsJoinedByString:@" + "] : nil;
     } @catch (__unused NSException *exception) {
         return nil;
     }
+}
+
+NSString *TEDockGlassDescribeLayer(id candidate) {
+    return TEDockGlassDescribe(candidate, TEDockGlassFilterReading);
+}
+
+NSString *TEDockGlassDescribeFace(id candidate) {
+    return TEDockGlassDescribe(candidate, TEDockGlassFaceReading);
 }
 
 NSString *TEDockGlassDescribeVariant(NSInteger variant) {

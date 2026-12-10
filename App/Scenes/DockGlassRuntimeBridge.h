@@ -28,6 +28,7 @@ BOOL TEDockGlassSetPath(id glassView, CGPathRef _Nullable path);
 /// O1.00 at 54pt tall — the inactive blur radius grows with the view's height, so compare only
 /// against a reference of the same size). Diagnostics only — nothing may branch on it.
 NSString * _Nullable TEDockGlassDescribeLayer(id layer);
+NSString * _Nullable TEDockGlassDescribeFace(id layer);
 /// The same reading for the material AppKit resolves for `variant`, from a throwaway glass view in a
 /// never-shown window. Main thread only, and never from inside a SwiftUI update.
 NSString * _Nullable TEDockGlassDescribeVariant(NSInteger variant);

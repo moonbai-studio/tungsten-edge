@@ -46,6 +46,24 @@ final class DiagnosticReportTests: XCTestCase {
         """)
     }
 
+    func testFaceReadingsAreRenderedAfterTheStateWithoutAffectingClassification() {
+        let inactive = "L? N? R-17.64 B8.47 S1.00 O1.00 K55"
+        let active = "L? N? R-17.64 B1.30 S1.25 O0.50 K55"
+        let reading = "L? N? R-29.88 B1.30 S1.25 O0.50 K55"
+        let plain = report()
+        var report = plain
+        report.glassPanels = ["W1.03/0.85", "W0.54/0.10 + W?/?"].map { face in
+            var panel = DiagnosticReport.GlassReading(label: "92x32", reading: reading, face: face)
+            panel.state = DiagnosticReport.classify(reading: panel.reading, inactive: inactive, active: active)
+            return panel
+        }
+        XCTAssertEqual(report.glassPanels.map(\.state), [.active, .active])
+        XCTAssertEqual(report.text.components(separatedBy: "\n").first { $0.hasPrefix("glass panels: ") },
+            "glass panels: 92x32=\(reading) [active] face=W1.03/0.85 | 92x32=\(reading) [active] face=W0.54/0.10 + W?/?")
+        XCTAssertEqual(report.text.components(separatedBy: "\n").first { $0.hasPrefix("glass variants: ") },
+            plain.text.components(separatedBy: "\n").first { $0.hasPrefix("glass variants: ") })
+    }
+
     /// The pre-activation snapshot is its own line: opening Settings activates the app, which heals
     /// the inactive material before the user can copy, so the live line alone cannot show it.
     func testFirstActivationSnapshotIsListedLikeTheLivePanels() {

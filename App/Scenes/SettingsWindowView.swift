@@ -1614,7 +1614,8 @@ extension DiagnosticReport {
                     label: "\(Int(window.frame.width))x\(Int(window.frame.height))"
                         + (window.isVisible ? "" : " hidden"),
                     reading: window.contentView?.layer.flatMap { TEDockGlassDescribeLayer($0) },
-                    state: glassState(of: window)
+                    state: glassState(of: window),
+                    face: window.contentView?.layer.flatMap { TEDockGlassDescribeFace($0) }
                 )
             }
     }
