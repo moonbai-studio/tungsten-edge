@@ -448,6 +448,9 @@
 		A00000000000000000000D111 /* MessagingMainWindowDecisionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000D110 /* MessagingMainWindowDecisionTests.swift */; };
 		A00000000000000000000D211 /* ProcessEnvironmentScrubTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000D210 /* ProcessEnvironmentScrubTests.swift */; };
 		A00000000000000000000E211 /* WindowTitleSettleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000E210 /* WindowTitleSettleTests.swift */; };
+		A00000000000000000000E221 /* WindowTitleSnapshotUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000E220 /* WindowTitleSnapshotUpdates.swift */; };
+		A00000000000000000000E222 /* WindowTitleSnapshotUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000E220 /* WindowTitleSnapshotUpdates.swift */; };
+		A00000000000000000000E231 /* WindowTitleSnapshotUpdatesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000E230 /* WindowTitleSnapshotUpdatesTests.swift */; };
 		A00000000000000000000B111 /* FinderTaskbarPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000B110 /* FinderTaskbarPolicyTests.swift */; };
 		A00000000000000000000B131 /* DockPanelRimPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000B130 /* DockPanelRimPlanTests.swift */; };
 		A00000000000000000000C111 /* ScheduledUpdatePresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000C110 /* ScheduledUpdatePresentationTests.swift */; };
@@ -771,6 +774,8 @@
 		A00000000000000000000D110 /* MessagingMainWindowDecisionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagingMainWindowDecisionTests.swift; sourceTree = "<group>"; };
 		A00000000000000000000D210 /* ProcessEnvironmentScrubTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessEnvironmentScrubTests.swift; sourceTree = "<group>"; };
 		A00000000000000000000E210 /* WindowTitleSettleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowTitleSettleTests.swift; sourceTree = "<group>"; };
+		A00000000000000000000E220 /* WindowTitleSnapshotUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowTitleSnapshotUpdates.swift; sourceTree = "<group>"; };
+		A00000000000000000000E230 /* WindowTitleSnapshotUpdatesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowTitleSnapshotUpdatesTests.swift; sourceTree = "<group>"; };
 		A00000000000000000000B110 /* FinderTaskbarPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinderTaskbarPolicyTests.swift; sourceTree = "<group>"; };
 		A00000000000000000000B130 /* DockPanelRimPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockPanelRimPlanTests.swift; sourceTree = "<group>"; };
 		A00000000000000000000C110 /* ScheduledUpdatePresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduledUpdatePresentationTests.swift; sourceTree = "<group>"; };
@@ -1251,6 +1256,7 @@
 				A00000000000000000000D100 /* MessagingMainWindowDecision.swift */,
 				A00000000000000000000D200 /* ProcessEnvironmentScrub.swift */,
 				A00000000000000000000E200 /* WindowTitleSettle.swift */,
+				A00000000000000000000E220 /* WindowTitleSnapshotUpdates.swift */,
 				A00000000000000000000B100 /* FinderTaskbarPolicy.swift */,
 				A00000000000000000000B120 /* DockPanelRimPlan.swift */,
 				A00000000000000000000C100 /* ScheduledUpdatePresentation.swift */,
@@ -1600,6 +1606,7 @@
 				A00000000000000000000D110 /* MessagingMainWindowDecisionTests.swift */,
 				A00000000000000000000D210 /* ProcessEnvironmentScrubTests.swift */,
 				A00000000000000000000E210 /* WindowTitleSettleTests.swift */,
+				A00000000000000000000E230 /* WindowTitleSnapshotUpdatesTests.swift */,
 				A00000000000000000000B110 /* FinderTaskbarPolicyTests.swift */,
 				A00000000000000000000B130 /* DockPanelRimPlanTests.swift */,
 				A00000000000000000000C110 /* ScheduledUpdatePresentationTests.swift */,
@@ -1956,6 +1963,7 @@
 					A00000000000000000000D101 /* MessagingMainWindowDecision.swift in Sources */,
 					A00000000000000000000D201 /* ProcessEnvironmentScrub.swift in Sources */,
 					A00000000000000000000E201 /* WindowTitleSettle.swift in Sources */,
+					A00000000000000000000E221 /* WindowTitleSnapshotUpdates.swift in Sources */,
 					A00000000000000000000B101 /* FinderTaskbarPolicy.swift in Sources */,
 					A00000000000000000000B121 /* DockPanelRimPlan.swift in Sources */,
 					A00000000000000000000C101 /* ScheduledUpdatePresentation.swift in Sources */,
@@ -2328,6 +2336,8 @@
 					A00000000000000000000D111 /* MessagingMainWindowDecisionTests.swift in Sources */,
 					A00000000000000000000D211 /* ProcessEnvironmentScrubTests.swift in Sources */,
 					A00000000000000000000E211 /* WindowTitleSettleTests.swift in Sources */,
+					A00000000000000000000E222 /* WindowTitleSnapshotUpdates.swift in Sources */,
+					A00000000000000000000E231 /* WindowTitleSnapshotUpdatesTests.swift in Sources */,
 					A00000000000000000000B111 /* FinderTaskbarPolicyTests.swift in Sources */,
 					A00000000000000000000B131 /* DockPanelRimPlanTests.swift in Sources */,
 					A00000000000000000000C111 /* ScheduledUpdatePresentationTests.swift in Sources */,

@@ -421,12 +421,13 @@ struct ContentView: View {
 }
 
 struct DebugConsoleView: View {
+    @ObservedObject var snapshots: WindowTitleSnapshotUpdates
     @EnvironmentObject var runtime: AppRuntime
     @EnvironmentObject var debugState: DebugRuntimeState
 
     var body: some View {
         ContentView(
-            snapshot: runtime.snapshot,
+            snapshot: snapshots.snapshot,
             hasRequiredPermissions: runtime.hasRequiredPermissions,
             observationStatusText: debugState.observationStatusText,
             feedbackEntriesByWindowID: debugState.feedbackEntriesByWindowID,

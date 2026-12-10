@@ -11,14 +11,14 @@ extension PanelCoordinator {
     // MARK: - Content Width via fittingSize
 
     func subscribeSnapshotWidth() {
-        snapshotWidthSubscription = runtime.$snapshot
+        snapshotWidthSubscription = runtime.windowTitleSnapshots.layoutWindowIDs
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] snapshot in
+            .sink { [weak self] orderedIDs in
                 guard let self else { return }
                 // `receive(on:)` 这一跳已在快照写入之后，`fittingSize` 会把 SwiftUI 按新快照同步布局一遍，
                 // 不必再多推一轮主队列。卡增减（id 集合变了）照旧走窗口动画；只是标签变了、跟随窗开着时
                 // 不起动画——那期间内容宽度逐帧变，面板由 `labelFollowTick` 逐帧跟，这里量到的只是中间值。
-                let ids = Set(snapshot.orderedWindowIDs)
+                let ids = Set(orderedIDs)
                 let idsChanged = self.lastSnapshotWindowIDs != ids
                 self.lastSnapshotWindowIDs = ids
                 if idsChanged {

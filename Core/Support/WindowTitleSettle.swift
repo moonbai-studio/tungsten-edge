@@ -24,6 +24,7 @@ struct WindowTitleSettle {
         var raw: String
         var lastChangeAt: TimeInterval
         var changeTimes: [TimeInterval]
+        var isHeld: Bool = false
     }
 
     let policy: Policy
@@ -48,12 +49,14 @@ struct WindowTitleSettle {
                 entry.lastChangeAt = now
                 entry.changeTimes.removeAll { $0 < now - policy.memoryWindow }
                 entry.changeTimes.append(now)
-                if entry.changeTimes.count <= policy.flipThreshold { entry.displayed = raw }
-            } else if entry.displayed != raw, now - entry.lastChangeAt >= policy.quietInterval {
+                if entry.changeTimes.count > policy.flipThreshold { entry.isHeld = true }
+                if !entry.isHeld { entry.displayed = raw }
+            } else if entry.isHeld, now - entry.lastChangeAt >= policy.quietInterval {
                 entry.displayed = raw
+                entry.isHeld = false
             }
             entries[id] = entry
-            if entry.displayed != entry.raw { held[id] = entry.displayed }
+            if entry.isHeld { held[id] = entry.displayed }
         }
         return held
     }
@@ -61,7 +64,7 @@ struct WindowTitleSettle {
     /// 最早一张冻结卡可以放开的时刻；没有冻结 → nil。调用方到点再 `observe` 一次。
     var nextReleaseAt: TimeInterval? {
         entries.values
-            .filter { $0.displayed != $0.raw }
+            .filter(\.isHeld)
             .map { $0.lastChangeAt + policy.quietInterval }
             .min()
     }

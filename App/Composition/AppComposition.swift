@@ -22,7 +22,8 @@ final class DebugRuntimeState: ObservableObject {
 
 @MainActor
 final class AppRuntime: ObservableObject {
-    @Published private(set) var snapshot: DockSnapshot = .empty
+    let windowTitleSnapshots = WindowTitleSnapshotUpdates()
+    var snapshot: DockSnapshot { windowTitleSnapshots.snapshot }
     @Published private(set) var hasRequiredPermissions: Bool = false
     let debugState: DebugRuntimeState
     /// 乐观状态 overlay（见 OptimisticWindowState 注释）。UI 渲染与 toggle 规划
@@ -30,8 +31,7 @@ final class AppRuntime: ObservableObject {
     @Published private(set) var optimisticStatesByWindowID: [String: OptimisticWindowState] = [:]
     /// 标签跟随抑制（`WindowTitleSettle`）：卡 id → 冻结期间该显示的标题。只覆盖投影层的**标签**，
     /// `StripItem.title`、气泡与菜单仍是清单里的原始标题。
-    @Published private(set) var heldLabelTitlesByChipID: [String: String] = [:]
-    private var titleSettle = WindowTitleSettle()
+    var heldLabelTitlesByChipID: [String: String] { windowTitleSnapshots.heldTitles }
     private var titleSettleTimer: Timer?
     private let titleSettleEnabled = DebugSwitch.titleSettle.isEnabled(in: ProcessInfo.processInfo.environment)
     /// 「在运行但没窗口」图标的显式住址（多屏 ④：bundleID → display UUID，会话内、不持久化）。
@@ -92,6 +92,7 @@ final class AppRuntime: ObservableObject {
     private let intentPipeline = IntentPipeline(actionPlanning: LifecycleActionPlanner())
     private let actionExecutor = PlatformActionExecutor()
     private let isAccessibilityTrusted: () -> Bool
+    private let messagingBundleIDs: @MainActor () -> [String]
     private var snapshotSubscription: AnyCancellable?
     private var feedbackTimer: Timer?
     private var startedAt: Date?
@@ -116,12 +117,14 @@ final class AppRuntime: ObservableObject {
         displayTableProvider: @escaping @MainActor () -> WindowDisplayAttribution.Table = {
             DisplayIdentity.attributionTable()
         },
-        isAccessibilityTrusted: @escaping () -> Bool = { PermissionService().hasRequiredPermissions() }
+        isAccessibilityTrusted: @escaping () -> Bool = { PermissionService().hasRequiredPermissions() },
+        messagingBundleIDs: @escaping @MainActor () -> [String]
     ) {
         tracker = AppTracker(inventoryLog: inventoryLog, displayTableProvider: displayTableProvider)
         self.displayTableProvider = displayTableProvider
         self.debugState = debugState ?? DebugRuntimeState()
         self.isAccessibilityTrusted = isAccessibilityTrusted
+        self.messagingBundleIDs = messagingBundleIDs
     }
 
     func start() {
@@ -1008,7 +1011,7 @@ final class AppRuntime: ObservableObject {
     }
 
     private func handleSnapshotUpdate(_ newSnapshot: DockSnapshot) {
-        if snapshot != newSnapshot { snapshot = newSnapshot }
+        reconcileTitleSettle(with: newSnapshot)
         // 显式住址只管「没窗口」的那段：这个 app 一有真窗口就清掉，之后由清单里「窗口最后所在的屏」接管。
         if !noWindowHomeByBundle.isEmpty {
             for record in newSnapshot.windows.values where record.cgWindowID != nil {
@@ -1018,7 +1021,6 @@ final class AppRuntime: ObservableObject {
             }
         }
         reconcileLaunchingStates(with: newSnapshot)
-        reconcileTitleSettle(with: newSnapshot)
         let trusted = isAccessibilityTrusted()
         if hasRequiredPermissions != trusted { hasRequiredPermissions = trusted }
         intentPipeline.reconcile(with: newSnapshot)
@@ -1035,20 +1037,17 @@ final class AppRuntime: ObservableObject {
     }
 
     /// 每轮快照喂一次 `WindowTitleSettle`；有卡被冻结就按它给的最早放开时刻起一枚一次性计时器，
-    /// 到点用当前快照再喂一轮（原始标题没再变就会放开）。只在冻结表真的变了才发布。
+    /// 到点用当前快照再喂一轮（原始标题没再变就会放开）。
     private func reconcileTitleSettle(with newSnapshot: DockSnapshot) {
-        guard titleSettleEnabled else { return }
-        var rawTitles: [String: String] = [:]
-        for item in StripItem.items(from: newSnapshot) where !item.isAppLevelFallback {
-            rawTitles[item.id] = item.title
-        }
         let now = ProcessInfo.processInfo.systemUptime
-        let held = titleSettle.observe(rawTitles: rawTitles, now: now)
-        if held != heldLabelTitlesByChipID { heldLabelTitlesByChipID = held }
+        windowTitleSnapshots.update(newSnapshot, now: now, settleEnabled: titleSettleEnabled,
+                                    messagingBundleIDs: messagingBundleIDs()) {
+            objectWillChange.send()
+        }
 
         titleSettleTimer?.invalidate()
         titleSettleTimer = nil
-        guard let releaseAt = titleSettle.nextReleaseAt else { return }
+        guard let releaseAt = windowTitleSnapshots.nextReleaseAt else { return }
         let delay = max(0.05, releaseAt - now + 0.05)
         titleSettleTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in

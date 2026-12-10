@@ -28,17 +28,16 @@ final class WindowTitleSettleTests: XCTestCase {
 
     func testContinuousFlippingNeverReleases() {
         var settle = WindowTitleSettle()
-        var t: TimeInterval = 0
-        var titles = ["A", "B"]
-        for _ in 0..<20 {
-            _ = feed(&settle, titles[0], at: t)
-            titles.swapAt(0, 1)
-            t += 1
+        for tick in 0...20 {
+            let time = Double(tick) * 0.5
+            let held = feed(&settle, tick.isMultiple(of: 2) ? "◐" : "◑", at: time)
+            XCTAssertEqual(held, tick < 4 ? [:] : ["w": "◑"])
+            XCTAssertEqual(settle.nextReleaseAt, tick < 4 ? nil : time + 2)
         }
-        // 20 秒里每秒横跳；从第 4 次起一直冻结在同一份
-        XCTAssertEqual(feed(&settle, "A", at: t), ["w": "B"])
-        XCTAssertEqual(feed(&settle, "A", at: t + 1.5), ["w": "B"])   // 安静 1.5s 还不够
-        XCTAssertEqual(feed(&settle, "A", at: t + 2), [:])            // 安静满 2s 才放开
+        XCTAssertEqual(feed(&settle, "◑", at: 10.5), ["w": "◑"])
+        XCTAssertEqual(feed(&settle, "◑", at: 12.49), ["w": "◑"])
+        XCTAssertEqual(feed(&settle, "◑", at: 12.5), [:])
+        XCTAssertNil(settle.nextReleaseAt)
     }
 
     func testReleasesToLatestAfterQuietInterval() {

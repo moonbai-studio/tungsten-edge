@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import AppKit
 import XCTest
 
 /// Continuous bar height: the two clamps plus the native baseline stand in for the old tiers.
@@ -64,6 +65,43 @@ final class WindowTitleTooltipTests: XCTestCase {
 
         XCTAssertLessThan(small, regular)
         XCTAssertLessThan(regular, large)
+    }
+
+    func testCachedWidthMatchesDirectMeasurement() {
+        for scale: CGFloat in [0.5, 0.8, 1, 1.5, 2.2] {
+            for title in ["", "◑ Build", "访达 Café", "Cafe\u{301}", "Café", "संदेश 👩🏽‍💻"] {
+                let expected = directWidth(of: title, scale: scale)
+                XCTAssertEqual(WindowTitleTextMetrics.intrinsicWidth(of: title, scale: scale), expected)
+                XCTAssertEqual(WindowTitleTextMetrics.intrinsicWidth(of: title, scale: scale), expected)
+            }
+        }
+    }
+
+    func testWarmWidthCacheCPUTime() {
+        let scale: CGFloat = 1.125
+        let titles = (0..<32).map { "◑ Build and test \($0) - Terminal" }
+        for title in titles { _ = WindowTitleTextMetrics.intrinsicWidth(of: title, scale: scale) }
+        _ = directWidth(of: titles[0], scale: scale)
+        func timed(_ width: (String) -> CGFloat) -> (total: CGFloat, nsPerCall: Double) {
+            let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            var total: CGFloat = 0
+            for _ in 0..<128 {
+                for title in titles { total += width(title) }
+            }
+            let elapsed = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start
+            return (total, Double(elapsed) / Double(128 * titles.count))
+        }
+        let direct = timed { directWidth(of: $0, scale: scale) }
+        let cached = timed { WindowTitleTextMetrics.intrinsicWidth(of: $0, scale: scale) }
+        XCTAssertEqual(cached.total, direct.total)
+        print("Title widths: \(direct.nsPerCall) direct, \(cached.nsPerCall) cached (thread CPU ns/call)")
+    }
+
+    private func directWidth(of title: String, scale: CGFloat) -> CGFloat {
+        let size = max(10, 12 * scale)
+        let base = NSFont.systemFont(ofSize: size, weight: .medium)
+        let rounded = base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: size) }
+        return (title as NSString).size(withAttributes: [.font: rounded ?? base]).width
     }
 
     func testInStripTitleWidthTracksTheDockScale() {
