@@ -11,6 +11,7 @@ struct DiagnosticReport: Equatable {
         let reading: String?
         /// Only for a live panel on the system-variant plate: which window state its material is.
         var state: GlassState? = nil
+        /// `TEDockGlassDescribeFace`'s output; never part of the state decision.
         var face: String? = nil
     }
 

@@ -523,8 +523,12 @@ extension DockThemeTokens {
         stackPopupSeparator: .white(0.1),
         stackPopupShadow: light.stackPopupShadow,
 
-        // The frosted plate matches regular glass on the two grey reference backdrops
-        // (64 over 35, 172 over 219), but greys out a coloured backdrop.
+        // The native dark bubble *is* the system's regular glass in its dark appearance: fill
+        // 64 over a 35 backdrop and 172 over 219, and the same edge profile and shadow, row for
+        // row. So the glass path draws that material with no plate, rim or shadow of ours; only
+        // macOS 26 tints it (`resolvedTooltipGlassTint`).
+        // The plate below is the frosted path's stand-in, solved from those two readings
+        // (grey 105 at 0.41); it matches them but not a coloured backdrop, which it greys out.
         tooltipPlate: DockRGB(105.0 / 255.0, 105.0 / 255.0, 105.0 / 255.0),
         tooltipPlateOpacity: 0.41,
         tooltipRim: .white(0.12),
