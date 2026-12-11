@@ -93,6 +93,7 @@ final class AppRuntime: ObservableObject {
     private let intentPipeline = IntentPipeline(actionPlanning: LifecycleActionPlanner())
     private let actionExecutor = PlatformActionExecutor()
     private let windowParking: WindowParkingController
+    private let parkedWindowMonitor = ParkedWindowPresentationMonitor()
     private var instantWindowHideEnabled = false
     private let isAccessibilityTrusted: () -> Bool
     private var snapshotSubscription: AnyCancellable?
@@ -131,11 +132,23 @@ final class AppRuntime: ObservableObject {
             guard let self else { return }
             let hidden = self.windowParking.hasBatchWindows
             if self.hasBatchHiddenWindows != hidden { self.hasBatchHiddenWindows = hidden }
-            if self.isRunning { self.handleSnapshotUpdate(self.tracker.snapshot) }
+            if self.isRunning {
+                self.parkedWindowMonitor.watch(self.windowParking.parkedWindowIDs)
+                self.handleSnapshotUpdate(self.tracker.snapshot)
+            }
+        }
+        parkedWindowMonitor.onWindowPresented = { [weak self] pid, id in
+            guard let self, self.isRunning else { return }
+            self.windowParking.windowPresented(pid: pid, id: id, table: self.displayTableProvider())
         }
         tracker.onApplicationActivated = { [weak self] pid in
             guard let self, pid != getpid(), self.windowParking.hasWork else { return }
-            self.windowParking.applicationActivated(pid: pid, snapshot: self.snapshot, table: self.displayTableProvider())
+            // The workspace can announce activation before the app shows its chosen window.
+            // Let its exact presentation take precedence over the process-level fallback.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                guard let self, self.isRunning, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+                self.windowParking.applicationActivated(pid: pid, snapshot: self.snapshot, table: self.displayTableProvider())
+            }
         }
     }
 
@@ -163,6 +176,7 @@ final class AppRuntime: ObservableObject {
     private var isRunning: Bool { snapshotSubscription != nil }
 
     func stop() {
+        parkedWindowMonitor.watch([:])
         tracker.stop()
         snapshotSubscription?.cancel()
         snapshotSubscription = nil

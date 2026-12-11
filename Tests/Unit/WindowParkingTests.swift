@@ -216,6 +216,7 @@ final class WindowParkingTests: XCTestCase {
         // Opening a different app, or a new window in this app, must not expand the group.
         controller.applicationActivated(pid: pid + 1, snapshot: snapshot, table: table)
         newWindow.orderFrontRegardless()
+        await waitForWindow { VisibleApplicationWindow.current().contains { $0.id == wid(newWindow) } }
         focused = wid(second)
         controller.applicationActivated(pid: pid, snapshot: snapshot, table: table)
         await settleGroup(controller)
@@ -224,6 +225,7 @@ final class WindowParkingTests: XCTestCase {
         newWindow.orderOut(nil)
 
         // A Dock / Command-Tab activation restores just the focused window of the selected app.
+        await waitForWindow { !VisibleApplicationWindow.current().contains { $0.id == wid(newWindow) } }
         focused = wid(first)
         controller.applicationActivated(pid: pid, snapshot: snapshot, table: table)
         await settleGroup(controller)
@@ -252,6 +254,11 @@ final class WindowParkingTests: XCTestCase {
         XCTAssertFalse(controller.hasBatchWindows)
 
         // Two fast button presses restore the group once. A window hidden individually stays parked.
+        func restoredWindowsAreOnScreen() -> Bool {
+            let visible = VisibleApplicationWindow.current().filter { $0.pid == pid && !ParkedWindow.isAtEdge($0.bounds, in: table) }
+            return Set([first, second, late].map(wid)).isSubset(of: Set(visible.map(\.id)))
+        }
+        await waitForWindow(restoredWindowsAreOnScreen)
         controller.toggleAllWindows(snapshot: snapshot, table: table)
         controller.toggleAllWindows(snapshot: snapshot, table: table)
         await settleGroup(controller)
@@ -259,6 +266,7 @@ final class WindowParkingTests: XCTestCase {
         XCTAssertEqual(first.frame, edited)
         XCTAssertEqual(late.frame, frames[2])
         XCTAssertNotEqual(individual.frame, frames[3])
+        await waitForWindow(restoredWindowsAreOnScreen)
         controller.toggleAllWindows(snapshot: snapshot, table: table)
         await settleGroup(controller)
         controller.restoreAll(snapshot: snapshot, table: table, origin: .individual)
@@ -269,6 +277,143 @@ final class WindowParkingTests: XCTestCase {
         await settleGroup(controller)
         XCTAssertEqual(first.frame, edited)
         XCTAssertFalse(controller.hasWork)
+    }
+
+    func testStatusItemPresentsOnlyItsWindowAfterIndividualAndBatchHide() async throws {
+        let app = NSApplication.shared
+        if !app.isRunning { app.finishLaunching() }
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        let windows = (0..<3).map { index -> NSWindow in
+            let frame = CGRect(x: screen.visibleFrame.minX + 60 + CGFloat(index) * 115, y: screen.visibleFrame.midY,
+                               width: 190, height: 110)
+            let window = NSWindow(contentRect: frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.animationBehavior = .none
+            window.orderFrontRegardless()
+            return window
+        }
+        let statusItem = NSStatusBar.system.statusItem(withLength: 24)
+        defer {
+            NSStatusBar.system.removeStatusItem(statusItem)
+            windows.forEach { $0.close() }
+        }
+        let button = try XCTUnwrap(statusItem.button)
+        button.title = "◇"
+        let first = windows[0], second = windows[1], third = windows[2]
+        let frames = windows.map(\.frame)
+        let pid = getpid()
+        let ids = windows.map { CGWindowID($0.windowNumber) }
+        let records = ids.map { id in
+            WindowRecord(id: .init(rawValue: "fixture-\(id)"), appID: .init(rawValue: "fixture"), pid: pid,
+                         bundleIdentifier: nil, title: "", bounds: nil, status: .active, cgWindowID: id, isOnDesktop: true)
+        }
+        let snapshot = DockSnapshot(windows: Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) }),
+                                    orderedWindowIDs: records.map(\.id))
+        let table = DisplayIdentity.attributionTable()
+        let reader = AXWindowReader()
+        let appElement = AXUIElementCreateApplication(pid)
+        let visible = { VisibleApplicationWindow.current().filter { $0.pid == pid && ids.contains($0.id) } }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let session = WindowParkingSession(file: directory.appendingPathComponent("test.plist"), resolve: { owner, id in
+            guard owner == pid, let elements = reader.copyAttributeValue(kAXWindowsAttribute as CFString, from: appElement)
+                    as? [AXUIElement] else { return nil }
+            return elements.first { reader.cgWindowID(for: $0) == id }
+        }, visibleWindows: visible)
+        let controller = WindowParkingController(session: session, queue: .main)
+        let monitor = ParkedWindowPresentationMonitor(visibleWindows: visible)
+        controller.didChange = { [weak controller] in monitor.watch(controller?.parkedWindowIDs ?? [:]) }
+        monitor.onWindowPresented = { [weak controller] owner, id in
+            controller?.windowPresented(pid: owner, id: id, table: table)
+        }
+        defer { monitor.watch([:]) }
+        let record = records[0]
+        XCTAssertTrue(controller.handle(intent: .toggle(record.id), request: .init(kind: .minimizeWindow, windowID: record.id),
+                                        snapshot: snapshot, enabled: true, table: table, onRestore: {}))
+        await settle()
+        XCTAssertNotEqual(first.frame, frames[0])
+        // This is the status item's own action. The controller receives no application-activation call.
+        button.target = first
+        button.action = #selector(NSWindow.makeKeyAndOrderFront(_:))
+        button.performClick(nil)
+        await waitForWindow { first.frame == frames[0] }
+        XCTAssertEqual(windows.map(\.frame), frames)
+        XCTAssertFalse(controller.hasWork)
+
+        controller.toggleAllWindows(snapshot: snapshot, table: table)
+        await settleGroup(controller)
+        XCTAssertEqual(session.entries.count, 3)
+        let buttonWindow = try XCTUnwrap(button.window)
+        let rect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+        let point = CGPoint(x: rect.midX, y: screen.frame.maxY - rect.midY)
+        XCTAssertTrue(ParkedWindowPresentationMonitor.ownsStatusItem(at: point, pid: pid))
+        // Some status items toggle isVisible. The first click orders the window out, giving its
+        // sibling key status. Only the next click requests that the original window be shown.
+        let toggle = StatusItemWindowToggle(window: first)
+        defer { withExtendedLifetime(toggle) {} }
+        button.target = toggle
+        button.action = #selector(StatusItemWindowToggle.toggle(_:))
+        monitor.mouseDown(at: point)
+        button.performClick(nil)
+        monitor.mouseUp(at: point)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertFalse(first.isVisible)
+        XCTAssertNotEqual(second.frame, frames[1])
+        XCTAssertNotEqual(third.frame, frames[2])
+        button.performClick(nil)
+        await waitForWindow { first.frame == frames[0] }
+        XCTAssertEqual(first.frame, frames[0])
+        XCTAssertNotEqual(second.frame, frames[1])
+        XCTAssertNotEqual(third.frame, frames[2])
+
+        let otherItem = CGPoint(x: screen.frame.minX + 5, y: point.y)
+        XCTAssertFalse(ParkedWindowPresentationMonitor.ownsStatusItem(at: otherItem, pid: pid))
+        // Moving a parked window to the front during a click on somebody else's item is insufficient.
+        monitor.mouseDown(at: otherItem)
+        second.orderFrontRegardless()
+        monitor.mouseUp(at: otherItem)
+        try await Task.sleep(nanoseconds: 350_000_000)
+        XCTAssertNotEqual(second.frame, frames[1])
+        // A menu-only click leaves the already-frontmost parked window alone.
+        monitor.mouseDown(at: point)
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Fixture", action: nil, keyEquivalent: "")
+        statusItem.menu = menu
+        let dismiss = Timer(timeInterval: 0.15, target: menu, selector: #selector(NSMenu.cancelTracking),
+                            userInfo: nil, repeats: false)
+        RunLoop.main.add(dismiss, forMode: .common)
+        button.performClick(nil)
+        dismiss.invalidate()
+        statusItem.menu = nil
+        monitor.mouseUp(at: point)
+        try await Task.sleep(nanoseconds: 250_000_000)
+        XCTAssertNotEqual(second.frame, frames[1])
+        XCTAssertNotEqual(third.frame, frames[2])
+
+        // A direct status item can raise a window with no AX focus change at all.
+        first.orderFrontRegardless()
+        await waitForWindow { visible().first?.id == ids[0] }
+        button.target = second
+        button.action = #selector(NSWindow.orderFrontRegardless)
+        monitor.mouseDown(at: point)
+        button.performClick(nil)
+        monitor.mouseUp(at: point)
+        await waitForWindow { second.frame == frames[1] }
+        XCTAssertEqual(second.frame, frames[1])
+        XCTAssertNotEqual(third.frame, frames[2])
+        XCTAssertTrue(controller.hasBatchWindows)
+        controller.toggleAllWindows(snapshot: snapshot, table: table)
+        await settleGroup(controller)
+        XCTAssertEqual(windows.map(\.frame), frames)
+        XCTAssertFalse(controller.hasWork)
+    }
+
+    private func waitForWindow(_ predicate: () -> Bool) async {
+        let deadline = ProcessInfo.processInfo.systemUptime + 2
+        while !predicate() && ProcessInfo.processInfo.systemUptime < deadline {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        await settle()
     }
 
     private func settleGroup(_ controller: WindowParkingController) async {
@@ -284,5 +429,16 @@ final class WindowParkingTests: XCTestCase {
         await withCheckedContinuation { done in
             DispatchQueue.main.async { DispatchQueue.main.async { done.resume() } }
         }
+    }
+}
+
+@MainActor
+private final class StatusItemWindowToggle: NSObject {
+    let window: NSWindow
+    init(window: NSWindow) { self.window = window }
+
+    @objc func toggle(_ sender: Any?) {
+        if window.isVisible { window.orderOut(sender) }
+        else { window.orderFront(sender) }
     }
 }

@@ -70,6 +70,19 @@ struct ParkedWindow: Codable, Equatable {
                                                      visibleCGFrame: visibleDisplayFrame)
         return WindowDisplayMove.targetFrame(window: originalFrame, from: source, to: destination)
     }
+
+    /// AppKit can pull an ordered-in window just inside the corner before AX reports its creation.
+    func isConstrainedCorner(_ frame: CGRect, in table: WindowDisplayAttribution.Table) -> Bool {
+        guard frame.size == cornerFrame.size else { return false }
+        return table.displays.contains { display in
+            guard cornerFrame.intersects(display.cgFrame) else { return false }
+            return [display.cgFrame, display.visibleCGFrame].contains { bounds in
+                let x = max(bounds.minX, min(cornerFrame.minX, bounds.maxX - frame.width))
+                let y = max(bounds.minY, min(cornerFrame.minY, bounds.maxY - frame.height))
+                return abs(frame.minX - x) <= 2 && abs(frame.minY - y) <= 2
+            }
+        }
+    }
 }
 
 /// The controller confines this object to its serial queue. Record the original frame on disk
@@ -196,7 +209,9 @@ final class WindowParkingSession: @unchecked Sendable {
         }, uniquingKeysWith: { first, _ in first })
         let previouslyParked = Set(entries.values.map(\.windowID))
         for (order, window) in visibleWindows().enumerated() {
-            guard !previouslyParked.contains(window.id), !ParkedWindow.isAtEdge(window.bounds, in: table) else { continue }
+            // Immediately after a restore, WindowServer can still report the old corner.
+            // park() checks the current AX frame before moving any window.
+            guard !previouslyParked.contains(window.id) else { continue }
             let record: WindowRecord
             if let known = records[window.id], known.pid == window.pid {
                 guard known.status == .active || known.status == .inactive else { continue }
@@ -231,8 +246,8 @@ final class WindowParkingSession: @unchecked Sendable {
 
     /// A Dock click or Command-Tab can select a window without going through our taskbar.
     /// If the app has already opened or restored a visible window, leave its other windows parked.
-    func restoreFocusedBatchWindow(pid: pid_t, selectedWindow: CGWindowID?, snapshot: DockSnapshot,
-                                   table: WindowDisplayAttribution.Table) {
+    func restoreFocusedWindow(pid: pid_t, selectedWindow: CGWindowID?, snapshot: DockSnapshot,
+                              table: WindowDisplayAttribution.Table) {
         let windows = visibleWindows().filter { $0.pid == pid }
         let visible = windows.filter { !ParkedWindow.isAtEdge($0.bounds, in: table) }
         let wid: CGWindowID
@@ -244,21 +259,28 @@ final class WindowParkingSession: @unchecked Sendable {
             guard visible.isEmpty, let app = NSRunningApplication(processIdentifier: pid), app.isActive,
                   !FinderWindowRules.isFinder(bundleIdentifier: app.bundleIdentifier),
                   let front = windows.first(where: { window in
-                      entries.values.contains { $0.pid == pid && $0.windowID == window.id && $0.origin == .batch }
+                      entries.values.contains { $0.pid == pid && $0.windowID == window.id }
                   }) else { return }
             wid = front.id
         }
         let current = snapshot.windows.values.first { $0.pid == pid && $0.cgWindowID == wid }
         guard let (key, _) = entries.first(where: { _, entry in
-            entry.origin == .batch && entry.pid == pid && (entry.windowID == wid || entry.groupID == current?.groupID)
+            entry.pid == pid && (entry.windowID == wid || entry.groupID == current?.groupID)
         }) else { return }
         guard selectedWindow != nil || visible.isEmpty || visible.contains(where: { $0.id == wid }) else { return }
-        restore(key, current: current, table: table)
+        restore(key, current: current, table: table, afterPresentation: true)
+    }
+
+    /// An inactive app can make a window key without moving it above its siblings in WindowServer.
+    /// Verify that the exact window it presented is present on the current Space.
+    func restorePresentedWindow(key: String, pid: pid_t, id: CGWindowID, table: WindowDisplayAttribution.Table) {
+        guard entries[key]?.windowID == id, visibleWindows().contains(where: { $0.pid == pid && $0.id == id }) else { return }
+        restore(key, current: nil, table: table, afterPresentation: true)
     }
 
     @discardableResult
     func restore(_ key: String, current: WindowRecord?, table: WindowDisplayAttribution.Table,
-                 forActivation: Bool = false) -> Bool {
+                 forActivation: Bool = false, afterPresentation: Bool = false) -> Bool {
         guard let entry = entries[key] else { return true }
         guard let started = ProcessLiveness.startTime(pid: entry.pid) else {
             if !ProcessLiveness.isAlive(pid: entry.pid) { save(nil, for: key) }
@@ -288,7 +310,8 @@ final class WindowParkingSession: @unchecked Sendable {
               let destination = entry.restoreFrame(in: table) else { return false }
         let nearSavedCorner = abs(frame.minX - entry.cornerFrame.minX) <= 2
             && abs(frame.minY - entry.cornerFrame.minY) <= 64
-        if !nearSavedCorner && !ParkedWindow.isAtEdge(frame, in: table) {
+        if !nearSavedCorner && !ParkedWindow.isAtEdge(frame, in: table)
+            && !(afterPresentation && entry.isConstrainedCorner(frame, in: table)) {
             // The user or the owning app already moved the window back.
             return save(nil, for: key)
         }
@@ -339,6 +362,13 @@ final class WindowParkingController {
     var didChange: (() -> Void)?
     var hasWork: Bool { changingGroup || !entries.isEmpty || !pending.isEmpty }
     var hasBatchWindows: Bool { entries.values.contains { $0.origin == .batch } }
+    var parkedWindowIDs: [pid_t: Set<CGWindowID>] {
+        var ids: [pid_t: Set<CGWindowID>] = [:]
+        for (key, entry) in entries where pending[key] == nil {
+            ids[entry.pid, default: []].insert(entry.windowID)
+        }
+        return ids
+    }
 
     convenience init() {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -433,8 +463,15 @@ final class WindowParkingController {
         if deferWhileChangingGroup({
             self.applicationActivated(pid: pid, selectedWindow: selectedWindow, snapshot: snapshot, table: table)
         }) { return }
-        guard entries.values.contains(where: { $0.pid == pid && $0.origin == .batch }) else { return }
-        changeGroup { $0.restoreFocusedBatchWindow(pid: pid, selectedWindow: selectedWindow, snapshot: snapshot, table: table) }
+        guard entries.values.contains(where: { $0.pid == pid }) else { return }
+        changeGroup { $0.restoreFocusedWindow(pid: pid, selectedWindow: selectedWindow, snapshot: snapshot, table: table) }
+    }
+
+    func windowPresented(pid: pid_t, id: CGWindowID, table: WindowDisplayAttribution.Table) {
+        guard let key = entries.first(where: { $0.value.pid == pid && $0.value.windowID == id })?.key,
+              pending[key] == nil else { return }
+        if deferWhileChangingGroup({ self.windowPresented(pid: pid, id: id, table: table) }) { return }
+        changeGroup { $0.restorePresentedWindow(key: key, pid: pid, id: id, table: table) }
     }
 
     func restoreAll(snapshot: DockSnapshot, table: WindowDisplayAttribution.Table, origin: WindowParkingOrigin? = nil,
