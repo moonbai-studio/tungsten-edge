@@ -244,6 +244,12 @@ final class TaskbarScreenOrchestrator: NSObject, WindowLiftAvoidanceHost {
         (unitContainingMouse() ?? units.first)?.coordinator.toggleDrawer()
     }
 
+    func openDrawer() {
+        guard let coordinator = (unitContainingMouse() ?? units.first)?.coordinator,
+              !coordinator.drawerWantsOpen else { return }
+        coordinator.openDrawer()
+    }
+
     func setTaskbarMenuOpen(_ open: Bool) {
         units.forEach { $0.coordinator.setTaskbarMenuOpen(open) }
     }

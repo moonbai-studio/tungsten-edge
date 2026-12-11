@@ -23,6 +23,7 @@ final class DebugRuntimeState: ObservableObject {
 @MainActor
 final class AppRuntime: ObservableObject {
     @Published private(set) var snapshot: DockSnapshot = .empty
+    @Published private(set) var hasBatchHiddenWindows = false
     @Published private(set) var hasRequiredPermissions: Bool = false
     let debugState: DebugRuntimeState
     /// 乐观状态 overlay（见 OptimisticWindowState 注释）。UI 渲染与 toggle 规划
@@ -91,6 +92,9 @@ final class AppRuntime: ObservableObject {
     private let displayTableProvider: @MainActor () -> WindowDisplayAttribution.Table
     private let intentPipeline = IntentPipeline(actionPlanning: LifecycleActionPlanner())
     private let actionExecutor = PlatformActionExecutor()
+    private let windowParking: WindowParkingController
+    private let parkedWindowMonitor = ParkedWindowPresentationMonitor()
+    private var instantWindowHideEnabled = false
     private let isAccessibilityTrusted: () -> Bool
     private var snapshotSubscription: AnyCancellable?
     private var feedbackTimer: Timer?
@@ -113,19 +117,47 @@ final class AppRuntime: ObservableObject {
     init(
         inventoryLog: WindowInventoryAnomalyLog = WindowInventoryAnomalyLog(),
         debugState: DebugRuntimeState? = nil,
+        windowParking: WindowParkingController? = nil,
         displayTableProvider: @escaping @MainActor () -> WindowDisplayAttribution.Table = {
             DisplayIdentity.attributionTable()
         },
         isAccessibilityTrusted: @escaping () -> Bool = { PermissionService().hasRequiredPermissions() }
     ) {
         tracker = AppTracker(inventoryLog: inventoryLog, displayTableProvider: displayTableProvider)
+        self.windowParking = windowParking ?? WindowParkingController()
         self.displayTableProvider = displayTableProvider
         self.debugState = debugState ?? DebugRuntimeState()
         self.isAccessibilityTrusted = isAccessibilityTrusted
+        self.windowParking.didChange = { [weak self] in
+            guard let self else { return }
+            let hidden = self.windowParking.hasBatchWindows
+            if self.hasBatchHiddenWindows != hidden { self.hasBatchHiddenWindows = hidden }
+            if self.isRunning {
+                self.parkedWindowMonitor.watch(self.windowParking.parkedWindowIDs)
+                self.handleSnapshotUpdate(self.tracker.snapshot)
+            }
+        }
+        parkedWindowMonitor.onWindowPresented = { [weak self] pid, id in
+            guard let self, self.isRunning else { return }
+            self.windowParking.windowPresented(pid: pid, id: id, table: self.displayTableProvider())
+        }
+        tracker.onApplicationActivated = { [weak self] pid in
+            guard let self, pid != getpid(), self.windowParking.parkedWindowIDs[pid] != nil else { return }
+            let generation = self.parkedWindowMonitor.desktopClickGeneration
+            // The workspace can announce activation before the app shows its chosen window.
+            // Let its exact presentation take precedence over the process-level fallback.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                guard let self, self.isRunning, self.parkedWindowMonitor.desktopClickGeneration == generation,
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+                self.windowParking.applicationActivated(pid: pid, snapshot: self.snapshot, table: self.displayTableProvider())
+            }
+        }
     }
 
     func start() {
         guard snapshotSubscription == nil else { return }
+        // Recover a previous session before the first click, including after a permission reset.
+        windowParking.restoreAll(snapshot: .empty, table: displayTableProvider())
         startedAt = Date()
         hasRequiredPermissions = isAccessibilityTrusted()
         tracker.start()
@@ -146,6 +178,7 @@ final class AppRuntime: ObservableObject {
     private var isRunning: Bool { snapshotSubscription != nil }
 
     func stop() {
+        parkedWindowMonitor.watch([:])
         tracker.stop()
         snapshotSubscription?.cancel()
         snapshotSubscription = nil
@@ -182,6 +215,36 @@ final class AppRuntime: ObservableObject {
     }
 
     // MARK: - Actions
+
+    func setInstantWindowHideEnabled(_ enabled: Bool) {
+        guard enabled != instantWindowHideEnabled else { return }
+        instantWindowHideEnabled = enabled
+        if !enabled { restoreParkedWindows(origin: .individual) }
+    }
+
+    var hasParkedWindows: Bool { windowParking.hasWork }
+
+    func toggleAllWindows() {
+        parkedWindowMonitor.desktopButtonPressed()
+        windowParking.toggleAllWindows(snapshot: snapshot, table: displayTableProvider())
+    }
+
+    func didPresentOwnWindow(_ window: NSWindow) {
+        guard windowParking.hasWork, window.windowNumber > 0 else { return }
+        windowParking.applicationActivated(pid: getpid(), selectedWindow: CGWindowID(window.windowNumber),
+                                           snapshot: snapshot, table: displayTableProvider())
+    }
+
+    func restoreParkedWindows(origin: WindowParkingOrigin, on displays: WindowDisplayAttribution.Table? = nil) {
+        windowParking.restoreAll(snapshot: snapshot, table: displays ?? displayTableProvider(), origin: origin)
+    }
+
+    func finishWindowParking() async {
+        instantWindowHideEnabled = false
+        await withCheckedContinuation { done in
+            windowParking.restoreAll(snapshot: snapshot, table: displayTableProvider()) { done.resume() }
+        }
+    }
 
     func toggle(windowID: String) { trigger(.toggle(WindowID(rawValue: windowID))) }
     func activate(windowID: String) { trigger(.activate(WindowID(rawValue: windowID))) }
@@ -255,6 +318,9 @@ final class AppRuntime: ObservableObject {
         let liveRecord = snapshot.windows.values.first { $0.groupID == item.id && ($0.cgWindowID ?? 0) != 0 }
         guard let cgWindowID = liveRecord?.cgWindowID ?? item.cgWindowID, cgWindowID != 0 else { return }
         let table = displayTableProvider()
+        if let liveRecord, windowParking.restoreIfNeeded(liveRecord, table: table, then: { [weak self] in
+            self?.moveWindow(item: item, toDisplayUUID: uuid)
+        }) { return }
         guard let target = table.displays.first(where: { $0.uuid == uuid }) else { return }
         let source = table.displays.first { $0.uuid == item.displayUUID }
         let pid = pid_t(item.pid)
@@ -312,6 +378,7 @@ final class AppRuntime: ObservableObject {
     // MARK: - Private
 
     private func trigger(_ intent: UserIntent) {
+        if windowParking.deferWhileChangingGroup({ [weak self] in self?.trigger(intent) }) { return }
         // 手感诊断的时间窗起点（默认关，`DOCK_HOVER_TRACE=1`）。没有它，日志里一堆主线程卡顿
         // 不知道该算在谁头上——owner 报的是「点击 / 最小化之后的动作卡」，先得能圈出「之后」。
         HoverTrace.action("\(intent.action)", phase: "begin")
@@ -332,6 +399,19 @@ final class AppRuntime: ObservableObject {
             snapshot: snapshot,
             optimisticStates: optimisticStatesByWindowID
         )
+        if windowParking.hasWork, intent.action == .minimize || intent.action == .close,
+           let record = snapshot.windows[intent.windowID],
+           windowParking.restoreIfNeeded(record, table: displayTableProvider(), then: { [weak self] in
+               self?.trigger(intent)
+           }) { return }
+        if (instantWindowHideEnabled || windowParking.hasWork),
+           windowParking.handle(intent: intent, request: request, snapshot: snapshot,
+                                enabled: instantWindowHideEnabled, table: displayTableProvider(), onRestore: { [weak self] in
+                                    self?.activate(windowID: intent.windowID.rawValue)
+                                }) {
+            optimisticStatesByWindowID.removeValue(forKey: intent.windowID.rawValue)
+            return
+        }
 
         // ChipProbe: log the planner's actual decision inputs at tap time (main thread, no AX).
         // freshActive = 新建实例即时读（规划用的就是它）；不打滞后的 frontmostApplication，会误导诊断。
@@ -1007,7 +1087,8 @@ final class AppRuntime: ObservableObject {
         String(format: "%.3f", value)
     }
 
-    private func handleSnapshotUpdate(_ newSnapshot: DockSnapshot) {
+    private func handleSnapshotUpdate(_ rawSnapshot: DockSnapshot) {
+        let newSnapshot = windowParking.projected(rawSnapshot)
         if snapshot != newSnapshot { snapshot = newSnapshot }
         // 显式住址只管「没窗口」的那段：这个 app 一有真窗口就清掉，之后由清单里「窗口最后所在的屏」接管。
         if !noWindowHomeByBundle.isEmpty {

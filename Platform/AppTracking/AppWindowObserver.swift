@@ -1,3 +1,4 @@
+import AppKit
 import ApplicationServices
 import Foundation
 
@@ -35,6 +36,8 @@ final class AppWindowObserver {
     var onWindowMinimized: ((pid_t, CGWindowID) -> Void)?
     var onWindowDeminiaturized: ((pid_t, CGWindowID) -> Void)?
     var onFocusedWindowChanged: ((pid_t) -> Void)?
+    /// Parking also needs the identity of a window presented by an inactive menu-bar app.
+    var onWindowPresented: ((pid_t, CGWindowID, _ created: Bool) -> Void)?
     var onTitleChanged: ((pid_t, CGWindowID) -> Void)?
     /// Diagnostics only: a destroy notification matched the current subscription instance, if any.
     var onSubscriptionDestroyNotified: ((pid_t, CGWindowID, UInt64?) -> Void)?
@@ -62,17 +65,21 @@ final class AppWindowObserver {
     }
 
     func start() {
-        guard observer == nil, AXIsProcessTrusted() else { return }
+        guard observer == nil, pid == getpid() || AXIsProcessTrusted() else { return }
 
         var obs: AXObserver?
         let result = AXObserverCreate(pid, appWindowObserverCallback, &obs)
         guard result == .success, let obs else { return }
 
         let appElement = AXUIElementCreateApplication(pid)
+        if onWindowPresented != nil { AXUIElementSetMessagingTimeout(appElement, 0.15) }
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
 
         AXObserverAddNotification(obs, appElement, kAXWindowCreatedNotification as CFString, selfPtr)
         AXObserverAddNotification(obs, appElement, kAXFocusedWindowChangedNotification as CFString, selfPtr)
+        if onWindowPresented != nil {
+            AXObserverAddNotification(obs, appElement, kAXMainWindowChangedNotification as CFString, selfPtr)
+        }
 
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
         observer = obs
@@ -218,6 +225,24 @@ final class AppWindowObserver {
 
     fileprivate func handleNotification(element: AXUIElement, notification: CFString) {
         let notifStr = notification as String
+        if let onWindowPresented {
+            let created = notifStr == kAXWindowCreatedNotification as String
+            let focused = notifStr == kAXFocusedWindowChangedNotification as String
+            if created || focused || notifStr == kAXMainWindowChangedNotification as String {
+                let reader = AXWindowReader()
+                AXUIElementSetMessagingTimeout(element, 0.1)
+                if let id = reader.cgWindowID(for: element, maxAttempts: 1) {
+                    onWindowPresented(pid, id, created)
+                } else if !created, NSRunningApplication(processIdentifier: pid)?.isActive == true {
+                    // Some toolkits send the application element when key/main status changes.
+                    let attribute = focused ? kAXFocusedWindowAttribute : kAXMainWindowAttribute
+                    if let window = reader.elementAttribute(attribute as CFString, from: element, maxAttempts: 1),
+                       let id = reader.cgWindowID(for: window, maxAttempts: 1) {
+                        onWindowPresented(pid, id, false)
+                    }
+                }
+            }
+        }
         if notifStr == (kAXWindowCreatedNotification as String) {
             onWindowCreated?(pid)
         } else if notifStr == (kAXFocusedWindowChangedNotification as String) {

@@ -150,6 +150,8 @@
 		A00000000000000000005011 /* StripOrderStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000005010 /* StripOrderStore.swift */; };
 		A00000000000000000005012 /* StripOrderStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000005010 /* StripOrderStore.swift */; };
 		A00000000000000000006011 /* DragController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000006010 /* DragController.swift */; };
+		CAA700000000000000000002 /* WindowParkingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAA700000000000000000001 /* WindowParkingController.swift */; };
+		CAAA00000000000000000002 /* ParkedWindowPresentationMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAAA00000000000000000001 /* ParkedWindowPresentationMonitor.swift */; };
 		A00000000000000000007011 /* DrawerOrderStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000007010 /* DrawerOrderStore.swift */; };
 		A00000000000000000007012 /* DrawerOrderStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000007010 /* DrawerOrderStore.swift */; };
 		A00000000000000000008011 /* AppSettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000008010 /* AppSettingsStore.swift */; };
@@ -451,6 +453,8 @@
 		A00000000000000000000B201 /* AppNameRegistryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000B200 /* AppNameRegistryTests.swift */; };
 		A00000000000000000000B211 /* InstallationRecordTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000B210 /* InstallationRecordTests.swift */; };
 		A00000000000000000006012 /* DragController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000006010 /* DragController.swift */; };
+		CAA700000000000000000003 /* WindowParkingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAA700000000000000000001 /* WindowParkingController.swift */; };
+		CAAA00000000000000000003 /* ParkedWindowPresentationMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAAA00000000000000000001 /* ParkedWindowPresentationMonitor.swift */; };
 		A00000000000000000009751 /* NonConstrainingPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009750 /* NonConstrainingPanel.swift */; };
 		A00000000000000000009752 /* NonConstrainingPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009750 /* NonConstrainingPanel.swift */; };
 		A00000000000000000000C01 /* ManualPanelHostTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000C00 /* ManualPanelHostTests.swift */; };
@@ -496,6 +500,7 @@
 		F1B0000000000000000000A2 /* ScrollReverserDecision.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1B0000000000000000000A0 /* ScrollReverserDecision.swift */; };
 		F1B0000000000000000000B1 /* ScrollReverserMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1B0000000000000000000B0 /* ScrollReverserMonitor.swift */; };
 		F1B0000000000000000000C3 /* DisplayIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1B0000000000000000000C2 /* DisplayIdentity.swift */; };
+		CAA700000000000000000013 /* DisplayIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1B0000000000000000000C2 /* DisplayIdentity.swift */; };
 		F1B0000000000000000000C1 /* ScrollReverserDecisionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1B0000000000000000000C0 /* ScrollReverserDecisionTests.swift */; };
 		F1A0000000000000000000A1 /* HotKeyShortcutValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0000000000000000000A0 /* HotKeyShortcutValidation.swift */; };
 		F1A0000000000000000000A2 /* HotKeyShortcutValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0000000000000000000A0 /* HotKeyShortcutValidation.swift */; };
@@ -506,6 +511,7 @@
 		F1A0000000000000000000E1 /* HotKeyGlyphsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0000000000000000000E0 /* HotKeyGlyphsTests.swift */; };
 		A00000000000000000009F11 /* GlobalHotKeyMonitorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009F10 /* GlobalHotKeyMonitorTests.swift */; };
 		A00000000000000000009E14 /* AXWindowReaderResultTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009E02 /* AXWindowReaderResultTests.swift */; };
+		CAA700000000000000000012 /* WindowParkingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAA700000000000000000011 /* WindowParkingTests.swift */; };
 		C9000000000000000000000A /* AXElementCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C90000000000000000000009 /* AXElementCacheTests.swift */; };
 		C90000000000000000000008 /* ChipPressFeedbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C90000000000000000000007 /* ChipPressFeedbackTests.swift */; };
 		A00000000000000000009E15 /* AXWindowMatchPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000064 /* AXWindowMatchPolicy.swift */; };
@@ -680,6 +686,7 @@
 		E10A00000000000000000003 /* IssueLogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IssueLogTests.swift; sourceTree = "<group>"; };
 		A00000000000000000009E01 /* WindowInventoryAnomalyLogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowInventoryAnomalyLogTests.swift; sourceTree = "<group>"; };
 		A00000000000000000009E02 /* AXWindowReaderResultTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AXWindowReaderResultTests.swift; sourceTree = "<group>"; };
+		CAA700000000000000000011 /* WindowParkingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowParkingTests.swift; sourceTree = "<group>"; };
 		C90000000000000000000009 /* AXElementCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AXElementCacheTests.swift; sourceTree = "<group>"; };
 		C90000000000000000000007 /* ChipPressFeedbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChipPressFeedbackTests.swift; sourceTree = "<group>"; };
 		A00000000000000000009E03 /* ProcessLiveness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessLiveness.swift; sourceTree = "<group>"; };
@@ -784,6 +791,8 @@
 		A000000000000000000019B0 /* MessagingAppStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagingAppStore.swift; sourceTree = "<group>"; };
 		A00000000000000000005010 /* StripOrderStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripOrderStore.swift; sourceTree = "<group>"; };
 		A00000000000000000006010 /* DragController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DragController.swift; sourceTree = "<group>"; };
+		CAA700000000000000000001 /* WindowParkingController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowParkingController.swift; sourceTree = "<group>"; };
+		CAAA00000000000000000001 /* ParkedWindowPresentationMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParkedWindowPresentationMonitor.swift; sourceTree = "<group>"; };
 		A00000000000000000007010 /* DrawerOrderStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawerOrderStore.swift; sourceTree = "<group>"; };
 		A00000000000000000008010 /* AppSettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettingsStore.swift; sourceTree = "<group>"; };
 		A00000000000000000008020 /* StatusMenuController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusMenuController.swift; sourceTree = "<group>"; };
@@ -1058,6 +1067,8 @@
 				A000000000000000000019B0 /* MessagingAppStore.swift */,
 				A00000000000000000005010 /* StripOrderStore.swift */,
 				A00000000000000000006010 /* DragController.swift */,
+				CAA700000000000000000001 /* WindowParkingController.swift */,
+				CAAA00000000000000000001 /* ParkedWindowPresentationMonitor.swift */,
 				D10000000000000000000008 /* ChipSnapshotter.swift */,
 				A00000000000000000007010 /* DrawerOrderStore.swift */,
 				A00000000000000000008010 /* AppSettingsStore.swift */,
@@ -1554,6 +1565,7 @@
 				A00000000000000000009E01 /* WindowInventoryAnomalyLogTests.swift */,
 				E10A00000000000000000003 /* IssueLogTests.swift */,
 				A00000000000000000009E02 /* AXWindowReaderResultTests.swift */,
+				CAA700000000000000000011 /* WindowParkingTests.swift */,
 				C90000000000000000000009 /* AXElementCacheTests.swift */,
 				C90000000000000000000007 /* ChipPressFeedbackTests.swift */,
 				A00000000000000000009E04 /* ProcessLivenessTests.swift */,
@@ -1858,6 +1870,8 @@
 					A000000000000000000019A0 /* MessagingAppStore.swift in Sources */,
 					A00000000000000000005011 /* StripOrderStore.swift in Sources */,
 					A00000000000000000006011 /* DragController.swift in Sources */,
+					CAA700000000000000000002 /* WindowParkingController.swift in Sources */,
+					CAAA00000000000000000002 /* ParkedWindowPresentationMonitor.swift in Sources */,
 					A00000000000000000009751 /* NonConstrainingPanel.swift in Sources */,
 					A00000000000000000007011 /* DrawerOrderStore.swift in Sources */,
 					A00000000000000000008011 /* AppSettingsStore.swift in Sources */,
@@ -2254,6 +2268,8 @@
 					B73000000000000000000002 /* AppWindowObserver.swift in Sources */,
 					B73000000000000000000001 /* AppTracker.swift in Sources */,
 					A00000000000000000009E14 /* AXWindowReaderResultTests.swift in Sources */,
+					CAA700000000000000000012 /* WindowParkingTests.swift in Sources */,
+					CAA700000000000000000013 /* DisplayIdentity.swift in Sources */,
 					C9000000000000000000000A /* AXElementCacheTests.swift in Sources */,
 					C90000000000000000000008 /* ChipPressFeedbackTests.swift in Sources */,
 					A00000000000000000009E15 /* AXWindowMatchPolicy.swift in Sources */,
@@ -2311,6 +2327,8 @@
 					A00000000000000000000B122 /* DockPanelRimPlan.swift in Sources */,
 					A00000000000000000000C102 /* ScheduledUpdatePresentation.swift in Sources */,
 					A00000000000000000006012 /* DragController.swift in Sources */,
+					CAA700000000000000000003 /* WindowParkingController.swift in Sources */,
+					CAAA00000000000000000003 /* ParkedWindowPresentationMonitor.swift in Sources */,
 					A00000000000000000009752 /* NonConstrainingPanel.swift in Sources */,
 					B12200000000000000000003 /* WindowLabelWidthSlider.swift in Sources */,
 					A00000000000000000009711 /* DragConversionPlanTests.swift in Sources */,

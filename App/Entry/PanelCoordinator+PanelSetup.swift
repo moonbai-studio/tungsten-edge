@@ -237,6 +237,10 @@ extension PanelCoordinator {
                 },
                 usesLiquidGlass: usesLiquidGlass,
                 action: { [weak self] in self?.toggleDrawer() },
+                onToggleAllWindows: { [weak self] in
+                    self?.closeDrawer()
+                    self?.runtime.toggleAllWindows()
+                },
                 onPrimaryAction: { [weak self] in self?.closeDrawerAfterAction() },
                 onDropApplications: { [weak self] urls in self?.stashDroppedApplications(urls, placement: .front) },
                 onExternalDragHover: { [weak self] over in self?.externalDragHover(.capsule, over) }

@@ -4,6 +4,17 @@ import XCTest
 
 @MainActor
 final class AppSettingsStoreTests: XCTestCase {
+    func testInstantWindowHideIsOptInAndPersistsAcrossLaunches() {
+        let defaults = makeDefaults()
+        let store = AppSettingsStore(defaults: defaults)
+        XCTAssertFalse(store.instantWindowHideEnabled)
+
+        store.setInstantWindowHideEnabled(true)
+        XCTAssertTrue(AppSettingsStore(defaults: defaults).instantWindowHideEnabled)
+        store.setInstantWindowHideEnabled(false)
+        XCTAssertFalse(AppSettingsStore(defaults: defaults).instantWindowHideEnabled)
+    }
+
     func testSuppressQuitRestorePromptIsNotRegisteredAndPersistsWhenChanged() {
         let key = "com.tungsten.edge.nativeDock.suppressQuitRestorePrompt"
         let defaults = makeDefaults()
@@ -222,29 +233,35 @@ final class AppSettingsStoreTests: XCTestCase {
         XCTAssertTrue(AppSettingsStore(defaults: defaults).frontWindowBar)
     }
 
-    func testDrawerCapsuleAlwaysOpensDrawerDefaultsToOffAndPersists() {
-        let key = "com.tungsten.edge.drawerCapsule.alwaysOpensDrawer"
+    func testDrawerButtonPreservesLegacyPreferenceUntilAnActionIsChosen() {
+        let legacyKey = "com.tungsten.edge.drawerCapsule.alwaysOpensDrawer"
+        let key = "com.tungsten.edge.drawerCapsule.clickAction"
         let defaults = makeDefaults()
+        XCTAssertEqual(AppSettingsStore(defaults: defaults).drawerCapsuleClickAction, .openApps)
+        defaults.set(false, forKey: legacyKey)
+        XCTAssertEqual(AppSettingsStore(defaults: defaults).drawerCapsuleClickAction, .openApps)
+        defaults.set(true, forKey: legacyKey)
         let store = AppSettingsStore(defaults: defaults)
-        XCTAssertFalse(store.drawerCapsuleAlwaysOpensDrawer, "默认关：升级后胶囊里的应用照旧直点")
-        XCTAssertNil(defaults.object(forKey: key), "默认值不落盘，缺键即关")
-
-        store.setDrawerCapsuleAlwaysOpensDrawer(true)
-        XCTAssertTrue(store.drawerCapsuleAlwaysOpensDrawer)
-        XCTAssertTrue(AppSettingsStore(defaults: defaults).drawerCapsuleAlwaysOpensDrawer, "打开后要跨重启保持")
-
-        store.setDrawerCapsuleAlwaysOpensDrawer(false)
-        XCTAssertFalse(AppSettingsStore(defaults: defaults).drawerCapsuleAlwaysOpensDrawer)
+        XCTAssertEqual(store.drawerCapsuleClickAction, .openDrawer)
+        XCTAssertNil(defaults.object(forKey: key))
+        defaults.set("showDesktop", forKey: key)
+        XCTAssertEqual(AppSettingsStore(defaults: defaults).drawerCapsuleClickAction, .hideAllWindows)
+        for action in [DrawerCapsuleClickAction.hideAllWindows, .openApps, .openDrawer] {
+            store.setDrawerCapsuleClickAction(action)
+            XCTAssertEqual(AppSettingsStore(defaults: defaults).drawerCapsuleClickAction, action)
+        }
+        defaults.set("unknown", forKey: key)
+        XCTAssertEqual(AppSettingsStore(defaults: defaults).drawerCapsuleClickAction, .openDrawer)
     }
 
-    func testDrawerCapsuleAlwaysOpensDrawerPublishesOnlyRealChanges() {
+    func testDrawerButtonActionPublishesOnlyRealChanges() {
         let store = AppSettingsStore(defaults: makeDefaults())
         var published = 0
-        let cancellable = store.$drawerCapsuleAlwaysOpensDrawer.dropFirst().sink { _ in published += 1 }
-        store.setDrawerCapsuleAlwaysOpensDrawer(false)
+        let cancellable = store.$drawerCapsuleClickAction.dropFirst().sink { _ in published += 1 }
+        store.setDrawerCapsuleClickAction(.openApps)
         XCTAssertEqual(published, 0)
-        store.setDrawerCapsuleAlwaysOpensDrawer(true)
-        store.setDrawerCapsuleAlwaysOpensDrawer(true)
+        store.setDrawerCapsuleClickAction(.hideAllWindows)
+        store.setDrawerCapsuleClickAction(.hideAllWindows)
         XCTAssertEqual(published, 1)
         cancellable.cancel()
     }

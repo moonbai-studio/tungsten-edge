@@ -558,7 +558,7 @@ final class PanelGeometryTests: XCTestCase {
     }
 
     func testCapsuleCellsActOnTheirOwnByDefault() {
-        let cells = DrawerCapsuleInteraction(alwaysOpensDrawer: false)
+        let cells = DrawerCapsuleInteraction(action: .openApps)
         XCTAssertTrue(cells.hasAppCells)
         XCTAssertTrue(cells.pagesByScroll)
         XCTAssertEqual(cells.tap(bundleID: "com.example.app", isMidTurn: false), .openApp("com.example.app"))
@@ -572,7 +572,7 @@ final class PanelGeometryTests: XCTestCase {
     }
 
     func testCapsuleInDrawerButtonModeAlwaysTogglesTheDrawer() {
-        let button = DrawerCapsuleInteraction(alwaysOpensDrawer: true)
+        let button = DrawerCapsuleInteraction(action: .openDrawer)
         XCTAssertFalse(button.hasAppCells)
         XCTAssertFalse(button.pagesByScroll)
         for bundleID in ["com.example.app", nil] as [String?] {
@@ -581,6 +581,18 @@ final class PanelGeometryTests: XCTestCase {
                 for isLaunching in [false, true] {
                     XCTAssertTrue(button.pressEnabled(isLaunching: isLaunching, isMidTurn: isMidTurn))
                 }
+            }
+        }
+    }
+
+    func testDesktopButtonTogglesEvenDuringPageTurnsOrAppLaunches() {
+        let desktop = DrawerCapsuleInteraction(action: .hideAllWindows)
+        XCTAssertFalse(desktop.hasAppCells)
+        XCTAssertFalse(desktop.pagesByScroll)
+        for bundleID in ["com.example.app", nil] as [String?] {
+            for turning in [false, true] {
+                XCTAssertEqual(desktop.tap(bundleID: bundleID, isMidTurn: turning), .toggleAllWindows)
+                XCTAssertTrue(desktop.pressEnabled(isLaunching: true, isMidTurn: turning))
             }
         }
     }

@@ -110,6 +110,7 @@ struct LiveAppTrackerProcessProvider: AppTrackerProcessProviding {
 @MainActor
 final class AppTracker: ObservableObject {
     @Published private(set) var snapshot: DockSnapshot = .empty
+    var onApplicationActivated: ((pid_t) -> Void)?
 
     private var apps: [pid_t: AppEntry] = [:]
     private(set) var lastAdmissionVerdictByPID: [pid_t: DiagnosticAdmissionRecord] = [:]
@@ -1590,6 +1591,7 @@ final class AppTracker: ObservableObject {
                 // 的 regular 过滤只管准入，不管前台事实。
                 self?.cachedFrontmostPID = pid
                 self?.handleAppActivated(app)
+                self?.onApplicationActivated?(pid)
             }
         })
     }

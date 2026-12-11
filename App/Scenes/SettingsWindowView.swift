@@ -131,6 +131,8 @@ struct SettingsWindowContent: View {
                     Section {
                         frontWindowBarToggle
                             .toggleStyle(.switch)
+                        instantWindowHideToggle
+                            .toggleStyle(.switch)
                     } header: {
                         Text("Taskbar")
                     }
@@ -180,6 +182,15 @@ struct SettingsWindowContent: View {
                             Text("Mark the active window with a bar")
                         } control: {
                             frontWindowBarToggle
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                                .labelsHidden()
+                        }
+                        Divider().opacity(0.5)
+                        groupRow {
+                            Text("Hide the active window without zooming")
+                        } control: {
+                            instantWindowHideToggle
                                 .toggleStyle(.switch)
                                 .controlSize(.small)
                                 .labelsHidden()
@@ -241,8 +252,7 @@ struct SettingsWindowContent: View {
                 }
                 if tabState.advancedSettingsExpanded {
                     Section {
-                        drawerCapsuleAlwaysOpensDrawerToggle
-                            .toggleStyle(.switch)
+                        drawerCapsuleActionPicker
                     } header: {
                         Text("Drawer Settings")
                     }
@@ -271,10 +281,9 @@ struct SettingsWindowContent: View {
                     settingsSection("Drawer Settings") {
                         settingsGroup {
                             groupRow {
-                                Text("Clicking the drawer icon always opens the drawer")
+                                Text("Drawer button action")
                             } control: {
-                                drawerCapsuleAlwaysOpensDrawerToggle
-                                    .toggleStyle(.switch)
+                                drawerCapsuleActionPicker
                                     .controlSize(.small)
                                     .labelsHidden()
                             }
@@ -333,14 +342,16 @@ struct SettingsWindowContent: View {
         )
     }
 
-    private var drawerCapsuleAlwaysOpensDrawerToggle: some View {
-        Toggle(
-            "Clicking the drawer icon always opens the drawer",
-            isOn: binding(
-                get: { store.drawerCapsuleAlwaysOpensDrawer },
-                set: store.setDrawerCapsuleAlwaysOpensDrawer
-            )
-        )
+    private var drawerCapsuleActionPicker: some View {
+        Picker("Drawer button action", selection: binding(
+            get: { store.drawerCapsuleClickAction },
+            set: store.setDrawerCapsuleClickAction
+        )) {
+            Text("Open apps directly").tag(DrawerCapsuleClickAction.openApps)
+            Text("Open Drawer").tag(DrawerCapsuleClickAction.openDrawer)
+            Text("Hide all windows without zooming").tag(DrawerCapsuleClickAction.hideAllWindows)
+        }
+        .pickerStyle(.menu)
     }
 
     private var fixedWindowLabelWidthToggle: some View {
@@ -703,6 +714,12 @@ struct SettingsWindowContent: View {
             "Mark the active window with a bar",
             isOn: binding(get: { store.frontWindowBar }, set: store.setFrontWindowBar)
         )
+    }
+
+    private var instantWindowHideToggle: some View {
+        Toggle("Hide the active window without zooming",
+               isOn: binding(get: { store.instantWindowHideEnabled }, set: store.setInstantWindowHideEnabled))
+            .help(Text("Click its taskbar icon to move just that window to a screen corner. Click again to bring it back."))
     }
 
     private var scrollReverserLabel: some View {
