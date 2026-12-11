@@ -438,6 +438,7 @@ final class SettingsCoordinatorTests: XCTestCase {
             onShowDebugConsole: {},
             onExportDebugSnapshot: {},
             onShowSettings: {},
+            onOpenDrawer: {},
             onQuit: onQuit,
             hotKeyGlyphs: { "" },
             promptQuit: prompt,

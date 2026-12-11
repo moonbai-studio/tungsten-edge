@@ -151,14 +151,14 @@ enum DrawerCapsulePreviewMetrics {
 enum DrawerCapsuleTap: Equatable {
     case openApp(String)
     case toggleDrawer
+    case toggleDesktop
     case ignore
 }
 
-/// How the capsule answers the pointer. By default every app cell is its own target (click,
-/// hover, press, name tooltip) and the wheel turns pages; with
-/// `AppSettingsStore.drawerCapsuleAlwaysOpensDrawer` on, the whole capsule is one drawer button.
+/// App cells are individually clickable and pageable. Either whole-button action owns the
+/// entire capsule, including empty cells and cells in the middle of a page turn.
 struct DrawerCapsuleInteraction: Equatable {
-    let alwaysOpensDrawer: Bool
+    let action: DrawerCapsuleClickAction
 
     /// Hover lift of the whole grid in drawer-button mode. Kept gentler than the 1.05 geometric
     /// envelope (where the outer edge matches a single hovered cell at `hoverScale`), because
@@ -171,25 +171,29 @@ struct DrawerCapsuleInteraction: Equatable {
     static let wholeGridPressScale: CGFloat = 0.965
 
     /// The three app cells are individually live (their own hover, press and tooltip).
-    var hasAppCells: Bool { !alwaysOpensDrawer }
+    var hasAppCells: Bool { action == .openApps }
 
     /// Wheel / trackpad scrolling over the capsule turns pages.
-    var pagesByScroll: Bool { !alwaysOpensDrawer }
+    var pagesByScroll: Bool { hasAppCells }
 
     /// `bundleID` is the app shown in the clicked cell (nil for the expand cell or an empty one);
     /// `isMidTurn` is true for an app slot while a page turn settles. Mid-turn such a slot shows
     /// two pages at once, so a click there is a guess and is dropped; in drawer-button mode every
     /// cell means the same thing and nothing is ever dropped.
     func tap(bundleID: String?, isMidTurn: Bool) -> DrawerCapsuleTap {
-        if alwaysOpensDrawer { return .toggleDrawer }
-        if isMidTurn { return .ignore }
-        return bundleID.map(DrawerCapsuleTap.openApp) ?? .toggleDrawer
+        switch action {
+        case .openApps:
+            if isMidTurn { return .ignore }
+            return bundleID.map(DrawerCapsuleTap.openApp) ?? .toggleDrawer
+        case .openDrawer: return .toggleDrawer
+        case .showDesktop: return .toggleDesktop
+        }
     }
 
     /// Press feedback only where a click does something. An app cell's click is a no-op during its
     /// launch session or a turn; in drawer-button mode the click always toggles the drawer.
     func pressEnabled(isLaunching: Bool, isMidTurn: Bool) -> Bool {
-        alwaysOpensDrawer || (!isLaunching && !isMidTurn)
+        !hasAppCells || (!isLaunching && !isMidTurn)
     }
 }
 

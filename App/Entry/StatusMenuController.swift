@@ -19,6 +19,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private let onShowDebugConsole: () -> Void
     private let onExportDebugSnapshot: () -> Void
     private let onShowSettings: () -> Void
+    private let onOpenDrawer: () -> Void
     /// 菜单开 / 关。任务条的边缘自动隐藏要在菜单开着时停摆，否则空闲计时照跑，
     /// 任务条会从弹出的菜单底下缩掉（同 `folderPopupOpen`）。走闭包是因为
     /// `PanelCoordinator` 在权限引导完成前根本不存在。
@@ -53,6 +54,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private let permissionWarningItem = NSMenuItem(title: String(localized: "Accessibility Permission Required"), action: #selector(openAccessibilitySettings), keyEquivalent: "")
     private let permissionWarningSeparator = NSMenuItem.separator()
     private let settingsItem = NSMenuItem(title: String(localized: "Settings…"), action: #selector(showSettings), keyEquivalent: ",")
+    private let openDrawerItem = NSMenuItem(title: String(localized: "Open Drawer"), action: #selector(openDrawer), keyEquivalent: "")
     /// 登录项 2026-08-24 当天两度搬家：随菜单去重挪去设置窗口，owner 复议后**回到菜单做第一项**、
     /// 设置窗口不再放（仍不重复）。别再挪回设置窗口，除非 owner 再开口。
     private let launchAtLoginItem = NSMenuItem(title: String(localized: "Open at Login"), action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
@@ -113,6 +115,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
          onShowDebugConsole: @escaping () -> Void,
          onExportDebugSnapshot: @escaping () -> Void,
          onShowSettings: @escaping () -> Void,
+         onOpenDrawer: @escaping () -> Void,
          onMenuVisibilityChanged: @escaping (Bool) -> Void = { _ in },
          onQuit: @escaping TerminationScheduler,
          hotKeyGlyphs: @escaping () -> String,
@@ -126,6 +129,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         self.onShowDebugConsole = onShowDebugConsole
         self.onExportDebugSnapshot = onExportDebugSnapshot
         self.onShowSettings = onShowSettings
+        self.onOpenDrawer = onOpenDrawer
         self.onMenuVisibilityChanged = onMenuVisibilityChanged
         self.onQuit = onQuit
         self.promptQuit = promptQuit
@@ -292,6 +296,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         taskbarTogglesItem.view = taskbarToggleTiles
         menu.addItem(taskbarTogglesItem)
         menu.addItem(.separator())
+        openDrawerItem.target = self
+        openDrawerItem.isHidden = true
+        menu.addItem(openDrawerItem)
         #if DEBUG
         let debugMenu = NSMenu()
         let showDebug = NSMenuItem(title: String(localized: "Show Debug Console"), action: #selector(showDebugConsole), keyEquivalent: "")
@@ -381,6 +388,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     /// 任务条入口会在量 `menu.size` 前先走这里，确保锚点使用本次真实高度。
     private func prepareMenuForPresentation() {
         let granted = isAccessibilityTrusted()
+        openDrawerItem.isHidden = !granted || store.drawerCapsuleClickAction != .showDesktop
         permissionWarningItem.isHidden = granted
         permissionWarningSeparator.isHidden = granted
         refreshCheckmarks()
@@ -823,6 +831,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     @objc private func showDebugConsole() { onShowDebugConsole() }
     @objc private func exportDebugSnapshot() { onExportDebugSnapshot() }
+    @objc private func openDrawer() { onOpenDrawer() }
+
     @objc private func showSettings() {
         menu.cancelTrackingWithoutAnimation()
         DispatchQueue.main.async { [onShowSettings] in onShowSettings() }
