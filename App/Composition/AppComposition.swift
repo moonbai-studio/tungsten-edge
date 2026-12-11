@@ -91,6 +91,8 @@ final class AppRuntime: ObservableObject {
     private let displayTableProvider: @MainActor () -> WindowDisplayAttribution.Table
     private let intentPipeline = IntentPipeline(actionPlanning: LifecycleActionPlanner())
     private let actionExecutor = PlatformActionExecutor()
+    private let windowParking = WindowParkingController()
+    private var instantWindowHideEnabled = false
     private let isAccessibilityTrusted: () -> Bool
     private var snapshotSubscription: AnyCancellable?
     private var feedbackTimer: Timer?
@@ -122,10 +124,16 @@ final class AppRuntime: ObservableObject {
         self.displayTableProvider = displayTableProvider
         self.debugState = debugState ?? DebugRuntimeState()
         self.isAccessibilityTrusted = isAccessibilityTrusted
+        windowParking.didChange = { [weak self] in
+            guard let self, self.isRunning else { return }
+            self.handleSnapshotUpdate(self.tracker.snapshot)
+        }
     }
 
     func start() {
         guard snapshotSubscription == nil else { return }
+        // Recover a previous session before the first click, including after a permission reset.
+        windowParking.restoreAll(snapshot: .empty, table: displayTableProvider())
         startedAt = Date()
         hasRequiredPermissions = isAccessibilityTrusted()
         tracker.start()
@@ -182,6 +190,25 @@ final class AppRuntime: ObservableObject {
     }
 
     // MARK: - Actions
+
+    func setInstantWindowHideEnabled(_ enabled: Bool) {
+        guard enabled != instantWindowHideEnabled else { return }
+        instantWindowHideEnabled = enabled
+        if !enabled { restoreParkedWindows() }
+    }
+
+    var hasParkedWindows: Bool { windowParking.hasWork }
+
+    func restoreParkedWindows(on displays: WindowDisplayAttribution.Table? = nil) {
+        windowParking.restoreAll(snapshot: snapshot, table: displays ?? displayTableProvider())
+    }
+
+    func finishWindowParking() async {
+        instantWindowHideEnabled = false
+        await withCheckedContinuation { done in
+            windowParking.restoreAll(snapshot: snapshot, table: displayTableProvider()) { done.resume() }
+        }
+    }
 
     func toggle(windowID: String) { trigger(.toggle(WindowID(rawValue: windowID))) }
     func activate(windowID: String) { trigger(.activate(WindowID(rawValue: windowID))) }
@@ -255,6 +282,9 @@ final class AppRuntime: ObservableObject {
         let liveRecord = snapshot.windows.values.first { $0.groupID == item.id && ($0.cgWindowID ?? 0) != 0 }
         guard let cgWindowID = liveRecord?.cgWindowID ?? item.cgWindowID, cgWindowID != 0 else { return }
         let table = displayTableProvider()
+        if let liveRecord, windowParking.restoreIfNeeded(liveRecord, table: table, then: { [weak self] in
+            self?.moveWindow(item: item, toDisplayUUID: uuid)
+        }) { return }
         guard let target = table.displays.first(where: { $0.uuid == uuid }) else { return }
         let source = table.displays.first { $0.uuid == item.displayUUID }
         let pid = pid_t(item.pid)
@@ -332,6 +362,19 @@ final class AppRuntime: ObservableObject {
             snapshot: snapshot,
             optimisticStates: optimisticStatesByWindowID
         )
+        if windowParking.hasWork, intent.action == .minimize || intent.action == .close,
+           let record = snapshot.windows[intent.windowID],
+           windowParking.restoreIfNeeded(record, table: displayTableProvider(), then: { [weak self] in
+               self?.trigger(intent)
+           }) { return }
+        if (instantWindowHideEnabled || windowParking.hasWork),
+           windowParking.handle(intent: intent, request: request, snapshot: snapshot,
+                                enabled: instantWindowHideEnabled, table: displayTableProvider(), onRestore: { [weak self] in
+                                    self?.activate(windowID: intent.windowID.rawValue)
+                                }) {
+            optimisticStatesByWindowID.removeValue(forKey: intent.windowID.rawValue)
+            return
+        }
 
         // ChipProbe: log the planner's actual decision inputs at tap time (main thread, no AX).
         // freshActive = 新建实例即时读（规划用的就是它）；不打滞后的 frontmostApplication，会误导诊断。
@@ -1007,7 +1050,8 @@ final class AppRuntime: ObservableObject {
         String(format: "%.3f", value)
     }
 
-    private func handleSnapshotUpdate(_ newSnapshot: DockSnapshot) {
+    private func handleSnapshotUpdate(_ rawSnapshot: DockSnapshot) {
+        let newSnapshot = windowParking.projected(rawSnapshot)
         if snapshot != newSnapshot { snapshot = newSnapshot }
         // 显式住址只管「没窗口」的那段：这个 app 一有真窗口就清掉，之后由清单里「窗口最后所在的屏」接管。
         if !noWindowHomeByBundle.isEmpty {

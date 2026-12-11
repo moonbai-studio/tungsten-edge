@@ -25130,6 +25130,208 @@
         }
       }
     },
+    "Hide the active window without zooming": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide the active window without zooming"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击时无缩放隐藏当前窗口"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "點按時隱藏目前視窗，不顯示縮放動畫"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拡大縮小せずにアクティブなウインドウを隠す"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktives Fenster ohne Zoom ausblenden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masquer la fenêtre active sans zoom"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ocultar la ventana activa sin animación de zoom"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ocultar la ventana activa sin animación de zoom"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ocultar a janela ativa sem animação de zoom"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ocultar a janela ativa sem animação de zoom"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nascondi la finestra attiva senza zoom"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "확대·축소 없이 활성 윈도우 가리기"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скрывать активное окно без анимации масштабирования"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Etkin pencereyi yakınlaştırma animasyonu olmadan gizle"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सक्रिय विंडो को ज़ूम ऐनिमेशन के बिना छिपाएँ"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ẩn cửa sổ đang dùng mà không có hiệu ứng thu phóng"
+          }
+        }
+      }
+    },
+    "Click its taskbar icon to move just that window to a screen corner. Click again to bring it back.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click its taskbar icon to move just that window to a screen corner. Click again to bring it back."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击任务栏图标，只将对应窗口移到屏幕角落。再次点击即可回到原位。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "點按工作列圖示，只將對應視窗移到螢幕角落。再點一次即可回到原位。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タスクバーのアイコンをクリックすると、そのウインドウだけが画面の隅に移動します。もう一度クリックすると元の位置に戻ります。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Klick auf das Symbol in der Taskleiste verschiebt nur dieses Fenster in eine Bildschirmecke. Ein erneuter Klick holt es zurück."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cliquez sur son icône dans la barre des tâches pour déplacer cette seule fenêtre dans un coin de l’écran. Cliquez à nouveau pour la ramener."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haz clic en su icono de la barra de tareas para mover solo esa ventana a una esquina de la pantalla. Vuelve a hacer clic para devolverla a su sitio."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haz clic en su ícono de la barra de tareas para mover solo esa ventana a una esquina de la pantalla. Vuelve a hacer clic para devolverla a su lugar."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clique no ícone da barra de tarefas para mover apenas essa janela para um canto da tela. Clique de novo para trazê-la de volta."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clique no ícone na barra de tarefas para mover apenas essa janela para um canto do ecrã. Clique novamente para a repor."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fai clic sulla sua icona nella barra delle applicazioni per spostare solo quella finestra in un angolo dello schermo. Fai clic di nuovo per riportarla al suo posto."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "작업 막대에서 아이콘을 클릭하면 해당 윈도우만 화면 구석으로 이동합니다. 다시 클릭하면 원래 위치로 돌아옵니다."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите значок на панели задач, чтобы переместить только это окно в угол экрана. Нажмите ещё раз, чтобы вернуть его на место."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca o pencereyi ekranın köşesine taşımak için görev çubuğundaki simgesine tıklayın. Geri getirmek için tekrar tıklayın."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिर्फ़ उस विंडो को स्क्रीन के कोने में ले जाने के लिए टास्कबार में उसके आइकॉन पर क्लिक करें। उसे वापस लाने के लिए फिर क्लिक करें।"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bấm vào biểu tượng trên thanh tác vụ để chuyển riêng cửa sổ đó đến góc màn hình. Bấm lần nữa để đưa cửa sổ về vị trí cũ."
+          }
+        }
+      }
+    },
     "Mark the active window with a bar": {
       "extractionState": "manual",
       "localizations": {

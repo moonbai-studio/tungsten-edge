@@ -115,7 +115,7 @@ enum AXWindowFrameWriteFailure: Error, Equatable {
     case verificationUnavailable
     case verificationMismatch(expected: CGRect, actual: CGRect)
 
-    fileprivate var mayHaveMutatedWindow: Bool {
+    var mayHaveMutatedWindow: Bool {
         switch self {
         case .writeFailed, .verificationUnavailable, .verificationMismatch:
             return true

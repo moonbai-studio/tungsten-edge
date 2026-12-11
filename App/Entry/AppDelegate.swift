@@ -103,6 +103,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var messagingAutoRegisterSubscription: AnyCancellable?
     private var badgeContextSubscription: AnyCancellable?
     private var windowLiftSettingSubscription: AnyCancellable?
+    private var instantHideSettingSubscription: AnyCancellable?
+    private var parkingDisplaySubscription: AnyCancellable?
     private var trashSettingSubscription: AnyCancellable?
     /// 全局反转鼠标滚轮。active tap 需要辅助功能授权，所以挂在任务条运行期
     ///（startTaskbarRuntime 建、suspend/终止拆），与全屏 tap 同一生命周期语义。
@@ -293,13 +295,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scrollReverserMonitor = nil
         permissionCoordinator?.terminationRequested()
 
-        guard let controller = windowLiftAvoidanceController else { return .terminateNow }
+        let controller = windowLiftAvoidanceController
+        guard controller != nil || (hasStartedApp && runtime.hasParkedWindows) else { return .terminateNow }
         // 没有权限时 AX 写不动窗口，等 stopAndRestore 只是白等。
         guard permissionService.hasRequiredPermissions() else { return .terminateNow }
         guard terminationTask == nil else { return .terminateLater }
 
         terminationTask = Task { @MainActor [weak self] in
-            await controller.stopAndRestore()
+            if let self {
+                self.instantHideSettingSubscription = nil
+                await self.runtime.finishWindowParking()
+            }
+            await controller?.stopAndRestore()
             self?.terminationTask = nil
             sender.reply(toApplicationShouldTerminate: true)
         }
@@ -523,6 +530,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appMembershipController.reconcileInvalidMemberships()
         runningApplicationStore.start()
         runtime.start()
+        instantHideSettingSubscription = settingsStore.$instantWindowHideEnabled
+            .removeDuplicates().sink { [weak self] in self?.runtime.setInstantWindowHideEnabled($0) }
+        parkingDisplaySubscription = displayTopologyStore.$table.dropFirst().sink { [weak self] table in
+            self?.runtime.restoreParkedWindows(on: table)
+        }
 
         // Auto tier of the messaging list: register an app only when it both matches the
         // whitelist / social-networking category **and** currently has an identifiable main
@@ -843,6 +855,8 @@ extension AppDelegate: PermissionEffectHandler {
     }
 
     func suspendPanelsAndStores() {
+        instantHideSettingSubscription = nil
+        parkingDisplaySubscription = nil
         trashSettingSubscription = nil
         TrashStateStore.shared.stop()
         // 设置窗口也要一起收：权限一丢任务条整条被拆掉，留着一扇改任务条外观的窗

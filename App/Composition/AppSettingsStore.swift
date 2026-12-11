@@ -108,6 +108,7 @@ final class AppSettingsStore: ObservableObject {
     /// short bar (`FrontWindowIndicatorDecision`). Off by default for everyone (owner 2026-10-16),
     /// so it sits in `register(defaults:)` like the other plain toggles — no fresh-install seed.
     @Published private(set) var frontWindowBar: Bool
+    @Published private(set) var instantWindowHideEnabled: Bool
     /// Settings → Advanced → Drawer Settings: every cell of the drawer capsule opens / closes the drawer
     /// instead of launching the app shown there (`DrawerCapsuleInteraction`). Off by default, so an
     /// upgrade keeps the direct-launch cells; a missing key reads as off and is never registered.
@@ -198,6 +199,7 @@ final class AppSettingsStore: ObservableObject {
         showShelf = defaults.bool(forKey: Keys.showShelf)
         showTrash = defaults.bool(forKey: Keys.showTrash)
         frontWindowBar = defaults.bool(forKey: Keys.frontWindowBar)
+        instantWindowHideEnabled = defaults.bool(forKey: Keys.instantWindowHideEnabled)
         drawerCapsuleAlwaysOpensDrawer = defaults.bool(forKey: Keys.drawerCapsuleAlwaysOpensDrawer)
         // 有意**不**进上面的 register：缺键即 false = 老用户维持关。
         // 全新安装那一次由 `seedWindowLiftEnabledForFreshInstall()` 显式写成 true——
@@ -427,6 +429,12 @@ final class AppSettingsStore: ObservableObject {
         defaults.set(value, forKey: Keys.frontWindowBar)
     }
 
+    func setInstantWindowHideEnabled(_ value: Bool) {
+        guard instantWindowHideEnabled != value else { return }
+        instantWindowHideEnabled = value
+        defaults.set(value, forKey: Keys.instantWindowHideEnabled)
+    }
+
     func setDrawerCapsuleAlwaysOpensDrawer(_ value: Bool) {
         guard drawerCapsuleAlwaysOpensDrawer != value else { return }
         drawerCapsuleAlwaysOpensDrawer = value
@@ -607,6 +615,7 @@ private enum Keys {
     // Never read the retired com.tungsten.edge.trash.visible key.
     static let showTrash = "com.tungsten.edge.showTrash"
     static let frontWindowBar = "com.tungsten.edge.frontWindowBar"
+    static let instantWindowHideEnabled = "com.tungsten.edge.instantWindowHideEnabled"
     static let drawerCapsuleAlwaysOpensDrawer = "com.tungsten.edge.drawerCapsule.alwaysOpensDrawer"
     /// Continuous bar height in points (since the drag-to-resize release).
     static let dockPanelHeight = "com.tungsten.edge.dockPanelHeight"

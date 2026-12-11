@@ -4,6 +4,17 @@ import XCTest
 
 @MainActor
 final class AppSettingsStoreTests: XCTestCase {
+    func testInstantWindowHideIsOptInAndPersistsAcrossLaunches() {
+        let defaults = makeDefaults()
+        let store = AppSettingsStore(defaults: defaults)
+        XCTAssertFalse(store.instantWindowHideEnabled)
+
+        store.setInstantWindowHideEnabled(true)
+        XCTAssertTrue(AppSettingsStore(defaults: defaults).instantWindowHideEnabled)
+        store.setInstantWindowHideEnabled(false)
+        XCTAssertFalse(AppSettingsStore(defaults: defaults).instantWindowHideEnabled)
+    }
+
     func testSuppressQuitRestorePromptIsNotRegisteredAndPersistsWhenChanged() {
         let key = "com.tungsten.edge.nativeDock.suppressQuitRestorePrompt"
         let defaults = makeDefaults()

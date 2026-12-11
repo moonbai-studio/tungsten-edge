@@ -552,16 +552,16 @@ struct AccessibilityWindowActionExecutor {
     /// CG 列表只取 pid / wid / layer，**不读 `kCGWindowName`**（需要屏幕录制权限，装机版没有，
     /// 2026-08-23 实测原标题守卫让交接从未生效）；候选资格改由快照成员身份决定。
     func findBackgroundActivationTarget(
-        for handle: WindowHandle,
+        for element: AXUIElement,
         record: WindowRecord,
         snapshot: DockSnapshot,
         focusedReadBudget: TimeInterval = 0
     ) -> MinimizeHandoffTarget.Verdict {
         // isActive（即时读）而非 NSWorkspace.frontmostApplication（滞后缓存）：SkyLight 激活后
         // ~1.5s 内读缓存会误判"App 不在前台"，静默跳过预切 → macOS 提拔同 App 兄弟窗口。
-        guard NSRunningApplication(processIdentifier: handle.pid)?.isActive == true else { return .none }
+        guard NSRunningApplication(processIdentifier: record.pid)?.isActive == true else { return .none }
 
-        let appElement = AXUIElementCreateApplication(handle.pid)
+        let appElement = AXUIElementCreateApplication(record.pid)
         AXUIElementSetMessagingTimeout(appElement, 0.2)
         // Only `cannotComplete` (a busy app) is retried within the budget — a "no focused window"
         // answer is final, so a background sibling never waits here.
@@ -577,8 +577,8 @@ struct AccessibilityWindowActionExecutor {
             guard readError == .cannotComplete, Date() < deadline else { break }
             usleep(20_000)
         } while true
-        guard let focused, CFEqual(focused, handle.element) else {
-            Self.chipProbeLogger.info("postactivate-target focused-gate failed pid=\(handle.pid, privacy: .public) readError=\(readError.rawValue, privacy: .public)")
+        guard let focused, CFEqual(focused, element) else {
+            Self.chipProbeLogger.info("postactivate-target focused-gate failed pid=\(record.pid, privacy: .public) readError=\(readError.rawValue, privacy: .public)")
             return .none
         }
 
@@ -603,9 +603,9 @@ struct AccessibilityWindowActionExecutor {
                 "postactivate-target candidate=\(NSRunningApplication(processIdentifier: pid)?.localizedName ?? "(unknown)", privacy: .public) pid=\(pid, privacy: .public) wid=\(wid, privacy: .public) windowID=\(windowID.rawValue, privacy: .public)"
             )
         case .siblingTakesOver(let windowID):
-            Self.chipProbeLogger.info("postactivate-target sibling-takes-over pid=\(handle.pid, privacy: .public) windowID=\(windowID.rawValue, privacy: .public)")
+            Self.chipProbeLogger.info("postactivate-target sibling-takes-over pid=\(record.pid, privacy: .public) windowID=\(windowID.rawValue, privacy: .public)")
         case .none:
-            Self.chipProbeLogger.info("postactivate-target no-eligible-candidate pid=\(handle.pid, privacy: .public)")
+            Self.chipProbeLogger.info("postactivate-target no-eligible-candidate pid=\(record.pid, privacy: .public)")
         }
         return verdict
     }
@@ -1165,7 +1165,7 @@ struct PlatformActionExecutor {
         patience: HandoffPatience
     ) -> Handoff {
         let verdict = windowExecutor.findBackgroundActivationTarget(
-            for: handle, record: record, snapshot: snapshot, focusedReadBudget: patience.focusedReadBudget
+            for: handle.element, record: record, snapshot: snapshot, focusedReadBudget: patience.focusedReadBudget
         )
         // 接手者预测尽早回传（动作尚未执行）：越早写乐观 .active，越能覆盖极快的
         // 「收窗 1 → 点窗 2」第二击。动作失败时预测由顶替清除自愈（目标仍 .active 兑现）。
