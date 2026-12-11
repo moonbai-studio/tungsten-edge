@@ -23724,103 +23724,103 @@
         }
       }
     },
-    "Restore hidden windows": {
+    "Show desktop or restore windows": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restore hidden windows"
+            "value": "Show desktop or restore windows"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "还原本次隐藏的窗口"
+            "value": "显示桌面或还原窗口"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "還原這次隱藏的視窗"
+            "value": "顯示桌面或還原視窗"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "隠したウインドウを元に戻す"
+            "value": "デスクトップを表示またはウインドウを復元"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ausgeblendete Fenster wiederherstellen"
+            "value": "Schreibtisch anzeigen oder Fenster wiederherstellen"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restaurer les fenêtres masquées"
+            "value": "Afficher le bureau ou restaurer les fenêtres"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restaurar las ventanas ocultas"
+            "value": "Mostrar el escritorio o restaurar las ventanas"
           }
         },
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restaurar las ventanas ocultas"
+            "value": "Mostrar el escritorio o restaurar las ventanas"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restaurar as janelas ocultas"
+            "value": "Mostrar a Mesa ou restaurar as janelas"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restaurar as janelas ocultas"
+            "value": "Mostrar a secretária ou restaurar as janelas"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ripristina le finestre nascoste"
+            "value": "Mostra la scrivania o ripristina le finestre"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "가려진 윈도우 복원"
+            "value": "데스크탑 보기 또는 윈도우 복원"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Восстановить скрытые окна"
+            "value": "Показать рабочий стол или восстановить окна"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gizlenen pencereleri geri getir"
+            "value": "Masaüstünü göster veya pencereleri geri getir"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "छिपाई गई विंडो बहाल करें"
+            "value": "डेस्कटॉप दिखाएँ या विंडो बहाल करें"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Khôi phục các cửa sổ đã ẩn"
+            "value": "Hiển thị màn hình nền hoặc khôi phục các cửa sổ"
           }
         }
       }

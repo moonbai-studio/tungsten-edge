@@ -142,11 +142,13 @@ final class AppRuntime: ObservableObject {
             self.windowParking.windowPresented(pid: pid, id: id, table: self.displayTableProvider())
         }
         tracker.onApplicationActivated = { [weak self] pid in
-            guard let self, pid != getpid(), self.windowParking.hasWork else { return }
+            guard let self, pid != getpid(), self.windowParking.parkedWindowIDs[pid] != nil else { return }
+            let generation = self.parkedWindowMonitor.desktopClickGeneration
             // The workspace can announce activation before the app shows its chosen window.
             // Let its exact presentation take precedence over the process-level fallback.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-                guard let self, self.isRunning, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+                guard let self, self.isRunning, self.parkedWindowMonitor.desktopClickGeneration == generation,
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
                 self.windowParking.applicationActivated(pid: pid, snapshot: self.snapshot, table: self.displayTableProvider())
             }
         }
@@ -223,6 +225,7 @@ final class AppRuntime: ObservableObject {
     var hasParkedWindows: Bool { windowParking.hasWork }
 
     func toggleAllWindows() {
+        parkedWindowMonitor.desktopButtonPressed()
         windowParking.toggleAllWindows(snapshot: snapshot, table: displayTableProvider())
     }
 

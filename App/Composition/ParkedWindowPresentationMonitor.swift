@@ -9,11 +9,16 @@ final class ParkedWindowPresentationMonitor {
     private var parked: [pid_t: Set<CGWindowID>] = [:]
     private var observers: [pid_t: AppWindowObserver] = [:]
     private struct Presentation {
+        let previouslyParked: Set<CGWindowID>
         var focused: CGWindowID?
         var created = Set<CGWindowID>()
     }
     private var presentations: [pid_t: Presentation] = [:]
-    private var lastFocus: [pid_t: CGWindowID] = [:]
+    private struct Focus {
+        let id: CGWindowID
+        var acceptRepeatAfter: TimeInterval?
+    }
+    private var lastFocus: [pid_t: Focus] = [:]
     private var orderedIn: [pid_t: Set<CGWindowID>] = [:]
     private var mouseMonitor: Any?
     private let visibleWindows: () -> [VisibleApplicationWindow]
@@ -25,6 +30,7 @@ final class ParkedWindowPresentationMonitor {
     }
     private var click: MenuClick?
     private var clickGeneration = 0
+    private(set) var desktopClickGeneration = 0
 
     init(visibleWindows: @escaping () -> [VisibleApplicationWindow] = VisibleApplicationWindow.current) {
         self.visibleWindows = visibleWindows
@@ -34,10 +40,19 @@ final class ParkedWindowPresentationMonitor {
         if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
     }
 
+    func desktopButtonPressed() {
+        desktopClickGeneration &+= 1
+        presentations.removeAll()
+        click = nil
+        clickGeneration &+= 1
+    }
+
     func watch(_ windows: [pid_t: Set<CGWindowID>]) {
         guard windows != parked else { return }
-        for (pid, id) in lastFocus where windows[pid]?.contains(id) == true && parked[pid]?.contains(id) != true {
-            lastFocus.removeValue(forKey: pid)
+        for (pid, focus) in lastFocus where windows[pid]?.contains(focus.id) == true && parked[pid]?.contains(focus.id) != true {
+            // Focus and main-window notifications for a newly opened window can straddle a
+            // Show Desktop click. Keep deduplicating that burst, then allow a later re-open.
+            lastFocus[pid]?.acceptRepeatAfter = ProcessInfo.processInfo.systemUptime + 0.15
         }
         for (pid, ids) in windows where ids != parked[pid] {
             let newlyParked = ids.subtracting(parked[pid] ?? [])
@@ -75,20 +90,24 @@ final class ParkedWindowPresentationMonitor {
         }
     }
 
-    private func notePresentation(pid: pid_t, id: CGWindowID, created: Bool) {
+    func notePresentation(pid: pid_t, id: CGWindowID, created: Bool) {
         // Ordering a window out can first give focus to a sibling. Collect the owner's
         // notifications from this action before deciding which window it actually showed.
-        guard created || lastFocus[pid] != id else { return }
+        if !created, let focus = lastFocus[pid], focus.id == id {
+            guard let after = focus.acceptRepeatAfter, ProcessInfo.processInfo.systemUptime >= after else { return }
+        }
         let first = presentations[pid] == nil
+        if first { presentations[pid] = Presentation(previouslyParked: parked[pid] ?? []) }
         if created {
-            presentations[pid, default: Presentation()].created.insert(id)
+            presentations[pid]?.created.insert(id)
         } else {
-            lastFocus[pid] = id
-            presentations[pid, default: Presentation()].focused = id
+            lastFocus[pid] = Focus(id: id)
+            presentations[pid]?.focused = id
         }
         guard first, let observer = observers[pid] else { return }
+        let generation = desktopClickGeneration
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self, weak observer] in
-            guard let self, let observer, self.observers[pid] === observer,
+            guard let self, self.desktopClickGeneration == generation, let observer, self.observers[pid] === observer,
                   let events = self.presentations.removeValue(forKey: pid) else { return }
             let windows = self.visibleWindows().filter { $0.pid == pid }
             let visible = Set(windows.map(\.id)).intersection(self.parked[pid] ?? [])
@@ -105,7 +124,7 @@ final class ParkedWindowPresentationMonitor {
             } else {
                 id = windows.first { events.created.contains($0.id) }?.id
             }
-            if let id { self.presentIfParked(pid: pid, id: id) }
+            if let id, events.previouslyParked.contains(id) { self.presentIfParked(pid: pid, id: id) }
         }
     }
 

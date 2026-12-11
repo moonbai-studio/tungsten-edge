@@ -185,6 +185,8 @@ final class WindowParkingTests: XCTestCase {
         minimized.miniaturize(nil)
         hidden.orderOut(nil)
         newWindow.orderOut(nil)
+        let alreadyOut = Set([minimized, hidden, newWindow].map(wid))
+        await waitForWindow { alreadyOut.isDisjoint(with: VisibleApplicationWindow.current().map(\.id)) }
         // 'late' is visible before the tracker publishes it. Other test processes' windows must never be moved.
         let known = [record(0, .active), record(1), record(3, .active), record(4, .minimized), record(5, .hidden)]
         let snapshot = DockSnapshot(windows: Dictionary(uniqueKeysWithValues: known.map { ($0.id, $0) }),
@@ -246,11 +248,20 @@ final class WindowParkingTests: XCTestCase {
         XCTAssertNotEqual(late.frame, frames[2])
         controller.toggleAllWindows(snapshot: snapshot, table: table)
         await settleGroup(controller)
-        XCTAssertEqual(late.frame, frames[2])
+        XCTAssertNotEqual(first.frame, edited)
+        XCTAssertNotEqual(second.frame, frames[1])
+        XCTAssertNotEqual(late.frame, frames[2])
+        controller.toggleAllWindows(snapshot: snapshot, table: table)
+        await settleGroup(controller)
+        XCTAssertNotEqual(late.frame, frames[2])
         XCTAssertEqual(first.frame, edited)
+        XCTAssertEqual(second.frame, frames[1])
         XCTAssertNotEqual(individual.frame, frames[3])
         XCTAssertTrue(minimized.isMiniaturized)
         XCTAssertFalse(hidden.isVisible)
+        controller.restoreAll(snapshot: snapshot, table: table, origin: .batch)
+        await settleGroup(controller)
+        XCTAssertEqual(late.frame, frames[2])
         XCTAssertFalse(controller.hasBatchWindows)
 
         // Two fast button presses restore the group once. A window hidden individually stays parked.
@@ -404,8 +415,128 @@ final class WindowParkingTests: XCTestCase {
         XCTAssertTrue(controller.hasBatchWindows)
         controller.toggleAllWindows(snapshot: snapshot, table: table)
         await settleGroup(controller)
+        XCTAssertNotEqual(first.frame, frames[0])
+        XCTAssertNotEqual(second.frame, frames[1])
+        XCTAssertNotEqual(third.frame, frames[2])
+        controller.toggleAllWindows(snapshot: snapshot, table: table)
+        await settleGroup(controller)
+        XCTAssertEqual(first.frame, frames[0])
+        XCTAssertEqual(second.frame, frames[1])
+        XCTAssertNotEqual(third.frame, frames[2])
+        controller.restoreAll(snapshot: snapshot, table: table, origin: .batch)
+        await settleGroup(controller)
         XCTAssertEqual(windows.map(\.frame), frames)
         XCTAssertFalse(controller.hasWork)
+    }
+
+    func testShowDesktopHidesANewWindowAndOnlyUndoesThatHide() async throws {
+        let app = NSApplication.shared
+        if !app.isRunning { app.finishLaunching() }
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        var owned = Set<CGWindowID>()
+        func open(_ offset: CGFloat) -> NSWindow {
+            let rect = CGRect(x: screen.visibleFrame.minX + offset, y: screen.visibleFrame.midY, width: 200, height: 105)
+            let window = NSWindow(contentRect: rect, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.animationBehavior = .none
+            window.makeKeyAndOrderFront(nil)
+            owned.insert(CGWindowID(window.windowNumber))
+            return window
+        }
+        let a = open(70), b = open(300)
+        defer { a.close(); b.close() }
+        let frameA = a.frame, frameB = b.frame
+        let pid = getpid(), appElement = AXUIElementCreateApplication(pid)
+        let reader = AXWindowReader()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let visible = { VisibleApplicationWindow.current().filter { $0.pid == pid && owned.contains($0.id) } }
+        var canReadWindowList = true
+        var unavailableID: CGWindowID?
+        let session = WindowParkingSession(file: directory.appendingPathComponent("windows.plist"), resolve: { owner, wid in
+            guard owner == pid, wid != unavailableID,
+                  let elements = reader.copyAttributeValue(kAXWindowsAttribute as CFString, from: appElement)
+                    as? [AXUIElement] else { return nil }
+            return elements.first { reader.cgWindowID(for: $0) == wid }
+        }, visibleWindows: { canReadWindowList ? visible() : nil })
+        let table = DisplayIdentity.attributionTable()
+        let controller = WindowParkingController(session: session, queue: .main)
+        func click() async {
+            // Newly opened windows can reach WindowServer before they appear in the taskbar.
+            controller.toggleAllWindows(snapshot: .empty, table: table)
+            await settleGroup(controller)
+        }
+        await waitForWindow { visible().count == 2 }
+        await click()
+        XCTAssertNotEqual(a.frame, frameA)
+        XCTAssertNotEqual(b.frame, frameB)
+
+        canReadWindowList = false
+        await click()
+        XCTAssertNotEqual(a.frame, frameA)
+        XCTAssertNotEqual(b.frame, frameB)
+        canReadWindowList = true
+        let c = open(530), frameC = c.frame
+        defer { c.close() }
+        await waitForWindow { visible().contains { $0.id == CGWindowID(c.windowNumber) } }
+        // Even while C's AX window is still loading, a Show Desktop click cannot bring A/B back.
+        unavailableID = CGWindowID(c.windowNumber)
+        await click()
+        XCTAssertNotEqual(a.frame, frameA)
+        XCTAssertNotEqual(b.frame, frameB)
+        unavailableID = nil
+        await click()
+        XCTAssertNotEqual(a.frame, frameA)
+        XCTAssertNotEqual(b.frame, frameB)
+        XCTAssertNotEqual(c.frame, frameC)
+        await click()
+        XCTAssertEqual(c.frame, frameC)
+        XCTAssertNotEqual(a.frame, frameA)
+        XCTAssertNotEqual(b.frame, frameB)
+
+        // Closing the last restored window must not make an older batch the next undo target.
+        c.orderOut(nil)
+        await waitForWindow { !visible().contains { $0.id == CGWindowID(c.windowNumber) } }
+        await click()
+        XCTAssertNotEqual(a.frame, frameA)
+        XCTAssertNotEqual(b.frame, frameB)
+        let id = WindowID(rawValue: "cgw-\(a.windowNumber)")
+        let record = WindowRecord(id: id, appID: .init(rawValue: "fixture"), pid: pid, bundleIdentifier: nil,
+                                  title: "", bounds: nil, status: .hidden, cgWindowID: CGWindowID(a.windowNumber))
+        XCTAssertTrue(controller.restoreIfNeeded(record, table: table, then: {}))
+        await settle()
+        XCTAssertEqual(a.frame, frameA)
+        XCTAssertNotEqual(b.frame, frameB)
+        controller.restoreAll(snapshot: .empty, table: table, origin: .batch)
+        await settleGroup(controller)
+        XCTAssertEqual(b.frame, frameB)
+        XCTAssertFalse(controller.hasWork)
+    }
+
+    func testOpeningFocusNotificationsCannotUndoALaterDesktopClick() async throws {
+        let pid = pid_t.max
+        let a: CGWindowID = 1, c: CGWindowID = 2
+        let monitor = ParkedWindowPresentationMonitor {
+            [a, c].map { VisibleApplicationWindow(pid: pid, id: $0, bounds: CGRect(x: 10, y: 10, width: 200, height: 100)) }
+        }
+        var restored: [CGWindowID] = []
+        monitor.onWindowPresented = { _, id in restored.append(id) }
+        monitor.watch([pid: [a]])
+        defer { monitor.watch([:]) }
+
+        // C opens, then the desktop click parks it between its focus and main-window notifications.
+        monitor.notePresentation(pid: pid, id: c, created: true)
+        monitor.notePresentation(pid: pid, id: c, created: false)
+        monitor.desktopButtonPressed()
+        monitor.watch([pid: [a, c]])
+        monitor.notePresentation(pid: pid, id: c, created: false)
+        try await Task.sleep(nanoseconds: 250_000_000)
+        XCTAssertTrue(restored.isEmpty)
+
+        // A subsequent request from the owning app can still bring C back.
+        monitor.notePresentation(pid: pid, id: c, created: false)
+        await waitForWindow { !restored.isEmpty }
+        XCTAssertEqual(restored, [c])
     }
 
     private func waitForWindow(_ predicate: () -> Bool) async {

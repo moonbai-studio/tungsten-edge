@@ -87,7 +87,7 @@ struct DrawerCapsuleButton: View {
     }
 
     private var allWindowsLabel: String {
-        runtime.hasBatchHiddenWindows ? String(localized: "Restore hidden windows") : String(localized: "Hide all windows without zooming")
+        runtime.hasBatchHiddenWindows ? String(localized: "Show desktop or restore windows") : String(localized: "Hide all windows without zooming")
     }
 
     var body: some View {
