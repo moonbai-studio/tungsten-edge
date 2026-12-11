@@ -38,7 +38,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         self.onShowWelcomeGuide = onShowWelcomeGuide
     }
 
-    func present() {
+    @discardableResult
+    func present() -> NSWindow {
         let window = window ?? makeWindow()
         let diagnostics = diagnosticsSession ?? DiagnosticsSession()
         diagnosticsSession = diagnostics
@@ -135,6 +136,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         hasPresented = true
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        return window
     }
 
     /// 外部收尾入口（权限丢失挂起）。`close()` 会触发 `windowWillClose`，清理走那一条路。

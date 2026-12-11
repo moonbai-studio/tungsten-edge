@@ -586,12 +586,12 @@ final class PanelGeometryTests: XCTestCase {
     }
 
     func testDesktopButtonTogglesEvenDuringPageTurnsOrAppLaunches() {
-        let desktop = DrawerCapsuleInteraction(action: .showDesktop)
+        let desktop = DrawerCapsuleInteraction(action: .hideAllWindows)
         XCTAssertFalse(desktop.hasAppCells)
         XCTAssertFalse(desktop.pagesByScroll)
         for bundleID in ["com.example.app", nil] as [String?] {
             for turning in [false, true] {
-                XCTAssertEqual(desktop.tap(bundleID: bundleID, isMidTurn: turning), .toggleDesktop)
+                XCTAssertEqual(desktop.tap(bundleID: bundleID, isMidTurn: turning), .toggleAllWindows)
                 XCTAssertTrue(desktop.pressEnabled(isLaunching: true, isMidTurn: turning))
             }
         }

@@ -244,7 +244,9 @@ final class AppSettingsStoreTests: XCTestCase {
         let store = AppSettingsStore(defaults: defaults)
         XCTAssertEqual(store.drawerCapsuleClickAction, .openDrawer)
         XCTAssertNil(defaults.object(forKey: key))
-        for action in [DrawerCapsuleClickAction.showDesktop, .openApps, .openDrawer] {
+        defaults.set("showDesktop", forKey: key)
+        XCTAssertEqual(AppSettingsStore(defaults: defaults).drawerCapsuleClickAction, .hideAllWindows)
+        for action in [DrawerCapsuleClickAction.hideAllWindows, .openApps, .openDrawer] {
             store.setDrawerCapsuleClickAction(action)
             XCTAssertEqual(AppSettingsStore(defaults: defaults).drawerCapsuleClickAction, action)
         }
@@ -258,8 +260,8 @@ final class AppSettingsStoreTests: XCTestCase {
         let cancellable = store.$drawerCapsuleClickAction.dropFirst().sink { _ in published += 1 }
         store.setDrawerCapsuleClickAction(.openApps)
         XCTAssertEqual(published, 0)
-        store.setDrawerCapsuleClickAction(.showDesktop)
-        store.setDrawerCapsuleClickAction(.showDesktop)
+        store.setDrawerCapsuleClickAction(.hideAllWindows)
+        store.setDrawerCapsuleClickAction(.hideAllWindows)
         XCTAssertEqual(published, 1)
         cancellable.cancel()
     }

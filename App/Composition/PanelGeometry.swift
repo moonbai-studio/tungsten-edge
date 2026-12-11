@@ -151,7 +151,7 @@ enum DrawerCapsulePreviewMetrics {
 enum DrawerCapsuleTap: Equatable {
     case openApp(String)
     case toggleDrawer
-    case toggleDesktop
+    case toggleAllWindows
     case ignore
 }
 
@@ -186,7 +186,7 @@ struct DrawerCapsuleInteraction: Equatable {
             if isMidTurn { return .ignore }
             return bundleID.map(DrawerCapsuleTap.openApp) ?? .toggleDrawer
         case .openDrawer: return .toggleDrawer
-        case .showDesktop: return .toggleDesktop
+        case .hideAllWindows: return .toggleAllWindows
         }
     }
 

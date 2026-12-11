@@ -79,7 +79,9 @@ struct StoredHotKeyShortcut: Equatable {
 }
 
 enum DrawerCapsuleClickAction: String {
-    case openApps, openDrawer, showDesktop
+    case openApps, openDrawer
+    // Preserve the selection made in builds that invoked the system's Show Desktop gesture.
+    case hideAllWindows = "showDesktop"
 }
 
 @MainActor

@@ -388,7 +388,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     /// 任务条入口会在量 `menu.size` 前先走这里，确保锚点使用本次真实高度。
     private func prepareMenuForPresentation() {
         let granted = isAccessibilityTrusted()
-        openDrawerItem.isHidden = !granted || store.drawerCapsuleClickAction != .showDesktop
+        openDrawerItem.isHidden = !granted || store.drawerCapsuleClickAction != .hideAllWindows
         permissionWarningItem.isHidden = granted
         permissionWarningSeparator.isHidden = granted
         refreshCheckmarks()

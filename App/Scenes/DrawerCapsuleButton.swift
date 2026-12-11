@@ -28,7 +28,7 @@ struct DrawerCapsuleButton: View {
     /// Toggles the full drawer: the bottom-trailing cell, any cell that holds no app, and every
     /// cell in drawer-button mode (`DrawerCapsuleInteraction`).
     let action: () -> Void
-    let onShowDesktop: () -> Void
+    let onToggleAllWindows: () -> Void
     /// An app cell dispatched an "open" (launch / unhide): an open drawer closes, exactly as
     /// after a tap inside it. No default — an omission would leave the drawer open.
     let onPrimaryAction: () -> Void
@@ -86,6 +86,10 @@ struct DrawerCapsuleButton: View {
         DrawerCapsuleInteraction(action: settingsStore.drawerCapsuleClickAction)
     }
 
+    private var allWindowsLabel: String {
+        runtime.hasBatchHiddenWindows ? String(localized: "Restore hidden windows") : String(localized: "Hide all windows without zooming")
+    }
+
     var body: some View {
         let ids = memberIDs
         let pageCount = DrawerCapsulePaging.pageCount(memberCount: ids.count)
@@ -103,8 +107,8 @@ struct DrawerCapsuleButton: View {
             // Hover and press feedback move only the cell under the pointer (in drawer-button mode
             // the whole grid); the outer frame (backdrop + rim) stays still — growing the plate is
             // the stash drop's feedback.
-            if interaction.action == .showDesktop || ids.isEmpty {
-                Image(systemName: interaction.action == .showDesktop ? "desktopcomputer" : "square.grid.2x2")
+            if interaction.action == .hideAllWindows || ids.isEmpty {
+                Image(systemName: interaction.action == .hideAllWindows ? "desktopcomputer" : "square.grid.2x2")
                     .font(.system(size: 20 * dockScale, weight: .medium))
                     .foregroundStyle(theme.capsuleGlyph.color)
                     .cellFeedback(hovered: hoverEnabled && hoveredCell != nil, pressed: pressedCell != nil,
@@ -173,9 +177,9 @@ struct DrawerCapsuleButton: View {
         // The hit cells split the whole padded frame into quadrants, so each target is as large
         // as the capsule allows and reaches the screen edge.
         .overlay {
-            if interaction.action == .showDesktop {
+            if interaction.action == .hideAllWindows {
                 hitCell(0, bundleID: nil)
-                    .accessibilityRepresentation { Button("Show Desktop", action: onShowDesktop) }
+                    .accessibilityRepresentation { Button(allWindowsLabel, action: onToggleAllWindows) }
             } else {
                 hitGrid(apps: apps)
             }
@@ -300,7 +304,7 @@ struct DrawerCapsuleButton: View {
                 switch interaction.tap(bundleID: bundleID, isMidTurn: isMidTurn) {
                 case .openApp(let id): activate(id)
                 case .toggleDrawer: action()
-                case .toggleDesktop: onShowDesktop()
+                case .toggleAllWindows: onToggleAllWindows()
                 case .ignore: break
                 }
             }
@@ -321,7 +325,7 @@ struct DrawerCapsuleButton: View {
         switch interaction.action {
         case .openApps: return bundleID.map { AppDisplayNameResolver.displayName(for: $0) } ?? ""
         case .openDrawer: return String(localized: "Open Drawer")
-        case .showDesktop: return String(localized: "Show Desktop")
+        case .hideAllWindows: return allWindowsLabel
         }
     }
 

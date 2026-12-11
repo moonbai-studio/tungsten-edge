@@ -335,8 +335,10 @@ struct AXWindowReader: AppTrackerWindowReading, Sendable {
         )
     }
 
-    func focusedWindow(forPID pid: pid_t) -> AXUIElement? {
-        elementAttribute(kAXFocusedWindowAttribute as CFString, from: AXUIElementCreateApplication(pid))
+    func focusedWindow(forPID pid: pid_t, messagingTimeout: TimeInterval? = nil) -> AXUIElement? {
+        let app = AXUIElementCreateApplication(pid)
+        applyMessagingTimeout(messagingTimeout, to: app)
+        return elementAttribute(kAXFocusedWindowAttribute as CFString, from: app)
     }
 
     func stringAttribute(_ attribute: CFString, from element: AXUIElement, maxAttempts: Int = 2) -> String? {

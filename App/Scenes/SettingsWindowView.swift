@@ -349,7 +349,7 @@ struct SettingsWindowContent: View {
         )) {
             Text("Open apps directly").tag(DrawerCapsuleClickAction.openApps)
             Text("Open Drawer").tag(DrawerCapsuleClickAction.openDrawer)
-            Text("Show Desktop").tag(DrawerCapsuleClickAction.showDesktop)
+            Text("Hide all windows without zooming").tag(DrawerCapsuleClickAction.hideAllWindows)
         }
         .pickerStyle(.menu)
     }

@@ -31,6 +31,13 @@ enum WindowDisplayAttribution {
         static let empty = Table(displays: [], primaryUUID: nil)
 
         var connectedUUIDs: Set<String> { Set(displays.map(\.uuid)) }
+
+        /// Menu bar and Dock visibility can change when switching apps on the same desktop.
+        func hasSameScreenFrames(as other: Table) -> Bool {
+            primaryUUID == other.primaryUUID && displays.count == other.displays.count && displays.allSatisfy { display in
+                other.displays.contains { $0.uuid == display.uuid && $0.cgFrame == display.cgFrame }
+            }
+        }
     }
 
     static func displayUUID(for quartzFrame: CGRect?, table: Table) -> String? {

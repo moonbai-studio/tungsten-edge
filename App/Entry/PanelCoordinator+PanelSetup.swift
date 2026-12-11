@@ -237,7 +237,10 @@ extension PanelCoordinator {
                 },
                 usesLiquidGlass: usesLiquidGlass,
                 action: { [weak self] in self?.toggleDrawer() },
-                onShowDesktop: { [weak self] in self?.toggleDesktop() },
+                onToggleAllWindows: { [weak self] in
+                    self?.closeDrawer()
+                    self?.runtime.toggleAllWindows()
+                },
                 onPrimaryAction: { [weak self] in self?.closeDrawerAfterAction() },
                 onDropApplications: { [weak self] urls in self?.stashDroppedApplications(urls, placement: .front) },
                 onExternalDragHover: { [weak self] over in self?.externalDragHover(.capsule, over) }
@@ -256,24 +259,6 @@ extension PanelCoordinator {
         hosting.layer?.backgroundColor = NSColor(white: 1.0, alpha: 0.0).cgColor
         capsuleContentHost = ManualPanelHost(contentView: hosting, in: panel)
         capsulePanel = panel
-    }
-
-    private func toggleDesktop() {
-        closeDrawer()
-        // Mission Control's "1" action toggles Show Desktop. Let the system track which windows
-        // to bring back, including when the user leaves Show Desktop with a gesture or shortcut.
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.arguments = ["1"]
-        configuration.activates = false
-        configuration.addsToRecentItems = false
-        configuration.createsNewApplicationInstance = true
-        let missionControl = URL(fileURLWithPath: "/System/Applications/Mission Control.app")
-        NSWorkspace.shared.openApplication(at: missionControl, configuration: configuration) { [logger] _, error in
-            if let error {
-                logger.error("Show Desktop failed: \(error.localizedDescription, privacy: .public)")
-                DispatchQueue.main.async { NSSound.beep() }
-            }
-        }
     }
 
     /// 两个常驻面板先在隐藏态完成 SwiftUI 布局和目标 frame 提交，再一起显示。

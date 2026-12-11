@@ -140,6 +140,146 @@ final class WindowParkingTests: XCTestCase {
         XCTAssertEqual(sibling.frame, otherFrame)
     }
 
+    func testMenuBarAndDockVisibilityChangesKeepTheSameScreenLayout() {
+        let frame = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        func table(_ screen: CGRect, visible: CGRect) -> WindowDisplayAttribution.Table {
+            .init(displays: [.init(uuid: "main", cgFrame: screen, visibleCGFrame: visible)], primaryUUID: "main")
+        }
+        let before = table(frame, visible: frame)
+        XCTAssertTrue(before.hasSameScreenFrames(as: table(frame, visible: frame.insetBy(dx: 0, dy: 30))))
+        XCTAssertFalse(before.hasSameScreenFrames(as: table(frame.offsetBy(dx: 1440, dy: 0), visible: frame)))
+    }
+
+    func testBatchHidesVisibleWindowsAndRestoresThemIndependently() async throws {
+        let app = NSApplication.shared
+        if !app.isRunning { app.finishLaunching() }
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        let windows = (0..<7).map { i -> NSWindow in
+            let rect = CGRect(x: screen.visibleFrame.minX + 50 + 26 * CGFloat(i),
+                              y: screen.visibleFrame.midY, width: 190, height: 90)
+            let window = NSWindow(contentRect: rect, styleMask: [.titled, .miniaturizable, .resizable],
+                                  backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.animationBehavior = .none
+            window.orderBack(nil)
+            return window
+        }
+        defer { windows.forEach { $0.close() } }
+        let first = windows[0], second = windows[1], late = windows[2], individual = windows[3]
+        let minimized = windows[4], hidden = windows[5], newWindow = windows[6]
+        let frames = windows.map(\.frame)
+        let pid = getpid()
+        let reader = AXWindowReader()
+        var raw: CFTypeRef?
+        let read = AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXWindowsAttribute as CFString, &raw)
+        XCTAssertEqual(read, .success)
+        let elements = try XCTUnwrap(raw as? [AXUIElement])
+        func wid(_ window: NSWindow) -> CGWindowID { CGWindowID(window.windowNumber) }
+        let ownedIDs = Set(windows.map(wid))
+        func record(_ i: Int, _ status: WindowStatus = .inactive) -> WindowRecord {
+            let id = wid(windows[i])
+            return WindowRecord(id: .init(rawValue: "test-\(id)"), appID: .init(rawValue: "fixture"),
+                                pid: pid, bundleIdentifier: "fixture", title: "", bounds: nil,
+                                status: status, cgWindowID: id, isOnDesktop: status == .active || status == .inactive)
+        }
+        minimized.miniaturize(nil)
+        hidden.orderOut(nil)
+        newWindow.orderOut(nil)
+        // 'late' is visible before the tracker publishes it. Other test processes' windows must never be moved.
+        let known = [record(0, .active), record(1), record(3, .active), record(4, .minimized), record(5, .hidden)]
+        let snapshot = DockSnapshot(windows: Dictionary(uniqueKeysWithValues: known.map { ($0.id, $0) }),
+                                    orderedWindowIDs: known.map(\.id))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var focused: CGWindowID?
+        let session = WindowParkingSession(file: directory.appendingPathComponent("windows.plist"), resolve: { owner, id in
+            guard owner == pid else { return nil }
+            return elements.first { reader.cgWindowID(for: $0) == id }
+        }, visibleWindows: { VisibleApplicationWindow.current().filter { ownedIDs.contains($0.id) } },
+           focusedWindowID: { $0 == pid ? focused : nil })
+        let controller = WindowParkingController(session: session, queue: .main)
+        let table = DisplayIdentity.attributionTable()
+        let solo = record(3, .active)
+        XCTAssertTrue(controller.handle(intent: .toggle(solo.id), request: .init(kind: .minimizeWindow, windowID: solo.id),
+                                        snapshot: snapshot, enabled: true, table: table, onRestore: {}))
+        await settle()
+        controller.toggleAllWindows(snapshot: snapshot, table: table)
+        await settleGroup(controller)
+        XCTAssertEqual(session.entries.values.filter { $0.origin == .batch }.count, 3)
+        XCTAssertNotEqual(first.frame, frames[0])
+        XCTAssertNotEqual(second.frame, frames[1])
+        XCTAssertNotEqual(late.frame, frames[2])
+        XCTAssertFalse(first.isMiniaturized)
+        XCTAssertTrue(minimized.isMiniaturized)
+        XCTAssertFalse(hidden.isVisible)
+
+        // Opening a different app, or a new window in this app, must not expand the group.
+        controller.applicationActivated(pid: pid + 1, snapshot: snapshot, table: table)
+        newWindow.orderFrontRegardless()
+        focused = wid(second)
+        controller.applicationActivated(pid: pid, snapshot: snapshot, table: table)
+        await settleGroup(controller)
+        XCTAssertNotEqual(second.frame, frames[1])
+        XCTAssertEqual(newWindow.frame, frames[6])
+        newWindow.orderOut(nil)
+
+        // A Dock / Command-Tab activation restores just the focused window of the selected app.
+        focused = wid(first)
+        controller.applicationActivated(pid: pid, snapshot: snapshot, table: table)
+        await settleGroup(controller)
+        XCTAssertEqual(first.frame, frames[0])
+        XCTAssertNotEqual(second.frame, frames[1])
+        XCTAssertNotEqual(late.frame, frames[2])
+        first.setFrameOrigin(CGPoint(x: frames[0].minX + 12, y: frames[0].minY))
+        let edited = first.frame
+
+        // A taskbar click can also restore a window, even with the single-window preference off.
+        let item = record(1)
+        var restored = false
+        XCTAssertTrue(controller.handle(intent: .toggle(item.id), request: .init(kind: .activateWindow, windowID: item.id),
+                                        snapshot: controller.projected(snapshot), enabled: false, table: table) { restored = true })
+        await settle()
+        XCTAssertTrue(restored)
+        XCTAssertEqual(second.frame, frames[1])
+        XCTAssertNotEqual(late.frame, frames[2])
+        controller.toggleAllWindows(snapshot: snapshot, table: table)
+        await settleGroup(controller)
+        XCTAssertEqual(late.frame, frames[2])
+        XCTAssertEqual(first.frame, edited)
+        XCTAssertNotEqual(individual.frame, frames[3])
+        XCTAssertTrue(minimized.isMiniaturized)
+        XCTAssertFalse(hidden.isVisible)
+        XCTAssertFalse(controller.hasBatchWindows)
+
+        // Two fast button presses restore the group once. A window hidden individually stays parked.
+        controller.toggleAllWindows(snapshot: snapshot, table: table)
+        controller.toggleAllWindows(snapshot: snapshot, table: table)
+        await settleGroup(controller)
+        XCTAssertFalse(controller.hasBatchWindows)
+        XCTAssertEqual(first.frame, edited)
+        XCTAssertEqual(late.frame, frames[2])
+        XCTAssertNotEqual(individual.frame, frames[3])
+        controller.toggleAllWindows(snapshot: snapshot, table: table)
+        await settleGroup(controller)
+        controller.restoreAll(snapshot: snapshot, table: table, origin: .individual)
+        await settleGroup(controller)
+        XCTAssertEqual(individual.frame, frames[3])
+        XCTAssertNotEqual(first.frame, edited)
+        controller.restoreAll(snapshot: snapshot, table: table, origin: .batch)
+        await settleGroup(controller)
+        XCTAssertEqual(first.frame, edited)
+        XCTAssertFalse(controller.hasWork)
+    }
+
+    private func settleGroup(_ controller: WindowParkingController) async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            @MainActor func waitUntilIdle() {
+                if !controller.deferWhileChangingGroup(waitUntilIdle) { done.resume() }
+            }
+            waitUntilIdle()
+        }
+    }
+
     private func settle() async {
         await withCheckedContinuation { done in
             DispatchQueue.main.async { DispatchQueue.main.async { done.resume() } }

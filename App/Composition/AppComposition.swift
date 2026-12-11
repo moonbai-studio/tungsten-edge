@@ -23,6 +23,7 @@ final class DebugRuntimeState: ObservableObject {
 @MainActor
 final class AppRuntime: ObservableObject {
     @Published private(set) var snapshot: DockSnapshot = .empty
+    @Published private(set) var hasBatchHiddenWindows = false
     @Published private(set) var hasRequiredPermissions: Bool = false
     let debugState: DebugRuntimeState
     /// 乐观状态 overlay（见 OptimisticWindowState 注释）。UI 渲染与 toggle 规划
@@ -91,7 +92,7 @@ final class AppRuntime: ObservableObject {
     private let displayTableProvider: @MainActor () -> WindowDisplayAttribution.Table
     private let intentPipeline = IntentPipeline(actionPlanning: LifecycleActionPlanner())
     private let actionExecutor = PlatformActionExecutor()
-    private let windowParking = WindowParkingController()
+    private let windowParking: WindowParkingController
     private var instantWindowHideEnabled = false
     private let isAccessibilityTrusted: () -> Bool
     private var snapshotSubscription: AnyCancellable?
@@ -115,18 +116,26 @@ final class AppRuntime: ObservableObject {
     init(
         inventoryLog: WindowInventoryAnomalyLog = WindowInventoryAnomalyLog(),
         debugState: DebugRuntimeState? = nil,
+        windowParking: WindowParkingController? = nil,
         displayTableProvider: @escaping @MainActor () -> WindowDisplayAttribution.Table = {
             DisplayIdentity.attributionTable()
         },
         isAccessibilityTrusted: @escaping () -> Bool = { PermissionService().hasRequiredPermissions() }
     ) {
         tracker = AppTracker(inventoryLog: inventoryLog, displayTableProvider: displayTableProvider)
+        self.windowParking = windowParking ?? WindowParkingController()
         self.displayTableProvider = displayTableProvider
         self.debugState = debugState ?? DebugRuntimeState()
         self.isAccessibilityTrusted = isAccessibilityTrusted
-        windowParking.didChange = { [weak self] in
-            guard let self, self.isRunning else { return }
-            self.handleSnapshotUpdate(self.tracker.snapshot)
+        self.windowParking.didChange = { [weak self] in
+            guard let self else { return }
+            let hidden = self.windowParking.hasBatchWindows
+            if self.hasBatchHiddenWindows != hidden { self.hasBatchHiddenWindows = hidden }
+            if self.isRunning { self.handleSnapshotUpdate(self.tracker.snapshot) }
+        }
+        tracker.onApplicationActivated = { [weak self] pid in
+            guard let self, pid != getpid(), self.windowParking.hasWork else { return }
+            self.windowParking.applicationActivated(pid: pid, snapshot: self.snapshot, table: self.displayTableProvider())
         }
     }
 
@@ -194,13 +203,23 @@ final class AppRuntime: ObservableObject {
     func setInstantWindowHideEnabled(_ enabled: Bool) {
         guard enabled != instantWindowHideEnabled else { return }
         instantWindowHideEnabled = enabled
-        if !enabled { restoreParkedWindows() }
+        if !enabled { restoreParkedWindows(origin: .individual) }
     }
 
     var hasParkedWindows: Bool { windowParking.hasWork }
 
-    func restoreParkedWindows(on displays: WindowDisplayAttribution.Table? = nil) {
-        windowParking.restoreAll(snapshot: snapshot, table: displays ?? displayTableProvider())
+    func toggleAllWindows() {
+        windowParking.toggleAllWindows(snapshot: snapshot, table: displayTableProvider())
+    }
+
+    func didPresentOwnWindow(_ window: NSWindow) {
+        guard windowParking.hasWork, window.windowNumber > 0 else { return }
+        windowParking.applicationActivated(pid: getpid(), selectedWindow: CGWindowID(window.windowNumber),
+                                           snapshot: snapshot, table: displayTableProvider())
+    }
+
+    func restoreParkedWindows(origin: WindowParkingOrigin, on displays: WindowDisplayAttribution.Table? = nil) {
+        windowParking.restoreAll(snapshot: snapshot, table: displays ?? displayTableProvider(), origin: origin)
     }
 
     func finishWindowParking() async {
@@ -342,6 +361,7 @@ final class AppRuntime: ObservableObject {
     // MARK: - Private
 
     private func trigger(_ intent: UserIntent) {
+        if windowParking.deferWhileChangingGroup({ [weak self] in self?.trigger(intent) }) { return }
         // 手感诊断的时间窗起点（默认关，`DOCK_HOVER_TRACE=1`）。没有它，日志里一堆主线程卡顿
         // 不知道该算在谁头上——owner 报的是「点击 / 最小化之后的动作卡」，先得能圈出「之后」。
         HoverTrace.action("\(intent.action)", phase: "begin")

@@ -1,6 +1,30 @@
 import AppKit
 import ApplicationServices
 
+enum WindowParkingOrigin { case individual, batch }
+
+/// Front-to-back ordinary windows on the currently visible Spaces, including windows the
+/// taskbar inventory has not discovered yet. Floating panels and the Finder desktop stay put.
+struct VisibleApplicationWindow {
+    let pid: pid_t
+    let id: CGWindowID
+    let bounds: CGRect
+
+    static func current() -> [Self] {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let windows = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else { return [] }
+        return windows.compactMap { info in
+            guard info[kCGWindowLayer as String] as? Int == 0,
+                  let pid = info[kCGWindowOwnerPID as String] as? pid_t,
+                  let id = info[kCGWindowNumber as String] as? CGWindowID,
+                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let rect = info[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: rect), !frame.isEmpty else { return nil }
+            return Self(pid: pid, id: id, bounds: frame)
+        }
+    }
+}
+
 /// The physical window remains open. All frames, including display bounds, are in AX/Quartz coordinates.
 struct ParkedWindow: Codable, Equatable {
     let pid: pid_t
@@ -13,6 +37,9 @@ struct ParkedWindow: Codable, Equatable {
     let displayFrame: CGRect
     let visibleDisplayFrame: CGRect
     var cornerFrame: CGRect
+    /// Absent in older journals and for windows hidden individually.
+    var batchOrder: Int? = nil
+    var origin: WindowParkingOrigin { batchOrder == nil ? .individual : .batch }
 
     static func key(for record: WindowRecord) -> String { "\(record.pid)/\(record.groupID)" }
 
@@ -52,13 +79,22 @@ final class WindowParkingSession: @unchecked Sendable {
     private let file: URL
     private let reader = AXWindowReader()
     private let resolve: (pid_t, CGWindowID) -> AXUIElement?
+    private let visibleWindows: () -> [VisibleApplicationWindow]
+    private let focusedWindowID: (pid_t) -> CGWindowID?
     private let focus = AccessibilityWindowActionExecutor()
 
     init(file: URL, resolve: @escaping (pid_t, CGWindowID) -> AXUIElement? = { pid, wid in
         AXWindowReader().captureHandle(forPID: pid, cgWindowID: wid, messagingTimeout: 0.25)?.element
-    }) {
+    }, visibleWindows: @escaping () -> [VisibleApplicationWindow] = VisibleApplicationWindow.current,
+         focusedWindowID: @escaping (pid_t) -> CGWindowID? = { pid in
+             guard NSRunningApplication(processIdentifier: pid)?.isActive == true,
+                   let window = AXWindowReader().focusedWindow(forPID: pid, messagingTimeout: 0.15) else { return nil }
+             return AXWindowReader().cgWindowID(for: window, maxAttempts: 1)
+         }) {
         self.file = file
         self.resolve = resolve
+        self.visibleWindows = visibleWindows
+        self.focusedWindowID = focusedWindowID
         entries = (try? Data(contentsOf: file)).flatMap {
             try? PropertyListDecoder().decode([String: ParkedWindow].self, from: $0)
         } ?? [:]
@@ -82,21 +118,25 @@ final class WindowParkingSession: @unchecked Sendable {
         }
     }
 
-    func park(_ record: WindowRecord, key: String, snapshot: DockSnapshot, table: WindowDisplayAttribution.Table) {
+    func park(_ record: WindowRecord, key: String, snapshot: DockSnapshot, table: WindowDisplayAttribution.Table,
+              batchOrder: Int? = nil) {
+        if batchOrder != nil, NSRunningApplication(processIdentifier: record.pid)?.isHidden == true { return }
         guard entries[key] == nil, let wid = record.cgWindowID, let started = ProcessLiveness.startTime(pid: record.pid),
               let element = resolve(record.pid, wid),
               reader.boolAttribute("AXFullScreen" as CFString, from: element) != true,
+              reader.boolAttribute(kAXMinimizedAttribute as CFString, from: element) != true,
               let original = reader.frame(of: element, messagingTimeout: 0.15),
               let uuid = WindowDisplayAttribution.displayUUID(for: original, table: table),
               let display = table.displays.first(where: { $0.uuid == uuid }),
               !ParkedWindow.isAtEdge(original, in: table),
               let corner = ParkedWindow.corner(for: original, source: display, table: table) else { return }
 
-        let handoff = focus.findBackgroundActivationTarget(for: element, record: record, snapshot: snapshot)
+        let handoff = batchOrder == nil
+            ? focus.findBackgroundActivationTarget(for: element, record: record, snapshot: snapshot) : .none
         var entry = ParkedWindow(pid: record.pid, windowID: wid, groupID: record.groupID,
                                  processStartSeconds: Int64(started.tv_sec), processStartMicroseconds: started.tv_usec,
                                  originalFrame: original, displayUUID: uuid, displayFrame: display.cgFrame,
-                                 visibleDisplayFrame: display.visibleCGFrame, cornerFrame: corner)
+                                 visibleDisplayFrame: display.visibleCGFrame, cornerFrame: corner, batchOrder: batchOrder)
         guard save(entry, for: key) else { return }
         let result = reader.setFrame(corner, for: element, onlyIfCurrentMatches: original)
         if case let .failure(reason, _) = result, !reason.mayHaveMutatedWindow {
@@ -123,7 +163,7 @@ final class WindowParkingSession: @unchecked Sendable {
         }
         // Moving a window does not resign its keyboard focus. Give it to the window exposed by
         // the click, including a sibling of the same app. Never change focus after the user left.
-        guard NSRunningApplication(processIdentifier: record.pid)?.isActive == true,
+        guard batchOrder == nil, NSRunningApplication(processIdentifier: record.pid)?.isActive == true,
               let focused = reader.focusedWindow(forPID: record.pid), CFEqual(focused, element) else { return }
         let receiver: WindowRecord?
         switch handoff {
@@ -143,6 +183,77 @@ final class WindowParkingSession: @unchecked Sendable {
     private func activate(_ app: NSRunningApplication?) -> Bool {
         if #available(macOS 14, *) { return app?.activate(options: []) == true }
         return app?.activate(options: [.activateIgnoringOtherApps]) == true
+    }
+
+    func toggleAllWindows(snapshot: DockSnapshot, table: WindowDisplayAttribution.Table) {
+        if entries.values.contains(where: { $0.origin == .batch }) {
+            restoreWindows(origin: .batch, snapshot: snapshot, table: table)
+            return
+        }
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let records = Dictionary(snapshot.windows.values.compactMap { record in
+            record.cgWindowID.map { ($0, record) }
+        }, uniquingKeysWith: { first, _ in first })
+        let previouslyParked = Set(entries.values.map(\.windowID))
+        for (order, window) in visibleWindows().enumerated() {
+            guard !previouslyParked.contains(window.id), !ParkedWindow.isAtEdge(window.bounds, in: table) else { continue }
+            let record: WindowRecord
+            if let known = records[window.id], known.pid == window.pid {
+                guard known.status == .active || known.status == .inactive else { continue }
+                record = known
+            } else {
+                guard let app = NSRunningApplication(processIdentifier: window.pid),
+                      window.pid == getpid() || app.activationPolicy != .prohibited,
+                      !app.isHidden else { continue }
+                let id = WindowID(rawValue: "cgw-\(window.id)")
+                record = WindowRecord(id: id, appID: AppID(rawValue: "pid-\(window.pid)"), pid: window.pid,
+                                      bundleIdentifier: app.bundleIdentifier, title: "", bounds: window.bounds,
+                                      status: .inactive, cgWindowID: window.id, isOnDesktop: true)
+            }
+            park(record, key: ParkedWindow.key(for: record), snapshot: snapshot, table: table, batchOrder: order)
+        }
+        // Hand off keyboard focus just once, and only if it is still in a window we moved.
+        if let pid = frontPID, pid != getpid(), let wid = focusedWindowID(pid),
+           entries.values.contains(where: { $0.pid == pid && $0.windowID == wid && $0.origin == .batch }) {
+            _ = activate(.current)
+        }
+    }
+
+    func restoreWindows(origin: WindowParkingOrigin?, snapshot: DockSnapshot, table: WindowDisplayAttribution.Table) {
+        // Restore the back windows first, preserving the overlap of the captured windows.
+        let selected = entries.filter { origin == nil || $0.value.origin == origin }
+        for (key, entry) in selected.sorted(by: { ($0.value.batchOrder ?? 0) > ($1.value.batchOrder ?? 0) }) {
+            let current = snapshot.windows.values.first { $0.pid == entry.pid && $0.cgWindowID == entry.windowID }
+                ?? snapshot.windows.values.first { $0.pid == entry.pid && $0.groupID == entry.groupID && $0.isOnDesktop }
+            restore(key, current: current, table: table)
+        }
+    }
+
+    /// A Dock click or Command-Tab can select a window without going through our taskbar.
+    /// If the app has already opened or restored a visible window, leave its other windows parked.
+    func restoreFocusedBatchWindow(pid: pid_t, selectedWindow: CGWindowID?, snapshot: DockSnapshot,
+                                   table: WindowDisplayAttribution.Table) {
+        let windows = visibleWindows().filter { $0.pid == pid }
+        let visible = windows.filter { !ParkedWindow.isAtEdge($0.bounds, in: table) }
+        let wid: CGWindowID
+        if let focused = selectedWindow ?? focusedWindowID(pid) {
+            wid = focused
+        } else {
+            // Some apps have not established an AX focus window when the Dock activates them.
+            // Use their frontmost parked window on this Space. Clicking Finder's desktop has no window target.
+            guard visible.isEmpty, let app = NSRunningApplication(processIdentifier: pid), app.isActive,
+                  !FinderWindowRules.isFinder(bundleIdentifier: app.bundleIdentifier),
+                  let front = windows.first(where: { window in
+                      entries.values.contains { $0.pid == pid && $0.windowID == window.id && $0.origin == .batch }
+                  }) else { return }
+            wid = front.id
+        }
+        let current = snapshot.windows.values.first { $0.pid == pid && $0.cgWindowID == wid }
+        guard let (key, _) = entries.first(where: { _, entry in
+            entry.origin == .batch && entry.pid == pid && (entry.windowID == wid || entry.groupID == current?.groupID)
+        }) else { return }
+        guard selectedWindow != nil || visible.isEmpty || visible.contains(where: { $0.id == wid }) else { return }
+        restore(key, current: current, table: table)
     }
 
     @discardableResult
@@ -223,8 +334,11 @@ final class WindowParkingController {
         let hidden: Bool
     }
     private var pending: [String: Pending] = [:]
+    private var changingGroup = false
+    private var deferredActions: [@MainActor () -> Void] = []
     var didChange: (() -> Void)?
-    var hasWork: Bool { !entries.isEmpty || !pending.isEmpty }
+    var hasWork: Bool { changingGroup || !entries.isEmpty || !pending.isEmpty }
+    var hasBatchWindows: Bool { entries.values.contains { $0.origin == .batch } }
 
     convenience init() {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -283,6 +397,7 @@ final class WindowParkingController {
 
     func restoreIfNeeded(_ record: WindowRecord, table: WindowDisplayAttribution.Table, forActivation: Bool = false,
                          then action: @escaping @MainActor () -> Void) -> Bool {
+        if deferWhileChangingGroup(action) { return true }
         let key = key(for: record)
         guard entries[key] != nil || pending[key] != nil else { return false }
         submit(key: key, hidden: false, completion: action) { session in
@@ -309,19 +424,48 @@ final class WindowParkingController {
         }
     }
 
-    func restoreAll(snapshot: DockSnapshot, table: WindowDisplayAttribution.Table,
+    func toggleAllWindows(snapshot: DockSnapshot, table: WindowDisplayAttribution.Table) {
+        changeGroup { $0.toggleAllWindows(snapshot: snapshot, table: table) }
+    }
+
+    func applicationActivated(pid: pid_t, selectedWindow: CGWindowID? = nil, snapshot: DockSnapshot,
+                              table: WindowDisplayAttribution.Table) {
+        if deferWhileChangingGroup({
+            self.applicationActivated(pid: pid, selectedWindow: selectedWindow, snapshot: snapshot, table: table)
+        }) { return }
+        guard entries.values.contains(where: { $0.pid == pid && $0.origin == .batch }) else { return }
+        changeGroup { $0.restoreFocusedBatchWindow(pid: pid, selectedWindow: selectedWindow, snapshot: snapshot, table: table) }
+    }
+
+    func restoreAll(snapshot: DockSnapshot, table: WindowDisplayAttribution.Table, origin: WindowParkingOrigin? = nil,
                     completion: (@MainActor () -> Void)? = nil) {
         guard hasWork else { completion?(); return }
+        changeGroup(completion: completion) { $0.restoreWindows(origin: origin, snapshot: snapshot, table: table) }
+    }
+
+    /// The complete list of windows in the group is discovered off the main thread. A click
+    /// during that read/move must plan against the finished group, in the order it was received.
+    func deferWhileChangingGroup(_ action: @escaping @MainActor () -> Void) -> Bool {
+        guard changingGroup else { return false }
+        deferredActions.append(action)
+        return true
+    }
+
+    private func changeGroup(completion: (@MainActor () -> Void)? = nil,
+                             work: @escaping @Sendable (WindowParkingSession) -> Void) {
+        if deferWhileChangingGroup({ self.changeGroup(completion: completion, work: work) }) { return }
+        changingGroup = true
         queue.async { [session] in
-            for (key, entry) in session.entries {
-                let current = snapshot.windows.values.first { $0.pid == entry.pid && $0.groupID == entry.groupID }
-                session.restore(key, current: current, table: table)
-            }
+            work(session)
             let updated = session.entries
             DispatchQueue.main.async {
                 self.entries = updated
+                self.changingGroup = false
+                let waiting = self.deferredActions
+                self.deferredActions.removeAll()
                 self.didChange?()
                 completion?()
+                for action in waiting { action() }
             }
         }
     }

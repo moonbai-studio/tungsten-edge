@@ -104,6 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var badgeContextSubscription: AnyCancellable?
     private var windowLiftSettingSubscription: AnyCancellable?
     private var instantHideSettingSubscription: AnyCancellable?
+    private var drawerActionSubscription: AnyCancellable?
     private var parkingDisplaySubscription: AnyCancellable?
     private var trashSettingSubscription: AnyCancellable?
     /// 全局反转鼠标滚轮。active tap 需要辅助功能授权，所以挂在任务条运行期
@@ -305,6 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         terminationTask = Task { @MainActor [weak self] in
             if let self {
                 self.instantHideSettingSubscription = nil
+                self.drawerActionSubscription = nil
                 await self.runtime.finishWindowParking()
             }
             await controller?.stopAndRestore()
@@ -533,9 +535,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         runtime.start()
         instantHideSettingSubscription = settingsStore.$instantWindowHideEnabled
             .removeDuplicates().sink { [weak self] in self?.runtime.setInstantWindowHideEnabled($0) }
-        parkingDisplaySubscription = displayTopologyStore.$table.dropFirst().sink { [weak self] table in
-            self?.runtime.restoreParkedWindows(on: table)
-        }
+        drawerActionSubscription = settingsStore.$drawerCapsuleClickAction
+            .removeDuplicates().dropFirst().sink { [weak self] action in
+                if action != .hideAllWindows { self?.runtime.restoreParkedWindows(origin: .batch) }
+            }
+        parkingDisplaySubscription = displayTopologyStore.$table
+            .removeDuplicates { $0.hasSameScreenFrames(as: $1) }
+            .dropFirst().sink { [weak self] table in
+                self?.runtime.restoreParkedWindows(origin: .individual, on: table)
+            }
 
         // Auto tier of the messaging list: register an app only when it both matches the
         // whitelist / social-networking category **and** currently has an identifiable main
@@ -693,7 +701,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showPermissionWindow()
             return
         }
-        settingsWindowController.present()
+        runtime.didPresentOwnWindow(settingsWindowController.present())
     }
 
     func exportDebugSnapshot() {
@@ -704,6 +712,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let existing = debugWindow {
             existing.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
+            runtime.didPresentOwnWindow(existing)
             return
         }
         let window = NSWindow(
@@ -857,6 +866,7 @@ extension AppDelegate: PermissionEffectHandler {
 
     func suspendPanelsAndStores() {
         instantHideSettingSubscription = nil
+        drawerActionSubscription = nil
         parkingDisplaySubscription = nil
         trashSettingSubscription = nil
         TrashStateStore.shared.stop()
