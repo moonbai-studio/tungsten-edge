@@ -164,9 +164,28 @@ struct ChipView: View {
             isTapPressed: isTapPressed,
             showsHover: showsHover
         )
-        return WindowChipIconFace(scale: scale, initial: initialBadgeText) {
+        return VStack(spacing: 0) {
+            Spacer(minLength: 0)
             appIcon(size: hover.bareIconSize)
+            // 槽位高度必须等于**静息**图标尺寸：这个 ZStack 是 .top 对齐的，
+            // 槽位小于图标就会整块往下溢出（写死 36 而图标改成 40 时实测下移 4pt）。
+            .frame(width: ChipPillMetrics.cardWidth * scale,
+                   height: ChipPillMetrics.bareIconSlot * scale,
+                   alignment: .top)
+            // Anchored to the icon slot, not the 54pt card (the offset is measured from the slot's bottom
+            // edge), then raised 5pt clear of the running indicator. Always opaque: it only tells windows
+            // apart; minimized / off-desktop state is not its job.
+            .overlay(alignment: .bottomTrailing) {
+                if let initial = initialBadgeText {
+                    WindowInitialBadge(text: initial, scale: scale)
+                        .offset(y: ((ChipPillMetrics.chipHeight - ChipPillMetrics.bareIconSlot) / 2
+                                    - ChipPillMetrics.badgeTopOffset - 5) * scale)
+                }
+            }
+            Spacer(minLength: 0)
         }
+        .frame(width: ChipPillMetrics.cardWidth * scale,
+               height: ChipPillMetrics.chipHeight * scale)
         // 拖起来的副本不画圆点（原生 Dock 同款：拖动时圆点消失，落位才回来）。
         // 位图在圆点那块因此是**透明**的，交接那一轮条上卡的圆点直接透出来——不会闪也不会晚。
         .overlay(alignment: .bottom) {
@@ -217,6 +236,7 @@ struct ChipView: View {
     /// 逐帧插值的范围就到这里为止，理由见 `multiWindowChip` 里的注释。
     private var pillEmphasisBackground: some View {
         ChipHoverProgress(progress: showsHover ? 1 : 0) { progress in
+            let shape = RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
             // 悬停进度的诊断采样点必须留在这里——它要的就是逐帧的 progress
             //（`DOCK_CHIP_ANIM_TRACE=1`，默认关）。
             let _ = ChipAnimationTrace.record(
@@ -226,7 +246,23 @@ struct ChipView: View {
                 isTapPressed: isTapPressed,
                 showsHover: showsHover
             )
-            WindowChipPillPlate(scale: scale, emphasis: progress, usesGlass: pillUsesGlass)
+            if #available(macOS 26.0, *), pillUsesGlass, let glass = theme.chipPillGlass {
+                // The glass itself never changes per frame; only the lift over it animates.
+                shape
+                    .fill(Color.clear)
+                    .glassEffect(.regular.tint(glass.tint.color).interactive(false), in: shape)
+                    .overlay(shape.fill(DockTint(base: glass.hoverLift.base,
+                                                 opacity: glass.hoverLift.opacity * Double(progress)).color))
+            } else {
+                shape
+                    .fill(theme.effectiveChipPillFill.color(emphasisProgress: Double(progress)))
+                    .overlay(
+                        shape.strokeBorder(
+                            theme.chipPillRimStyle(emphasisProgress: Double(progress)),
+                            lineWidth: 0.5
+                        )
+                    )
+            }
         }
         .animation(.easeInOut(duration: 0.18), value: showsHover)
     }
@@ -247,7 +283,7 @@ struct ChipView: View {
         // 缩进 `.background` 之后逐帧重算的只剩两个 shape，插值函数和数值一模一样，
         // 所以观感逐像素不变（那是签收过的观感）。
         let metrics = ChipHoverVisual.resolve(progress: 0, scale: scale)
-        let pill = WindowChipPillFace(scale: scale) {
+        let pill = HStack(spacing: ChipPillMetrics.iconSpacing * scale) {
             appIcon(size: metrics.pillIconSize)
                 .frame(width: ChipPillMetrics.iconSlot * scale, height: ChipPillMetrics.iconSlot * scale)
                 // 未读角标（2026-08-23 起常规区的卡也画）：压在药丸里那枚小图标的右上角，按
@@ -258,9 +294,10 @@ struct ChipView: View {
                         ChipBadgeView(text: badgeText, scale: scale * ChipPillMetrics.titledCardBadgeScale)
                     }
                 }
-        } title: {
             titleLabel(capturedDisplayTitle, color: titleColor)
         }
+        .padding(.horizontal, ChipPillMetrics.horizontalPadding * scale)
+        .frame(height: metrics.pillHeight)
         .background(pillEmphasisBackground)
 
         return VStack(spacing: 0) {
@@ -447,71 +484,6 @@ struct ChipView: View {
     private var appName: String {
         let name = item.bundleIdentifier.map(AppDisplayNameResolver.displayName(for:)) ?? item.appID
         return WindowDisplayTitle.resolve(rawTitle: nil, fallbackName: name)
-    }
-}
-
-struct WindowChipPillFace<Icon: View, Title: View>: View {
-    let scale: CGFloat
-    @ViewBuilder let icon: () -> Icon
-    @ViewBuilder let title: () -> Title
-
-    var body: some View {
-        HStack(spacing: ChipPillMetrics.iconSpacing * scale) {
-            icon()
-            title()
-        }
-        .padding(.horizontal, ChipPillMetrics.horizontalPadding * scale)
-        .frame(height: ChipHoverVisual.resolve(progress: 0, scale: scale).pillHeight)
-    }
-}
-
-struct WindowChipPillPlate: View {
-    let scale: CGFloat
-    let emphasis: CGFloat
-    let usesGlass: Bool
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        let theme = DockThemeTokens.resolved(for: colorScheme)
-        let shape = RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
-        if #available(macOS 26.0, *), usesGlass, let glass = theme.chipPillGlass {
-            shape
-                .fill(Color.clear)
-                .glassEffect(.regular.tint(glass.tint.color).interactive(false), in: shape)
-                .overlay(shape.fill(DockTint(base: glass.hoverLift.base,
-                                             opacity: glass.hoverLift.opacity * Double(emphasis)).color))
-        } else {
-            shape
-                .fill(theme.effectiveChipPillFill.color(emphasisProgress: Double(emphasis)))
-                .overlay(shape.strokeBorder(theme.chipPillRimStyle(emphasisProgress: Double(emphasis)),
-                                            lineWidth: 0.5))
-        }
-    }
-}
-
-struct WindowChipIconFace<Icon: View>: View {
-    let scale: CGFloat
-    let initial: String?
-    @ViewBuilder let icon: () -> Icon
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 0)
-            icon()
-                // Match the resting icon height: the top-aligned ZStack lets a shorter slot overflow downward.
-                .frame(width: ChipPillMetrics.cardWidth * scale,
-                       height: ChipPillMetrics.bareIconSlot * scale, alignment: .top)
-                .overlay(alignment: .bottomTrailing) {
-                    if let initial {
-                        // The badge is anchored to the icon slot, clear of the running indicator.
-                        WindowInitialBadge(text: initial, scale: scale)
-                            .offset(y: ((ChipPillMetrics.chipHeight - ChipPillMetrics.bareIconSlot) / 2
-                                        - ChipPillMetrics.badgeTopOffset - 5) * scale)
-                    }
-                }
-            Spacer(minLength: 0)
-        }
-        .frame(width: ChipPillMetrics.cardWidth * scale, height: ChipPillMetrics.chipHeight * scale)
     }
 }
 

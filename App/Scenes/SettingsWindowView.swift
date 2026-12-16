@@ -1473,27 +1473,22 @@ struct WindowLabelModeCards: View {
     let onSelect: (WindowLabelMode) -> Void
 
     var body: some View {
-        GeometryReader { geometry in
-            let previewWidth = max(0, (geometry.size.width - 16) / 3 - 20)
-            let previewScale = min(0.65, previewWidth / WindowLabelModePreview.automaticWidth)
-            HStack(spacing: 8) {
-                ForEach(WindowLabelMode.allCases, id: \.self) { mode in
-                    SettingsChoiceCard(selected: mode == selection, fillsWidth: true) { onSelect(mode) } label: {
-                        VStack(spacing: 4) {
-                            WindowLabelModePreview(mode: mode, width: width, scale: previewScale)
-                                .accessibilityHidden(true)
-                            Text(Self.title(for: mode))
-                                .font(.caption)
-                                .multilineTextAlignment(.center)
-                                .frame(minHeight: 24)
-                        }
-                        .padding(.vertical, 8)
+        HStack(spacing: 8) {
+            ForEach(WindowLabelMode.allCases, id: \.self) { mode in
+                SettingsChoiceCard(selected: mode == selection, fillsWidth: true) { onSelect(mode) } label: {
+                    VStack(spacing: 4) {
+                        WindowLabelModePreview(mode: mode, width: width)
+                            .accessibilityHidden(true)
+                        Text(Self.title(for: mode))
+                            .font(.caption)
+                            .multilineTextAlignment(.center)
+                            .frame(minHeight: 24)
                     }
-                    .accessibilityLabel(Self.title(for: mode))
+                    .padding(.vertical, 8)
                 }
+                .accessibilityLabel(Self.title(for: mode))
             }
         }
-        .frame(height: ChipPillMetrics.chipHeight * 0.65 + 44)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Label style"))
     }
@@ -1510,9 +1505,8 @@ struct WindowLabelModeCards: View {
 private struct WindowLabelModePreview: View {
     let mode: WindowLabelMode
     let width: WindowLabelWidth
-    let scale: CGFloat
     @Environment(\.colorScheme) private var colorScheme
-    private static let titles = ["Go", "News", "Weather"]
+    private static let initials = ["A", "B", "C"]
     private static let icon: NSImage = {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") {
             return NSWorkspace.shared.icon(forFile: url.path)
@@ -1520,69 +1514,58 @@ private struct WindowLabelModePreview: View {
         return NSImage(systemSymbolName: "safari", accessibilityDescription: nil)
             ?? NSWorkspace.shared.icon(for: .applicationBundle)
     }()
-    static var automaticWidth: CGFloat {
-        titles.reduce(CGFloat.zero) { total, title in
-            total + ChipPillMetrics.width(title: title, scale: 1, sizing: .default)
-                + 2 * ChipPillMetrics.titledCardInset
-        } + CGFloat(titles.count - 1) * ChipPillMetrics.chipSpacing
-    }
 
     var body: some View {
         GeometryReader { geometry in
-            HStack(spacing: ChipPillMetrics.chipSpacing) {
-                ForEach(Self.titles, id: \.self) { title in
-                    if mode == .iconOnly {
-                        WindowChipIconFace(scale: 1, initial: WindowInitialText.resolve(title: title)) {
-                            icon(size: ChipPillMetrics.bareIconSlot)
-                        }
-                    } else {
-                        WindowChipPillFace(scale: 1) {
-                            icon(size: ChipHoverVisual.resolve(progress: 0, scale: 1).pillIconSize)
-                                .frame(width: ChipPillMetrics.iconSlot,
-                                       height: ChipPillMetrics.iconSlot)
-                        } title: {
-                            WindowChipTitleLabel(title: title,
-                                                 color: DockThemeTokens.resolved(for: colorScheme).labelActive.color,
-                                                 scale: 1, sizing: previewSizing, chipID: "preview-\(mode)-\(title)")
-                        }
-                        .background(WindowChipPillPlate(scale: 1, emphasis: 0, usesGlass: false))
-                        .padding(.horizontal, ChipPillMetrics.titledCardInset)
+            let available = max(0, geometry.size.width - 4)
+            if mode == .iconOnly {
+                let iconSize = min(26, available / 3.5)
+                HStack(spacing: iconSize / 6) {
+                    ForEach(Self.initials, id: \.self) { initial in
+                        icon(size: iconSize)
+                            .overlay(alignment: .bottomTrailing) {
+                                WindowInitialBadge(text: initial, scale: iconSize / 34)
+                                    .offset(x: 2, y: 2)
+                            }
                     }
                 }
-            }
-            // Scale the native layout as a whole so minimum font sizes cannot distort its proportions.
-            .fixedSize(horizontal: true, vertical: false)
-            .frame(height: ChipPillMetrics.chipHeight)
-            .scaleEffect(scale)
-            .frame(width: previewWidth, height: geometry.size.height)
-            .frame(width: geometry.size.width, height: geometry.size.height,
-                   alignment: previewWidth > geometry.size.width ? .leading : .center)
-            .clipped()
-            .mask {
-                HStack(spacing: 0) {
-                    Rectangle().fill(.white)
-                    LinearGradient(colors: [.white, .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: previewWidth > geometry.size.width ? 12 : 0)
+                .frame(width: geometry.size.width, height: geometry.size.height)
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(0..<3) { index in
+                        label(width: available * widthFraction(at: index))
+                    }
                 }
+                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
+                .padding(.leading, 2)
             }
         }
-        .frame(height: ChipPillMetrics.chipHeight * 0.65)
+        .frame(height: 62)
         .allowsHitTesting(false)
         .transaction { $0.disablesAnimations = true }
     }
 
-    private var previewSizing: ChipLabelSizing {
-        ChipLabelSizing(width: mode == .fixedWidth ? width : .default,
-                        isFixed: mode == .fixedWidth)
+    private func widthFraction(at index: Int) -> CGFloat {
+        if mode == .automatic { return [0.42, 0.70, 1][index] }
+        let progress = (width.points - WindowLabelWidth.minimum)
+            / (WindowLabelWidth.maximum - WindowLabelWidth.minimum)
+        return 0.50 + 0.50 * progress
     }
 
-    private var previewWidth: CGFloat {
-        let cards = Self.titles.reduce(CGFloat.zero) { total, title in
-            total + (mode == .iconOnly ? ChipPillMetrics.cardWidth
-                     : ChipPillMetrics.width(title: title, scale: 1, sizing: previewSizing)
-                        + 2 * ChipPillMetrics.titledCardInset)
+    private func label(width: CGFloat) -> some View {
+        let theme = DockThemeTokens.resolved(for: colorScheme)
+        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+        return HStack(spacing: 4) {
+            icon(size: 14)
+            Capsule()
+                .fill(theme.labelActive.color.opacity(0.35))
+                .frame(maxWidth: .infinity)
+                .frame(height: 3)
         }
-        return (cards + CGFloat(Self.titles.count - 1) * ChipPillMetrics.chipSpacing) * scale
+        .padding(.horizontal, 4)
+        .frame(width: width, height: 18)
+        .background(shape.fill(theme.effectiveChipPillFill.color(emphasisProgress: 0)))
+        .overlay(shape.strokeBorder(theme.chipPillRimStyle(emphasisProgress: 0), lineWidth: 0.5))
     }
 
     private func icon(size: CGFloat) -> some View {
