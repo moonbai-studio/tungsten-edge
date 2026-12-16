@@ -1506,9 +1506,15 @@ private struct WindowLabelModePreview: View {
     let mode: WindowLabelMode
     let width: WindowLabelWidth
     @Environment(\.colorScheme) private var colorScheme
-    private static let titles = ["Notes", "Project planning notes"]
-    private static let icon = NSWorkspace.shared.icon(for: .plainText)
-    private static let previewScale: CGFloat = 0.5
+    private static let titles = ["Weather", "A guide to exploring the night sky"]
+    private static let icon: NSImage = {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") {
+            return NSWorkspace.shared.icon(forFile: url.path)
+        }
+        return NSImage(systemSymbolName: "safari", accessibilityDescription: nil)
+            ?? NSWorkspace.shared.icon(for: .applicationBundle)
+    }()
+    private static let previewScale: CGFloat = 0.65
 
     var body: some View {
         GeometryReader { geometry in
@@ -1536,14 +1542,16 @@ private struct WindowLabelModePreview: View {
             // Scale the native layout as a whole so minimum font sizes cannot distort its proportions.
             .fixedSize(horizontal: true, vertical: false)
             .frame(height: ChipPillMetrics.chipHeight)
-            .scaleEffect(Self.previewScale, anchor: .leading)
-            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
+            .scaleEffect(Self.previewScale)
+            .frame(width: previewWidth, height: geometry.size.height)
+            .frame(width: geometry.size.width, height: geometry.size.height,
+                   alignment: previewWidth > geometry.size.width ? .leading : .center)
             .clipped()
             .mask {
                 HStack(spacing: 0) {
                     Rectangle().fill(.white)
                     LinearGradient(colors: [.white, .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: 8)
+                        .frame(width: previewWidth > geometry.size.width ? 12 : 0)
                 }
             }
         }
@@ -1555,6 +1563,15 @@ private struct WindowLabelModePreview: View {
     private var previewSizing: ChipLabelSizing {
         ChipLabelSizing(width: mode == .fixedWidth ? width : .default,
                         isFixed: mode == .fixedWidth)
+    }
+
+    private var previewWidth: CGFloat {
+        let cards = Self.titles.reduce(CGFloat.zero) { total, title in
+            total + (mode == .iconOnly ? ChipPillMetrics.cardWidth
+                     : ChipPillMetrics.width(title: title, scale: 1, sizing: previewSizing)
+                        + 2 * ChipPillMetrics.titledCardInset)
+        }
+        return (cards + CGFloat(Self.titles.count - 1) * ChipPillMetrics.chipSpacing) * Self.previewScale
     }
 
     private func icon(size: CGFloat) -> some View {
