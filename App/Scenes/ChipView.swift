@@ -173,13 +173,13 @@ struct ChipView: View {
                    height: ChipPillMetrics.bareIconSlot * scale,
                    alignment: .top)
             // Anchored to the icon slot, not the 54pt card (the offset is measured from the slot's bottom
-            // edge), then raised 3pt clear of the running indicator. Always opaque: it only tells windows
+            // edge), then raised 5pt clear of the running indicator. Always opaque: it only tells windows
             // apart; minimized / off-desktop state is not its job.
             .overlay(alignment: .bottomTrailing) {
                 if let initial = initialBadgeText {
                     WindowInitialBadge(text: initial, scale: scale)
                         .offset(y: ((ChipPillMetrics.chipHeight - ChipPillMetrics.bareIconSlot) / 2
-                                    - ChipPillMetrics.badgeTopOffset - 3) * scale)
+                                    - ChipPillMetrics.badgeTopOffset - 5) * scale)
                 }
             }
             Spacer(minLength: 0)
