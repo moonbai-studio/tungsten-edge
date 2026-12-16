@@ -264,7 +264,7 @@ struct SettingsWindowContent: View {
                         Text("Drawer Settings")
                     }
                     Section {
-                        windowLabelModePicker
+                        windowLabelModeCards
                         if store.windowLabelMode == .fixedWidth {
                             windowLabelWidthControls
                         }
@@ -303,12 +303,8 @@ struct SettingsWindowContent: View {
                     }
                     settingsSection("Window Labels") {
                         settingsGroup {
-                            groupRow {
-                                Text("Label style")
-                            } control: {
-                                windowLabelModePicker
-                                    .labelsHidden()
-                            }
+                            windowLabelModeCards
+                                .padding(.vertical, 11)
                             if store.windowLabelMode == .fixedWidth {
                                 Divider().opacity(0.5)
                                 windowLabelWidthControls
@@ -466,14 +462,9 @@ struct SettingsWindowContent: View {
         )
     }
 
-    private var windowLabelModePicker: some View {
-        Picker("Label style", selection: binding(
-            get: { store.windowLabelMode },
-            set: coordinator.setWindowLabelMode)) {
-            Text("Automatic").tag(WindowLabelMode.automatic)
-            Text("Fixed width").tag(WindowLabelMode.fixedWidth)
-            Text("Icon only").tag(WindowLabelMode.iconOnly)
-        }
+    private var windowLabelModeCards: some View {
+        WindowLabelModeCards(selection: store.windowLabelMode, width: store.windowLabelWidth,
+                             onSelect: coordinator.setWindowLabelMode)
     }
 
     private var windowLabelWidthControls: some View {
@@ -1476,8 +1467,107 @@ private struct AppearanceModeCards: View {
     }
 }
 
+struct WindowLabelModeCards: View {
+    let selection: WindowLabelMode
+    let width: WindowLabelWidth
+    let onSelect: (WindowLabelMode) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(WindowLabelMode.allCases, id: \.self) { mode in
+                SettingsChoiceCard(selected: mode == selection, fillsWidth: true) { onSelect(mode) } label: {
+                    VStack(spacing: 4) {
+                        WindowLabelModePreview(mode: mode, width: width)
+                            .accessibilityHidden(true)
+                        Text(Self.title(for: mode))
+                            .font(.caption)
+                            .multilineTextAlignment(.center)
+                            .frame(minHeight: 24)
+                    }
+                    .padding(.vertical, 8)
+                }
+                .accessibilityLabel(Self.title(for: mode))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text("Label style"))
+    }
+
+    private static func title(for mode: WindowLabelMode) -> String {
+        switch mode {
+        case .automatic: return String(localized: "Automatic")
+        case .fixedWidth: return String(localized: "Fixed width")
+        case .iconOnly: return String(localized: "Icon only")
+        }
+    }
+}
+
+private struct WindowLabelModePreview: View {
+    let mode: WindowLabelMode
+    let width: WindowLabelWidth
+    @Environment(\.colorScheme) private var colorScheme
+    private static let titles = ["Notes", "Project planning notes"]
+    private static let icon = NSWorkspace.shared.icon(for: .plainText)
+    private static let previewScale: CGFloat = 0.5
+
+    var body: some View {
+        GeometryReader { geometry in
+            HStack(spacing: ChipPillMetrics.chipSpacing) {
+                ForEach(Self.titles, id: \.self) { title in
+                    if mode == .iconOnly {
+                        WindowChipIconFace(scale: 1, initial: WindowInitialText.resolve(title: title)) {
+                            icon(size: ChipPillMetrics.bareIconSlot)
+                        }
+                    } else {
+                        WindowChipPillFace(scale: 1) {
+                            icon(size: ChipHoverVisual.resolve(progress: 0, scale: 1).pillIconSize)
+                                .frame(width: ChipPillMetrics.iconSlot,
+                                       height: ChipPillMetrics.iconSlot)
+                        } title: {
+                            WindowChipTitleLabel(title: title,
+                                                 color: DockThemeTokens.resolved(for: colorScheme).labelActive.color,
+                                                 scale: 1, sizing: previewSizing, chipID: "preview-\(mode)-\(title)")
+                        }
+                        .background(WindowChipPillPlate(scale: 1, emphasis: 0, usesGlass: false))
+                        .padding(.horizontal, ChipPillMetrics.titledCardInset)
+                    }
+                }
+            }
+            // Scale the native layout as a whole so minimum font sizes cannot distort its proportions.
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(height: ChipPillMetrics.chipHeight)
+            .scaleEffect(Self.previewScale, anchor: .leading)
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
+            .clipped()
+            .mask {
+                HStack(spacing: 0) {
+                    Rectangle().fill(.white)
+                    LinearGradient(colors: [.white, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 8)
+                }
+            }
+        }
+        .frame(height: ChipPillMetrics.chipHeight * Self.previewScale)
+        .allowsHitTesting(false)
+        .transaction { $0.disablesAnimations = true }
+    }
+
+    private var previewSizing: ChipLabelSizing {
+        ChipLabelSizing(width: mode == .fixedWidth ? width : .default,
+                        isFixed: mode == .fixedWidth)
+    }
+
+    private func icon(size: CGFloat) -> some View {
+        Image(nsImage: Self.icon)
+            .resizable()
+            .aspectRatio(contentMode: .fit)
+            .frame(width: size, height: size)
+    }
+}
+
 private struct SettingsChoiceCard<Content: View>: View {
     let selected: Bool
+    var fillsWidth = false
     let action: () -> Void
     @ViewBuilder let label: () -> Content
 
@@ -1485,7 +1575,7 @@ private struct SettingsChoiceCard<Content: View>: View {
         Button(action: action) {
             label()
                 .padding(.horizontal, 10)
-                .frame(minWidth: 76, minHeight: 52)
+                .frame(minWidth: fillsWidth ? 0 : 76, maxWidth: fillsWidth ? .infinity : nil, minHeight: 52)
                 .background(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(selected ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
