@@ -149,8 +149,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
             .removeDuplicates()
             .sink { [weak self] _ in
                 DispatchQueue.main.async {
-                    guard let self, self.tabState.selected == .advanced,
-                          self.tabState.advancedSettingsExpanded else { return }
+                    guard let self, self.tabState.selected == .general else { return }
                     self.resizeToFitKeepingTopEdge(animated: true)
                 }
             }

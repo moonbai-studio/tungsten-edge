@@ -115,8 +115,8 @@ struct SettingsWindowContent: View {
     /// fill and dividers follow each OS release; macOS 12 has no grouped form and keeps the
     /// hand-built layouts in the `else` branches.
     ///
-    /// 「通用」页: three boxes — app-wide (scroll reversal included: it acts system-wide),
-    /// Taskbar, Keyboard Shortcuts; label leading, control trailing — with the setup-guide
+    /// 「通用」页: four boxes — app-wide (scroll reversal included: it acts system-wide),
+    /// Taskbar, Window Labels, Keyboard Shortcuts; label leading, control trailing — with the setup-guide
     /// entry under them. Rows carry no grey note; the one
     /// disclosure this page owes (scroll reversal) sits behind that row's help button.
     @ViewBuilder
@@ -150,6 +150,14 @@ struct SettingsWindowContent: View {
                             .toggleStyle(.switch)
                     } header: {
                         Text("Taskbar")
+                    }
+                    Section {
+                        windowLabelModeCards
+                        if store.windowLabelMode == .fixedWidth {
+                            windowLabelWidthControls
+                        }
+                    } header: {
+                        Text("Window Labels")
                     }
                     Section {
                         HStack {
@@ -203,6 +211,7 @@ struct SettingsWindowContent: View {
                         }
                     }
                 }
+                windowLabelsSection
                 settingsSection("Keyboard Shortcuts") {
                     settingsGroup {
                         groupRow {
@@ -264,14 +273,6 @@ struct SettingsWindowContent: View {
                         Text("Drawer Settings")
                     }
                     Section {
-                        windowLabelModeCards
-                        if store.windowLabelMode == .fixedWidth {
-                            windowLabelWidthControls
-                        }
-                    } header: {
-                        Text("Window Labels")
-                    }
-                    Section {
                         menuBarIconControls
                     } header: {
                         Text("Menu Bar Icon")
@@ -301,17 +302,6 @@ struct SettingsWindowContent: View {
                             }
                         }
                     }
-                    settingsSection("Window Labels") {
-                        settingsGroup {
-                            windowLabelModeCards
-                                .padding(.vertical, 11)
-                            if store.windowLabelMode == .fixedWidth {
-                                Divider().opacity(0.5)
-                                windowLabelWidthControls
-                                    .padding(.vertical, 11)
-                            }
-                        }
-                    }
                     settingsSection("Menu Bar Icon") {
                         settingsGroup {
                             menuBarIconControls
@@ -321,6 +311,21 @@ struct SettingsWindowContent: View {
                 }
             }
             .padding(Self.paneMargin)
+        }
+    }
+
+    /// macOS 12 layout of the Window Labels box on the General page.
+    private var windowLabelsSection: some View {
+        settingsSection("Window Labels") {
+            settingsGroup {
+                windowLabelModeCards
+                    .padding(.vertical, 11)
+                if store.windowLabelMode == .fixedWidth {
+                    Divider().opacity(0.5)
+                    windowLabelWidthControls
+                        .padding(.vertical, 11)
+                }
+            }
         }
     }
 
