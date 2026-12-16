@@ -172,6 +172,18 @@ struct ChipView: View {
             .frame(width: ChipPillMetrics.cardWidth * scale,
                    height: ChipPillMetrics.bareIconSlot * scale,
                    alignment: .top)
+            // Initial of the window title (icon-only label mode), the pinned-folder badge's geometry.
+            // Anchored to the icon slot, not the card: the offset below is measured from the slot's
+            // bottom edge, so on the 54pt card it would hang 7pt lower, off the icon.
+            // Dimmed like a title would be for minimized / off-desktop windows (the icon never dims).
+            .overlay(alignment: .bottomTrailing) {
+                if let initial = initialBadgeText {
+                    WindowInitialBadge(text: initial, scale: scale)
+                        .opacity(effectiveIsOnDesktop ? 1 : WindowInitialBadge.inactiveOpacity)
+                        .offset(y: ((ChipPillMetrics.chipHeight - ChipPillMetrics.bareIconSlot) / 2
+                                    - ChipPillMetrics.badgeTopOffset) * scale)
+                }
+            }
             Spacer(minLength: 0)
         }
         .frame(width: ChipPillMetrics.cardWidth * scale,
@@ -198,17 +210,6 @@ struct ChipView: View {
         // 安静档的悬停反馈：整块轻微放大。放在运行点 overlay **之后**，图标和点一起放大；
         // 放在 `chipPressScale` 之前，按下去时两个缩放叠乘，像同一块东西被按住。
         // 卡宽 40 → 封顶规则算出 1.15、被上限截回 1.10，图标卡的观感一个像素不变。
-        // Initial of the window title (icon-only label mode). Before the scales so it moves with the icon;
-        // dimmed like a title would be for minimized / off-desktop windows (the icon itself never dims).
-        .overlay(alignment: .bottomTrailing) {
-            if let initial = initialBadgeText {
-                WindowInitialBadge(text: initial, scale: scale)
-                    .opacity(effectiveIsOnDesktop ? 1 : WindowInitialBadge.inactiveOpacity)
-                    // Mirror of the unread badge, which sits `badgeTopOffset` below the card's top edge.
-                    .offset(y: ((ChipPillMetrics.chipHeight - ChipPillMetrics.bareIconSlot) / 2
-                                - ChipPillMetrics.badgeTopOffset) * scale)
-            }
-        }
         .chipQuietHoverScale(quietHoverFeedback,
                              cardWidth: ChipPillMetrics.cardWidth * scale,
                              scale: scale)
