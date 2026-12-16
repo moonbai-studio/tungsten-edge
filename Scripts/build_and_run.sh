@@ -66,14 +66,16 @@ sign_app() {
   # 这里若只重签外层，框架和外层就会挂着两张不同的证书——Sparkle 会因为更新器与宿主
   # 签名不一致而拒绝启动它。所以嵌套代码也要跟着重签一遍，顺序同样由内向外。
   # 依旧不加 --deep：该参数已被苹果废弃，且会把外层的签名选项错误地套到嵌套代码上。
+  # --timestamp=none: a dev build needs no secure timestamp, and asking for one fails the whole
+  # run whenever Apple's timestamp server is unreachable.
   local framework="$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
   if [[ -d "$framework" ]]; then
     for nested in "$framework/Versions/B/Updater.app" "$framework/Versions/B/Autoupdate"; do
-      [[ -e "$nested" ]] && codesign_with --force --sign "$identity" "$nested" >>/tmp/macos-dock-cc-v2-codesign.log 2>&1
+      [[ -e "$nested" ]] && codesign_with --force --timestamp=none --sign "$identity" "$nested" >>/tmp/macos-dock-cc-v2-codesign.log 2>&1
     done
-    codesign_with --force --sign "$identity" "$framework" >>/tmp/macos-dock-cc-v2-codesign.log 2>&1
+    codesign_with --force --timestamp=none --sign "$identity" "$framework" >>/tmp/macos-dock-cc-v2-codesign.log 2>&1
   fi
-  codesign_with --force --sign "$identity" "$APP_BUNDLE" >>/tmp/macos-dock-cc-v2-codesign.log 2>&1
+  codesign_with --force --timestamp=none --sign "$identity" "$APP_BUNDLE" >>/tmp/macos-dock-cc-v2-codesign.log 2>&1
 }
 
 run_cli() {
@@ -100,6 +102,7 @@ wait_for_exit() {
 open_app() {
   wait_for_exit
   /usr/bin/open "$APP_BUNDLE"
+  FALLBACK_BUNDLE=""
 }
 
 wait_for_app() {
@@ -113,9 +116,40 @@ wait_for_app() {
   return 1
 }
 
+# The old instance is stopped before building (a build must not rewrite a running bundle), so a
+# failed build or signature would leave the user with no taskbar. Remember what was running and
+# reopen it on any failure; a copy is kept when it is the bundle about to be rebuilt.
+FALLBACK_BUNDLE=""
+stop_running_instance() {
+  local pid executable bundle
+  pid="$(pgrep -x "$APP_NAME" | head -n 1 || true)"
+  if [[ -n "$pid" ]]; then
+    executable="$(ps -o comm= -p "$pid" || true)"
+    bundle="${executable%/Contents/MacOS/*}"
+    if [[ "$bundle" == "$APP_BUNDLE" ]]; then
+      local copy="$DERIVED_DATA_DIR/../last-running/$APP_NAME.app"
+      rm -rf "$copy"
+      mkdir -p "$(dirname "$copy")"
+      ditto "$APP_BUNDLE" "$copy" && bundle="$copy"
+    fi
+    [[ -d "$bundle" ]] && FALLBACK_BUNDLE="$bundle"
+  fi
+  trap reopen_previous_on_failure EXIT
+  pkill -x "$APP_NAME" >/dev/null 2>&1 || true
+}
+
+reopen_previous_on_failure() {
+  local status=$?
+  if [[ $status -ne 0 && -n "$FALLBACK_BUNDLE" ]] && ! pgrep -x "$APP_NAME" >/dev/null 2>&1; then
+    echo "error: build or signing failed (exit $status); reopening $FALLBACK_BUNDLE" >&2
+    wait_for_exit
+    /usr/bin/open "$FALLBACK_BUNDLE" || true
+  fi
+}
+
 case "$MODE" in
   run)
-    pkill -x "$APP_NAME" >/dev/null 2>&1 || true
+    stop_running_instance
     build_app
     sign_app
     open_app
@@ -125,30 +159,31 @@ case "$MODE" in
     lldb -- "$APP_EXECUTABLE"
     ;;
   --logs|logs)
-    pkill -x "$APP_NAME" >/dev/null 2>&1 || true
+    stop_running_instance
     build_app
     sign_app
     open_app
     /usr/bin/log stream --info --style compact --predicate "process == \"$APP_NAME\""
     ;;
   --telemetry|telemetry)
-    pkill -x "$APP_NAME" >/dev/null 2>&1 || true
+    stop_running_instance
     build_app
     sign_app
     open_app
     /usr/bin/log stream --info --style compact --predicate "subsystem == \"com.caye.macosdockcc.v2\""
     ;;
   --launch-trace|launch-trace)
-    pkill -x "$APP_NAME" >/dev/null 2>&1 || true
+    stop_running_instance
     build_app
     sign_app
     wait_for_exit
     DOCK_LAUNCH_TRACE=1 "$APP_EXECUTABLE" > /tmp/launch-trace.log 2>&1 &
     wait_for_app
+    FALLBACK_BUNDLE=""
     echo "launch trace: /tmp/launch-trace.log"
     ;;
   --verify|verify)
-    pkill -x "$APP_NAME" >/dev/null 2>&1 || true
+    stop_running_instance
     build_app
     sign_app
     open_app
