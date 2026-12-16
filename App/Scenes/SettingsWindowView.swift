@@ -1477,7 +1477,7 @@ struct WindowLabelModeCards: View {
             ForEach(WindowLabelMode.allCases, id: \.self) { mode in
                 SettingsChoiceCard(selected: mode == selection, fillsWidth: true) { onSelect(mode) } label: {
                     VStack(spacing: 4) {
-                        WindowLabelModePreview(mode: mode, width: width)
+                        WindowLabelModePreview(mode: mode, width: width, selected: mode == selection)
                             .accessibilityHidden(true)
                         Text(Self.title(for: mode))
                             .font(.caption)
@@ -1505,75 +1505,67 @@ struct WindowLabelModeCards: View {
 private struct WindowLabelModePreview: View {
     let mode: WindowLabelMode
     let width: WindowLabelWidth
-    @Environment(\.colorScheme) private var colorScheme
-    private static let initials = ["A", "B", "C"]
-    private static let icon: NSImage = {
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") {
-            return NSWorkspace.shared.icon(forFile: url.path)
-        }
-        return NSImage(systemSymbolName: "safari", accessibilityDescription: nil)
-            ?? NSWorkspace.shared.icon(for: .applicationBundle)
-    }()
+    let selected: Bool
+    private static let gap: CGFloat = 3
+    private static let minimumLabelWidth: CGFloat = 25
 
     var body: some View {
         GeometryReader { geometry in
-            let available = max(0, geometry.size.width - 4)
-            if mode == .iconOnly {
-                let iconSize = min(26, available / 3.5)
-                HStack(spacing: iconSize / 6) {
-                    ForEach(Self.initials, id: \.self) { initial in
-                        icon(size: iconSize)
+            let available = max(0, geometry.size.width - 2 * Self.gap)
+            HStack(spacing: mode == .iconOnly ? 10 : Self.gap) {
+                ForEach(0..<3) { index in
+                    if mode == .iconOnly {
+                        glyph(size: 16, cornerRadius: 4.5)
                             .overlay(alignment: .bottomTrailing) {
-                                WindowInitialBadge(text: initial, scale: iconSize / 34)
-                                    .offset(x: 2, y: 2)
+                                WindowInitialBadge(text: ["A", "B", "C"][index], scale: 0.62)
+                                    .offset(x: 4, y: 4)
                             }
+                    } else {
+                        label(width: labelWidth(at: index, available: available))
                     }
                 }
-                .frame(width: geometry.size.width, height: geometry.size.height)
-            } else {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(0..<3) { index in
-                        label(width: available * widthFraction(at: index))
-                    }
-                }
-                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
-                .padding(.leading, 2)
             }
+            .frame(width: geometry.size.width, height: geometry.size.height)
         }
-        .frame(height: 62)
+        .frame(height: 30)
         .allowsHitTesting(false)
         .transaction { $0.disablesAnimations = true }
     }
 
-    private func widthFraction(at index: Int) -> CGFloat {
-        if mode == .automatic { return [0.42, 0.70, 1][index] }
+    private func labelWidth(at index: Int, available: CGFloat) -> CGFloat {
+        if mode == .automatic {
+            return max(Self.minimumLabelWidth, available * [0.2, 0.5, 0.3][index])
+        }
+        let widest = available / 3
+        let narrowest = min(widest, max(Self.minimumLabelWidth, widest * 0.62))
         let progress = (width.points - WindowLabelWidth.minimum)
             / (WindowLabelWidth.maximum - WindowLabelWidth.minimum)
-        return 0.50 + 0.50 * progress
+        return narrowest + (widest - narrowest) * progress
     }
 
     private func label(width: CGFloat) -> some View {
-        let theme = DockThemeTokens.resolved(for: colorScheme)
-        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
-        return HStack(spacing: 4) {
-            icon(size: 14)
+        HStack(spacing: 3) {
+            glyph(size: 8, cornerRadius: 2)
             Capsule()
-                .fill(theme.labelActive.color.opacity(0.35))
+                .fill(ink.opacity(selected ? 0.8 : 0.4))
                 .frame(maxWidth: .infinity)
-                .frame(height: 3)
+                .frame(height: 2)
         }
         .padding(.horizontal, 4)
-        .frame(width: width, height: 18)
-        .background(shape.fill(theme.effectiveChipPillFill.color(emphasisProgress: 0)))
-        .overlay(shape.strokeBorder(theme.chipPillRimStyle(emphasisProgress: 0), lineWidth: 0.5))
+        .frame(width: width, height: 16)
+        .background(
+            RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                .fill(selected ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.08))
+        )
     }
 
-    private func icon(size: CGFloat) -> some View {
-        Image(nsImage: Self.icon)
-            .resizable()
-            .aspectRatio(contentMode: .fit)
+    private func glyph(size: CGFloat, cornerRadius: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(selected ? Color.accentColor : Color.primary.opacity(0.42))
             .frame(width: size, height: size)
     }
+
+    private var ink: Color { selected ? .accentColor : .primary }
 }
 
 private struct SettingsChoiceCard<Content: View>: View {
