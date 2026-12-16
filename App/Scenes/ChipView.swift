@@ -172,16 +172,14 @@ struct ChipView: View {
             .frame(width: ChipPillMetrics.cardWidth * scale,
                    height: ChipPillMetrics.bareIconSlot * scale,
                    alignment: .top)
-            // Initial of the window title (icon-only label mode), the pinned-folder badge's geometry.
-            // Anchored to the icon slot, not the card: the offset below is measured from the slot's
-            // bottom edge, so on the 54pt card it would hang 7pt lower, off the icon.
-            // Dimmed like a title would be for minimized / off-desktop windows (the icon never dims).
+            // Anchored to the icon slot, not the 54pt card (the offset is measured from the slot's bottom
+            // edge), then raised 3pt clear of the running indicator. Always opaque: it only tells windows
+            // apart; minimized / off-desktop state is not its job.
             .overlay(alignment: .bottomTrailing) {
                 if let initial = initialBadgeText {
                     WindowInitialBadge(text: initial, scale: scale)
-                        .opacity(effectiveIsOnDesktop ? 1 : WindowInitialBadge.inactiveOpacity)
                         .offset(y: ((ChipPillMetrics.chipHeight - ChipPillMetrics.bareIconSlot) / 2
-                                    - ChipPillMetrics.badgeTopOffset) * scale)
+                                    - ChipPillMetrics.badgeTopOffset - 3) * scale)
                 }
             }
             Spacer(minLength: 0)
@@ -492,7 +490,6 @@ struct ChipView: View {
 /// White disc with the window title's initial, drawn on an icon-only window card. Opaque and
 /// self-coloured on purpose: nothing behind it (glass, wallpaper, a dark window) changes its contrast.
 struct WindowInitialBadge: View {
-    static let inactiveOpacity: Double = 0.45
     let text: String
     let scale: CGFloat
 
