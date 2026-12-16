@@ -1473,22 +1473,27 @@ struct WindowLabelModeCards: View {
     let onSelect: (WindowLabelMode) -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            ForEach(WindowLabelMode.allCases, id: \.self) { mode in
-                SettingsChoiceCard(selected: mode == selection, fillsWidth: true) { onSelect(mode) } label: {
-                    VStack(spacing: 4) {
-                        WindowLabelModePreview(mode: mode, width: width)
-                            .accessibilityHidden(true)
-                        Text(Self.title(for: mode))
-                            .font(.caption)
-                            .multilineTextAlignment(.center)
-                            .frame(minHeight: 24)
+        GeometryReader { geometry in
+            let previewWidth = max(0, (geometry.size.width - 16) / 3 - 20)
+            let previewScale = min(0.65, previewWidth / WindowLabelModePreview.automaticWidth)
+            HStack(spacing: 8) {
+                ForEach(WindowLabelMode.allCases, id: \.self) { mode in
+                    SettingsChoiceCard(selected: mode == selection, fillsWidth: true) { onSelect(mode) } label: {
+                        VStack(spacing: 4) {
+                            WindowLabelModePreview(mode: mode, width: width, scale: previewScale)
+                                .accessibilityHidden(true)
+                            Text(Self.title(for: mode))
+                                .font(.caption)
+                                .multilineTextAlignment(.center)
+                                .frame(minHeight: 24)
+                        }
+                        .padding(.vertical, 8)
                     }
-                    .padding(.vertical, 8)
+                    .accessibilityLabel(Self.title(for: mode))
                 }
-                .accessibilityLabel(Self.title(for: mode))
             }
         }
+        .frame(height: ChipPillMetrics.chipHeight * 0.65 + 44)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Label style"))
     }
@@ -1505,8 +1510,9 @@ struct WindowLabelModeCards: View {
 private struct WindowLabelModePreview: View {
     let mode: WindowLabelMode
     let width: WindowLabelWidth
+    let scale: CGFloat
     @Environment(\.colorScheme) private var colorScheme
-    private static let titles = ["Weather", "A guide to exploring the night sky"]
+    private static let titles = ["Go", "News", "Weather"]
     private static let icon: NSImage = {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") {
             return NSWorkspace.shared.icon(forFile: url.path)
@@ -1514,7 +1520,12 @@ private struct WindowLabelModePreview: View {
         return NSImage(systemSymbolName: "safari", accessibilityDescription: nil)
             ?? NSWorkspace.shared.icon(for: .applicationBundle)
     }()
-    private static let previewScale: CGFloat = 0.65
+    static var automaticWidth: CGFloat {
+        titles.reduce(CGFloat.zero) { total, title in
+            total + ChipPillMetrics.width(title: title, scale: 1, sizing: .default)
+                + 2 * ChipPillMetrics.titledCardInset
+        } + CGFloat(titles.count - 1) * ChipPillMetrics.chipSpacing
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -1542,7 +1553,7 @@ private struct WindowLabelModePreview: View {
             // Scale the native layout as a whole so minimum font sizes cannot distort its proportions.
             .fixedSize(horizontal: true, vertical: false)
             .frame(height: ChipPillMetrics.chipHeight)
-            .scaleEffect(Self.previewScale)
+            .scaleEffect(scale)
             .frame(width: previewWidth, height: geometry.size.height)
             .frame(width: geometry.size.width, height: geometry.size.height,
                    alignment: previewWidth > geometry.size.width ? .leading : .center)
@@ -1555,7 +1566,7 @@ private struct WindowLabelModePreview: View {
                 }
             }
         }
-        .frame(height: ChipPillMetrics.chipHeight * Self.previewScale)
+        .frame(height: ChipPillMetrics.chipHeight * 0.65)
         .allowsHitTesting(false)
         .transaction { $0.disablesAnimations = true }
     }
@@ -1571,7 +1582,7 @@ private struct WindowLabelModePreview: View {
                      : ChipPillMetrics.width(title: title, scale: 1, sizing: previewSizing)
                         + 2 * ChipPillMetrics.titledCardInset)
         }
-        return (cards + CGFloat(Self.titles.count - 1) * ChipPillMetrics.chipSpacing) * Self.previewScale
+        return (cards + CGFloat(Self.titles.count - 1) * ChipPillMetrics.chipSpacing) * scale
     }
 
     private func icon(size: CGFloat) -> some View {
