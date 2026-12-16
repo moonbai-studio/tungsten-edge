@@ -57,6 +57,18 @@ final class AppSettingsStoreTests: XCTestCase {
         XCTAssertEqual(AppSettingsStore(defaults: defaults).chipLabelSizing, .default)
     }
 
+    func testAutomaticLabelsIgnoreTheSavedFixedWidth() {
+        let store = AppSettingsStore(defaults: makeDefaults())
+        store.setWindowLabelMode(.fixedWidth)
+        store.setWindowLabelWidth(WindowLabelWidth(clamping: WindowLabelWidth.minimum))
+        XCTAssertEqual(store.chipLabelSizing.width.points, WindowLabelWidth.minimum)
+        store.setWindowLabelMode(.automatic)
+        XCTAssertEqual(store.chipLabelSizing, .default)
+        XCTAssertEqual(store.windowLabelWidth.points, WindowLabelWidth.minimum)
+        store.setWindowLabelMode(.iconOnly)
+        XCTAssertEqual(store.chipLabelSizing.width, .default)
+    }
+
     func testStoredWindowLabelWidthRejectsInvalidTypesAndClampsNumericValues() {
         let key = "com.tungsten.edge.windowLabelWidth.points"
         for invalid: Any in [true, "200", Double.nan, Double.infinity, -Double.infinity] {

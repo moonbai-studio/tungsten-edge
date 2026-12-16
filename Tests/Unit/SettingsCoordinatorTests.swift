@@ -15,6 +15,7 @@ final class SettingsCoordinatorTests: XCTestCase {
 
     func testAllFiveWidthInputsCommitMeasuredFinalGeometryBeforeReturning() {
         let store = makeStore()
+        store.setWindowLabelMode(.fixedWidth)
         let coordinator = makeCoordinator(store: store)
         let session = TaskbarLayoutSession()
         let presentation = PanelHeightResizePresentation()

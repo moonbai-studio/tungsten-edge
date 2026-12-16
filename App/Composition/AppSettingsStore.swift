@@ -117,8 +117,11 @@ final class AppSettingsStore: ObservableObject {
     @Published private(set) var windowLabelWidth: WindowLabelWidth
     @Published private(set) var windowLabelMode: WindowLabelMode
     var fixedWindowLabelWidth: Bool { windowLabelMode == .fixedWidth }
+    /// The saved width drives only Fixed width. Automatic keeps the default ceiling: the slider is
+    /// hidden there, so a narrow saved width would otherwise squeeze every title with no visible cause.
     var chipLabelSizing: ChipLabelSizing {
-        ChipLabelSizing(width: windowLabelWidth, isFixed: windowLabelMode == .fixedWidth,
+        ChipLabelSizing(width: windowLabelMode == .fixedWidth ? windowLabelWidth : .default,
+                        isFixed: windowLabelMode == .fixedWidth,
                         isIconOnly: windowLabelMode == .iconOnly)
     }
     // The host brackets publication, not a later Combine delivery, so local animations cannot start.
