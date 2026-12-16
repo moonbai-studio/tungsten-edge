@@ -1517,8 +1517,7 @@ private struct WindowLabelModePreview: View {
                     if mode == .iconOnly {
                         glyph(size: 16, cornerRadius: 4.5)
                             .overlay(alignment: .bottomTrailing) {
-                                WindowInitialBadge(text: ["A", "B", "C"][index], scale: 0.62)
-                                    .offset(x: 4, y: 4)
+                                badge.offset(x: 3, y: 3)
                             }
                     } else {
                         label(width: labelWidth(at: index, available: available))
@@ -1563,6 +1562,13 @@ private struct WindowLabelModePreview: View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             .fill(selected ? Color.accentColor : Color.primary.opacity(0.42))
             .frame(width: size, height: size)
+    }
+
+    private var badge: some View {
+        Circle()
+            .fill(Color(white: 0.97))
+            .overlay(Circle().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5))
+            .frame(width: 8, height: 8)
     }
 
     private var ink: Color { selected ? .accentColor : .primary }
