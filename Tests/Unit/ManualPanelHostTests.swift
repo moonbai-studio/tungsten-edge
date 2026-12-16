@@ -67,6 +67,7 @@ final class ManualPanelHostTests: XCTestCase {
         let defaults = UserDefaults(suiteName: defaultsName)!
         defer { defaults.removePersistentDomain(forName: defaultsName) }
         let store = AppSettingsStore(defaults: defaults)
+        store.setWindowLabelMode(.fixedWidth)
         let title = TitleModel()
         title.title = String(repeating: "long title ", count: 20)
         let presentation = PanelHeightResizePresentation()
