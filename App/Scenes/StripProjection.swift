@@ -154,12 +154,13 @@ struct StripLayoutKey: Equatable {
 
     enum Form: Equatable { case zero, single, multi, launcher }
 
-    init(_ entry: StripEntry) {
+    /// `iconOnlyLabels`: titled cards render as icon cards, so they are `.single`.
+    init(_ entry: StripEntry, iconOnlyLabels: Bool) {
         id = entry.id
         switch entry {
         case let .window(item):
             if item.isAppLevelFallback { form = .zero }
-            else if item.showsTitle    { form = .multi }
+            else if item.showsTitle, !iconOnlyLabels { form = .multi }
             else                        { form = .single }
         case .messagingApp:
             form = .launcher    // both states render as a fixed-size icon chip

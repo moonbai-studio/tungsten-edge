@@ -264,9 +264,8 @@ struct SettingsWindowContent: View {
                         Text("Drawer Settings")
                     }
                     Section {
-                        fixedWindowLabelWidthToggle
-                            .toggleStyle(.switch)
-                        if store.fixedWindowLabelWidth {
+                        windowLabelModePicker
+                        if store.windowLabelMode == .fixedWidth {
                             windowLabelWidthControls
                         }
                     } header: {
@@ -305,14 +304,12 @@ struct SettingsWindowContent: View {
                     settingsSection("Window Labels") {
                         settingsGroup {
                             groupRow {
-                                Text("Fixed window label width")
+                                Text("Label style")
                             } control: {
-                                fixedWindowLabelWidthToggle
-                                    .toggleStyle(.switch)
-                                    .controlSize(.small)
+                                windowLabelModePicker
                                     .labelsHidden()
                             }
-                            if store.fixedWindowLabelWidth {
+                            if store.windowLabelMode == .fixedWidth {
                                 Divider().opacity(0.5)
                                 windowLabelWidthControls
                                     .padding(.vertical, 11)
@@ -469,10 +466,14 @@ struct SettingsWindowContent: View {
         )
     }
 
-    private var fixedWindowLabelWidthToggle: some View {
-        Toggle("Fixed window label width", isOn: binding(
-            get: { store.fixedWindowLabelWidth },
-            set: coordinator.setFixedWindowLabelWidth))
+    private var windowLabelModePicker: some View {
+        Picker("Label style", selection: binding(
+            get: { store.windowLabelMode },
+            set: coordinator.setWindowLabelMode)) {
+            Text("Automatic").tag(WindowLabelMode.automatic)
+            Text("Fixed width").tag(WindowLabelMode.fixedWidth)
+            Text("Icon only").tag(WindowLabelMode.iconOnly)
+        }
     }
 
     private var windowLabelWidthControls: some View {

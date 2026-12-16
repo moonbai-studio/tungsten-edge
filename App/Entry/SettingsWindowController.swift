@@ -144,7 +144,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
             .sink { [weak self] _ in self?.scheduleIconDelivery() }
             .store(in: &sessionSubscriptions)
 
-        store.$fixedWindowLabelWidth
+        store.$windowLabelMode
             .dropFirst()
             .removeDuplicates()
             .sink { [weak self] _ in

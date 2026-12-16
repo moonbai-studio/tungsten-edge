@@ -111,6 +111,17 @@ struct ChipView: View {
         return optimistic.status == .active
     }
 
+    /// A card that carries a title in the automatic / fixed-width modes (icon-only mode draws it as an
+    /// icon card with an initial badge instead). The messaging zone's main chip is `iconOnly` and never does.
+    private var wouldShowTitle: Bool { !iconOnly && (item.showsTitle || isMessagingAppWindow) }
+
+    /// The initial for the corner disc: from the same trimmed string the title card would render.
+    private var initialBadgeText: String? {
+        guard WindowLabelPresentation.rendersInitialBadge(
+            mode: labelSizing.isIconOnly ? .iconOnly : .automatic, wouldShowTitle: wouldShowTitle) else { return nil }
+        return WindowInitialText.resolve(title: labelTitle)
+    }
+
     private var isMessagingAppWindow: Bool {
         guard let bid = item.bundleIdentifier else { return false }
         return !item.isAppLevelFallback && messagingStore.contains(bid)
@@ -118,7 +129,7 @@ struct ChipView: View {
 
     var body: some View {
         Group {
-            if !iconOnly && (item.showsTitle || isMessagingAppWindow) {
+            if wouldShowTitle && !labelSizing.isIconOnly {
                 multiWindowChip
             } else {
                 bareIconChip
@@ -187,6 +198,17 @@ struct ChipView: View {
         // 安静档的悬停反馈：整块轻微放大。放在运行点 overlay **之后**，图标和点一起放大；
         // 放在 `chipPressScale` 之前，按下去时两个缩放叠乘，像同一块东西被按住。
         // 卡宽 40 → 封顶规则算出 1.15、被上限截回 1.10，图标卡的观感一个像素不变。
+        // Initial of the window title (icon-only label mode). Before the scales so it moves with the icon;
+        // dimmed like a title would be for minimized / off-desktop windows (the icon itself never dims).
+        .overlay(alignment: .bottomTrailing) {
+            if let initial = initialBadgeText {
+                WindowInitialBadge(text: initial, scale: scale)
+                    .opacity(effectiveIsOnDesktop ? 1 : WindowInitialBadge.inactiveOpacity)
+                    // Mirror of the unread badge, which sits `badgeTopOffset` below the card's top edge.
+                    .offset(y: ((ChipPillMetrics.chipHeight - ChipPillMetrics.bareIconSlot) / 2
+                                - ChipPillMetrics.badgeTopOffset) * scale)
+            }
+        }
         .chipQuietHoverScale(quietHoverFeedback,
                              cardWidth: ChipPillMetrics.cardWidth * scale,
                              scale: scale)
@@ -463,5 +485,27 @@ struct ChipView: View {
     private var appName: String {
         let name = item.bundleIdentifier.map(AppDisplayNameResolver.displayName(for:)) ?? item.appID
         return WindowDisplayTitle.resolve(rawTitle: nil, fallbackName: name)
+    }
+}
+
+/// White disc with the window title's initial, drawn on an icon-only window card. Opaque and
+/// self-coloured on purpose: nothing behind it (glass, wallpaper, a dark window) changes its contrast.
+struct WindowInitialBadge: View {
+    static let inactiveOpacity: Double = 0.45
+    let text: String
+    let scale: CGFloat
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: ChipPillMetrics.badgeFontSize * scale, weight: .medium, design: .rounded))
+            .foregroundStyle(.black.opacity(0.8))
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 4 * scale)
+            .frame(minWidth: ChipPillMetrics.badgeMinimumSize * scale,
+                   minHeight: ChipPillMetrics.badgeMinimumSize * scale)
+            .background(Capsule().fill(Color(white: 0.97)))
+            // 0.5pt is a hairline and does not scale with the tier.
+            .overlay(Capsule().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5))
     }
 }

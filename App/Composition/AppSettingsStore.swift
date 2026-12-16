@@ -115,9 +115,11 @@ final class AppSettingsStore: ObservableObject {
     /// 任务条尺寸档位。面板几何与条内所有 chip 尺寸都由它派生。
     @Published private(set) var dockPanelHeight: DockPanelHeight
     @Published private(set) var windowLabelWidth: WindowLabelWidth
-    @Published private(set) var fixedWindowLabelWidth: Bool
+    @Published private(set) var windowLabelMode: WindowLabelMode
+    var fixedWindowLabelWidth: Bool { windowLabelMode == .fixedWidth }
     var chipLabelSizing: ChipLabelSizing {
-        ChipLabelSizing(width: windowLabelWidth, isFixed: fixedWindowLabelWidth)
+        ChipLabelSizing(width: windowLabelWidth, isFixed: windowLabelMode == .fixedWidth,
+                        isIconOnly: windowLabelMode == .iconOnly)
     }
     // The host brackets publication, not a later Combine delivery, so local animations cannot start.
     var layoutChangeHandler: ((TaskbarLayoutKind, () -> Void) -> Void)?
@@ -247,7 +249,10 @@ final class AppSettingsStore: ObservableObject {
         windowLabelWidth = WindowLabelWidth(clamping: CGFloat(
             DefaultsValueParsing.finiteNumericValue(defaults.object(forKey: Keys.windowLabelWidth))
                 ?? Double(WindowLabelWidth.default.points)))
-        fixedWindowLabelWidth = defaults.bool(forKey: Keys.fixedWindowLabelWidth)
+        // The mode key wins; before it existed the choice was the legacy fixed-width bool, which is
+        // read here without ever being rewritten on read.
+        windowLabelMode = defaults.string(forKey: Keys.windowLabelMode).flatMap(WindowLabelMode.init(rawValue:))
+            ?? (defaults.bool(forKey: Keys.fixedWindowLabelWidth) ? .fixedWidth : .automatic)
         hoverStyle = HoverStyle(rawValue: defaults.string(forKey: Keys.hoverStyle) ?? "") ?? .default
         let nativeDelay = Self.sanitizedStoredDelay(
             defaults.object(forKey: Keys.nativeDockAutoHideDelay),
@@ -301,11 +306,13 @@ final class AppSettingsStore: ObservableObject {
         }
     }
 
-    func setFixedWindowLabelWidth(_ value: Bool) {
-        guard fixedWindowLabelWidth != value else { return }
+    func setWindowLabelMode(_ value: WindowLabelMode) {
+        guard windowLabelMode != value else { return }
         changeLayout(.labelWidth) {
-            fixedWindowLabelWidth = value
-            defaults.set(value, forKey: Keys.fixedWindowLabelWidth)
+            windowLabelMode = value
+            defaults.set(value.rawValue, forKey: Keys.windowLabelMode)
+            // Kept in step so a rollback to a build that only knows the bool still lands right.
+            defaults.set(value == .fixedWidth, forKey: Keys.fixedWindowLabelWidth)
         }
     }
 
@@ -612,6 +619,7 @@ private enum Keys {
     static let dockPanelHeight = "com.tungsten.edge.dockPanelHeight"
     static let windowLabelWidth = "com.tungsten.edge.windowLabelWidth.points"
     static let fixedWindowLabelWidth = "com.tungsten.edge.windowLabelWidth.fixed"
+    static let windowLabelMode = "com.tungsten.edge.windowLabelMode"
     /// Legacy four-tier raw string. **Read once for migration, never written or removed.**
     static let dockSize = "com.tungsten.edge.dockSize"
     static let hoverStyle = "com.tungsten.edge.hoverStyle"

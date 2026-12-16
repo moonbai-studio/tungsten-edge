@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F0ABE1000000000000000002 /* WindowInitialText.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0ABE1000000000000000001 /* WindowInitialText.swift */; };
+		F0ABE1000000000000000003 /* WindowInitialText.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0ABE1000000000000000001 /* WindowInitialText.swift */; };
+		F0ABE1000000000000000005 /* WindowInitialTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0ABE1000000000000000004 /* WindowInitialTextTests.swift */; };
 		D7A0000000000000000000A2 /* DrawerAppDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7A0000000000000000000A0 /* DrawerAppDrop.swift */; };
 		D7A0000000000000000000D1 /* ExternalDragSpringLoad.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7A0000000000000000000D0 /* ExternalDragSpringLoad.swift */; };
 		D7A0000000000000000000D2 /* ExternalDragSpringLoad.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7A0000000000000000000D0 /* ExternalDragSpringLoad.swift */; };
@@ -586,6 +589,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		F0ABE1000000000000000001 /* WindowInitialText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowInitialText.swift; sourceTree = "<group>"; };
+		F0ABE1000000000000000004 /* WindowInitialTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowInitialTextTests.swift; sourceTree = "<group>"; };
 		D7A0000000000000000000B0 /* DrawerAppDropTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawerAppDropTests.swift; sourceTree = "<group>"; };
 		D7A0000000000000000000C0 /* DrawerAppDropReceiver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawerAppDropReceiver.swift; sourceTree = "<group>"; };
 		D7A0000000000000000000A0 /* DrawerAppDrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawerAppDrop.swift; sourceTree = "<group>"; };
@@ -1238,6 +1243,7 @@
 				B1000000000000000000013E /* WindowDisplayMove.swift */,
 				B10000000000000000000133 /* StripDisplayFilter.swift */,
 				B10000000000000000000201 /* StripSharedAffixTrim.swift */,
+				F0ABE1000000000000000001 /* WindowInitialText.swift */,
 				B10000000000000000000143 /* StripPointerBox.swift */,
 				A0000000000000000000FF20 /* AppLaunchTargetDecision.swift */,
 				B72000000000000000000003 /* AppDisplayNameCache.swift */,
@@ -1599,6 +1605,7 @@
 				B10000000000000000000141 /* WindowDisplayMoveTests.swift */,
 				B1000000000000000000013A /* StripDisplayFilterTests.swift */,
 				B10000000000000000000204 /* StripSharedAffixTrimTests.swift */,
+				F0ABE1000000000000000004 /* WindowInitialTextTests.swift */,
 				B10000000000000000000146 /* StripPointerBoxTests.swift */,
 				B1000000000000000000013C /* AppTrackerDisplayAttributionTests.swift */,
 				A00000000000000000009710 /* DragConversionPlanTests.swift */,
@@ -1941,6 +1948,7 @@
 					B1000000000000000000013F /* WindowDisplayMove.swift in Sources */,
 					B10000000000000000000134 /* StripDisplayFilter.swift in Sources */,
 					B10000000000000000000202 /* StripSharedAffixTrim.swift in Sources */,
+				F0ABE1000000000000000002 /* WindowInitialText.swift in Sources */,
 					B10000000000000000000144 /* StripPointerBox.swift in Sources */,
 					A0000000000000000000FF21 /* AppLaunchTargetDecision.swift in Sources */,
 					B72000000000000000000001 /* AppDisplayNameCache.swift in Sources */,
@@ -2194,6 +2202,8 @@
 				B10000000000000000000140 /* WindowDisplayMove.swift in Sources */,
 				B10000000000000000000135 /* StripDisplayFilter.swift in Sources */,
 				B10000000000000000000203 /* StripSharedAffixTrim.swift in Sources */,
+				F0ABE1000000000000000003 /* WindowInitialText.swift in Sources */,
+				F0ABE1000000000000000005 /* WindowInitialTextTests.swift in Sources */,
 				B10000000000000000000145 /* StripPointerBox.swift in Sources */,
 				A0000000000000000000FF22 /* AppLaunchTargetDecision.swift in Sources */,
 				B72000000000000000000002 /* AppDisplayNameCache.swift in Sources */,

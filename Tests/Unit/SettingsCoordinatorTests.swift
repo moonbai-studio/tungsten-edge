@@ -37,7 +37,7 @@ final class SettingsCoordinatorTests: XCTestCase {
         coordinator.layoutSessionAcceptsHandler = { session.accepts($0, kind: $1) }
 
         let token = coordinator.beginWindowLabelWidthEditing()
-        for width: CGFloat in [40, 100, 240] {
+        for width: CGFloat in [40, 100, 200] {
             coordinator.setWindowLabelWidth(WindowLabelWidth(clamping: width), token: token)
             XCTAssertEqual(host.fittingSize.width, width)
         }
@@ -56,7 +56,7 @@ final class SettingsCoordinatorTests: XCTestCase {
         XCTAssertEqual(store.windowLabelWidth.points, 179)
         XCTAssertEqual(host.fittingSize.width, store.windowLabelWidth.points)
 
-        coordinator.setFixedWindowLabelWidth(true)
+        coordinator.setWindowLabelMode(.fixedWidth)
         XCTAssertTrue(store.fixedWindowLabelWidth)
         XCTAssertEqual(host.fittingSize.width, store.windowLabelWidth.points)
         coordinator.setWindowLabelWidth(.default)

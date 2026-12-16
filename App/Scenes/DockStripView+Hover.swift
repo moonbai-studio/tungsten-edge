@@ -64,12 +64,19 @@ extension DockStripView {
 
     /// 该 entry 的气泡文案。`nil` = 这类 chip 不弹气泡。
     ///
-    /// **弹的是应用名，不是窗口标题**（owner 2026-08-17，原生 Dock 的标签永远只写应用名）。
+    /// **弹的是应用名，不是窗口标题**（owner 2026-08-17，原生 Dock 的标签永远只写应用名）；
+    /// 唯一例外：「仅图标」标签模式下，原本带标题的窗口卡弹窗口标题（卡上不再印标题）。
     /// 固定文件夹弹文件夹全名——卡上不写名字；分隔线不是 chip。
     private func bubbleTitle(for entry: StripEntry) -> String? {
         switch entry {
         case let .window(item):
-            return appBubbleName(bundleID: item.bundleIdentifier, fallback: item.appID)
+            let appName = appBubbleName(bundleID: item.bundleIdentifier, fallback: item.appID)
+            let isMessagingWindow = item.bundleIdentifier.map { !item.isAppLevelFallback && messagingStore.contains($0) } ?? false
+            return WindowLabelPresentation.bubbleTitle(
+                mode: settingsStore.windowLabelMode,
+                wouldShowTitle: item.showsTitle || isMessagingWindow,
+                windowTitle: item.title,
+                appName: appName)
         case let .messagingApp(bid, _):
             return appBubbleName(bundleID: bid, fallback: bid)
         case let .keptApp(bid):

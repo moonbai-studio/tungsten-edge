@@ -88,14 +88,14 @@ final class ManualPanelHostTests: XCTestCase {
         store.layoutChangeHandler = { session.change($0, mutation: $1) }
 
         let token = session.begin(.labelWidth)
-        for width: CGFloat in [40, 240, 80, 141, 140] {
+        for width: CGFloat in [40, 200, 80, 141, 140] {
             store.setWindowLabelWidth(WindowLabelWidth(clamping: width))
             XCTAssertEqual(host.fittingSize.width, width)
         }
         session.end(token: token)
-        store.setWindowLabelWidth(WindowLabelWidth(clamping: 240))
+        store.setWindowLabelWidth(WindowLabelWidth(clamping: 200))
         store.setWindowLabelWidth(WindowLabelWidth(clamping: 239))
-        store.setFixedWindowLabelWidth(true)
+        store.setWindowLabelMode(.fixedWidth)
         store.setWindowLabelWidth(.default)
         XCTAssertNil(session.active)
         XCTAssertFalse(presentation.isActive)
@@ -130,7 +130,7 @@ final class ManualPanelHostTests: XCTestCase {
         session.commit = { host.layoutContent() }
         session.release = { _ in presentation.kind = nil }
         store.layoutChangeHandler = { session.change($0, mutation: $1) }
-        store.setFixedWindowLabelWidth(true)
+        store.setWindowLabelMode(.fixedWidth)
         XCTAssertEqual(liveWidth, 140)
         XCTAssertEqual(host.fittingSize.width, 140)
         for _ in 0..<4 {
@@ -232,7 +232,7 @@ final class ManualPanelHostTests: XCTestCase {
         var delivered = 0
         let subscription = presentation.deferredChanges(from: Publishers.Merge(
             store.$windowLabelWidth.removeDuplicates().dropFirst().map { _ in () },
-            store.$fixedWindowLabelWidth.removeDuplicates().dropFirst().map { _ in () }
+            store.$windowLabelMode.removeDuplicates().dropFirst().map { _ in () }
         )).sink { delivered += 1 }
         defer { subscription.cancel() }
         store.setWindowLabelWidth(WindowLabelWidth(clamping: 40))
@@ -241,11 +241,11 @@ final class ManualPanelHostTests: XCTestCase {
         await drainMainQueue()
         XCTAssertEqual(delivered, 0)
         presentation.kind = .labelWidth
-        store.setFixedWindowLabelWidth(true)
+        store.setWindowLabelMode(.fixedWidth)
         presentation.kind = nil
         await drainMainQueue()
         XCTAssertEqual(delivered, 0)
-        store.setFixedWindowLabelWidth(false)
+        store.setWindowLabelMode(.automatic)
         await drainMainQueue()
         XCTAssertEqual(delivered, 1)
     }

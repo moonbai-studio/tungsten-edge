@@ -137,7 +137,7 @@ final class SettingsCoordinator: ObservableObject {
         store.setWindowLabelWidth(width)
     }
 
-    func setFixedWindowLabelWidth(_ fixed: Bool) { store.setFixedWindowLabelWidth(fixed) }
+    func setWindowLabelMode(_ mode: WindowLabelMode) { store.setWindowLabelMode(mode) }
 
     // MARK: 登录项
 

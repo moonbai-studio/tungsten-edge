@@ -2,7 +2,8 @@ import CoreGraphics
 
 struct WindowLabelWidth: Equatable {
     static let minimum: CGFloat = 40
-    static let maximum: CGFloat = 240
+    /// Upper bound of the fixed-width slider; a stored value above it reads back clamped.
+    static let maximum: CGFloat = 200
     static let `default` = WindowLabelWidth(points: 140)
     let points: CGFloat
 
@@ -15,9 +16,17 @@ struct WindowLabelWidth: Equatable {
     func scaled(by scale: CGFloat) -> CGFloat { points * scale }
 }
 
+/// Settings → Advanced → Window Labels. `iconOnly` draws every card that would carry a title as a
+/// plain icon card with an initial badge.
+enum WindowLabelMode: String, Equatable, CaseIterable {
+    case automatic, fixedWidth, iconOnly
+}
+
 struct ChipLabelSizing: Equatable {
     let width: WindowLabelWidth
     let isFixed: Bool
+    /// Omitted = false, the correct meaning for every call site that predates the icon-only mode.
+    var isIconOnly: Bool = false
     static let `default` = ChipLabelSizing(width: .default, isFixed: false)
 }
 

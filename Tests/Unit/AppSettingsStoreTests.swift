@@ -45,15 +45,15 @@ final class AppSettingsStoreTests: XCTestCase {
         defaults.set("large", forKey: "com.tungsten.edge.dockSize")
         let store = AppSettingsStore(defaults: defaults)
         XCTAssertEqual(store.chipLabelSizing, .default)
-        store.setWindowLabelWidth(WindowLabelWidth(clamping: 213.6))
-        store.setFixedWindowLabelWidth(true)
+        store.setWindowLabelWidth(WindowLabelWidth(clamping: 187.6))
+        store.setWindowLabelMode(.fixedWidth)
         let reloaded = AppSettingsStore(defaults: defaults)
-        XCTAssertEqual(reloaded.windowLabelWidth.points, 214)
+        XCTAssertEqual(reloaded.windowLabelWidth.points, 188)
         XCTAssertTrue(reloaded.fixedWindowLabelWidth)
         store.setWindowLabelWidth(.default)
         XCTAssertTrue(store.fixedWindowLabelWidth)
         XCTAssertEqual(defaults.double(forKey: "com.tungsten.edge.windowLabelWidth.points"), 140)
-        store.setFixedWindowLabelWidth(false)
+        store.setWindowLabelMode(.automatic)
         XCTAssertEqual(AppSettingsStore(defaults: defaults).chipLabelSizing, .default)
     }
 
@@ -64,7 +64,7 @@ final class AppSettingsStoreTests: XCTestCase {
             defaults.set(invalid, forKey: key)
             XCTAssertEqual(AppSettingsStore(defaults: defaults).windowLabelWidth, .default)
         }
-        for (raw, expected) in [(-10.0, 40.0), (80.5, 81), (500, 240)] {
+        for (raw, expected) in [(-10.0, 40.0), (80.5, 81), (500, 200), (240, 200)] {
             let defaults = makeDefaults()
             defaults.set(raw, forKey: key)
             XCTAssertEqual(AppSettingsStore(defaults: defaults).windowLabelWidth.points, expected)
@@ -74,13 +74,13 @@ final class AppSettingsStoreTests: XCTestCase {
     func testWindowLabelWidthSurvivesTurningFixedWidthOffAndOn() {
         let defaults = makeDefaults()
         let store = AppSettingsStore(defaults: defaults)
-        store.setFixedWindowLabelWidth(true)
+        store.setWindowLabelMode(.fixedWidth)
         store.setWindowLabelWidth(WindowLabelWidth(clamping: 200))
-        store.setFixedWindowLabelWidth(false)
+        store.setWindowLabelMode(.automatic)
         XCTAssertFalse(store.fixedWindowLabelWidth)
         XCTAssertEqual(store.windowLabelWidth.points, 200)
         let reloaded = AppSettingsStore(defaults: defaults)
-        reloaded.setFixedWindowLabelWidth(true)
+        reloaded.setWindowLabelMode(.fixedWidth)
         XCTAssertEqual(reloaded.windowLabelWidth.points, 200)
         XCTAssertTrue(reloaded.fixedWindowLabelWidth)
     }
@@ -97,13 +97,13 @@ final class AppSettingsStoreTests: XCTestCase {
             prepared = false
         }
         let widthSubscription = store.$windowLabelWidth.dropFirst().sink { _ in XCTAssertTrue(prepared) }
-        let fixedSubscription = store.$fixedWindowLabelWidth.dropFirst().sink { _ in XCTAssertTrue(prepared) }
+        let fixedSubscription = store.$windowLabelMode.dropFirst().sink { _ in XCTAssertTrue(prepared) }
         defer { widthSubscription.cancel(); fixedSubscription.cancel() }
         store.setWindowLabelWidth(.default)
-        store.setFixedWindowLabelWidth(false)
+        store.setWindowLabelMode(.automatic)
         XCTAssertEqual(commits, 0)
         store.setWindowLabelWidth(WindowLabelWidth(clamping: 40))
-        store.setFixedWindowLabelWidth(true)
+        store.setWindowLabelMode(.fixedWidth)
         XCTAssertEqual(commits, 2)
     }
 
