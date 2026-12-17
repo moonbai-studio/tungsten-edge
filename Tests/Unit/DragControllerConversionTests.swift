@@ -852,4 +852,65 @@ extension DragControllerConversionTests {
                                         fromScreenRect: CGRect(x: 300, y: 300, width: 40, height: 40), kind: .returnToSlot)
         XCTAssertNil(controller.landing)
     }
+
+    func testCrossStripDragFromAToBToDisabledCRevokesTemporaryClaimAndCancelsMove() {
+        var movedToDisplay: String?
+        controller.activeStripDisplayUUIDsProvider = { ["A", "B"] }
+        controller.displayUUIDForLocation = { point in
+            if point.x < 1000 { return "A" }
+            if point.x < 2000 { return "B" }
+            return "C"
+        }
+        controller.onCrossStripDrop = { _, displayUUID in
+            movedToDisplay = displayUUID
+        }
+
+        controller.beginDrag(
+            payload: payload(.strip, "com.example.app"),
+            stripSurfaceID: "surfaceA",
+            stripDisplayUUID: "A",
+            startScreenLocation: CGPoint(x: 500, y: 500),
+            grabOffset: .zero,
+            sourceScreenRect: .zero,
+            pose: .resting,
+            snapshot: stubSnapshot()
+        )
+        controller.claimStripSurface("surfaceB", displayUUID: "B")
+        XCTAssertEqual(controller.activeStripSurfaceID, "surfaceB")
+
+        controller.updateLocationForTesting(CGPoint(x: 2500, y: 500))
+        XCTAssertEqual(controller.activeStripSurfaceID, "surfaceA")
+        XCTAssertEqual(controller.activeStripDisplayUUID, "A")
+
+        controller.endDrag()
+        XCTAssertNil(movedToDisplay)
+    }
+
+    func testCrossStripDragFromAToBAndReleaseOnBMovesWindowToB() {
+        var movedToDisplay: String?
+        controller.activeStripDisplayUUIDsProvider = { ["A", "B"] }
+        controller.displayUUIDForLocation = { point in
+            if point.x < 1000 { return "A" }
+            if point.x < 2000 { return "B" }
+            return "C"
+        }
+        controller.onCrossStripDrop = { _, displayUUID in
+            movedToDisplay = displayUUID
+        }
+
+        controller.beginDrag(
+            payload: payload(.strip, "com.example.app"),
+            stripSurfaceID: "surfaceA",
+            stripDisplayUUID: "A",
+            startScreenLocation: CGPoint(x: 500, y: 500),
+            grabOffset: .zero,
+            sourceScreenRect: .zero,
+            pose: .resting,
+            snapshot: stubSnapshot()
+        )
+        controller.claimStripSurface("surfaceB", displayUUID: "B")
+        controller.updateLocationForTesting(CGPoint(x: 1500, y: 500))
+        controller.endDrag()
+        XCTAssertEqual(movedToDisplay, "B")
+    }
 }

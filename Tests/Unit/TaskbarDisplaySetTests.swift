@@ -62,4 +62,69 @@ final class TaskbarDisplaySetTests: XCTestCase {
             ["A", "B"]
         )
     }
+
+    func testFallbackDisplayUUIDPrefersPrimaryWhenActiveElseFirstActive() {
+        XCTAssertEqual(
+            TaskbarDisplaySet.fallbackDisplayUUID(
+                connectedKeys: ["A", "B", "C"],
+                primaryUUID: "A",
+                excludedMultiDisplayKeys: ["B"]
+            ),
+            "A"
+        )
+        XCTAssertEqual(
+            TaskbarDisplaySet.fallbackDisplayUUID(
+                connectedKeys: ["A", "B", "C"],
+                primaryUUID: "A",
+                excludedMultiDisplayKeys: ["A"]
+            ),
+            "B"
+        )
+        XCTAssertEqual(
+            TaskbarDisplaySet.fallbackDisplayUUID(
+                connectedKeys: ["A", "B"],
+                primaryUUID: "A",
+                excludedMultiDisplayKeys: ["A", "B"]
+            ),
+            "A"
+        )
+    }
+
+    func testSpaceSwitchTargetIgnoresDisabledDisplayInMultiDisplayMode() {
+        XCTAssertEqual(
+            TaskbarDisplaySet.spaceSwitchTarget(
+                displayUUID: "C",
+                placement: .allScreensPerDisplay,
+                unitKeys: ["A", "B"]
+            ),
+            .ignore
+        )
+        XCTAssertEqual(
+            TaskbarDisplaySet.spaceSwitchTarget(
+                displayUUID: "B",
+                placement: .allScreens,
+                unitKeys: ["A", "B"]
+            ),
+            .unit(key: "B")
+        )
+    }
+
+    func testSpaceSwitchTargetPreservesSingleUnitFallbackInSingleScreenMode() {
+        XCTAssertEqual(
+            TaskbarDisplaySet.spaceSwitchTarget(
+                displayUUID: "C",
+                placement: .followMouse,
+                unitKeys: [nil]
+            ),
+            .singleUnitFallback
+        )
+        XCTAssertEqual(
+            TaskbarDisplaySet.spaceSwitchTarget(
+                displayUUID: "C",
+                placement: .pinned(PinnedScreenSelection(uuid: "A", name: "Built-in")),
+                unitKeys: [nil]
+            ),
+            .singleUnitFallback
+        )
+    }
 }

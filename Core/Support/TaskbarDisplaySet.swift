@@ -46,4 +46,40 @@ enum TaskbarDisplaySet {
             excludedMultiDisplayKeys: excludedMultiDisplayKeys
         )
     }
+
+    static func fallbackDisplayUUID(
+        connectedKeys: [String],
+        primaryUUID: String?,
+        excludedMultiDisplayKeys: Set<String>
+    ) -> String? {
+        let activeKeys = activeDisplayKeys(
+            connectedKeys: connectedKeys,
+            excludedMultiDisplayKeys: excludedMultiDisplayKeys
+        )
+        let activeSet = Set(activeKeys)
+        if let primaryUUID, activeSet.contains(primaryUUID) {
+            return primaryUUID
+        }
+        return activeKeys.first ?? primaryUUID
+    }
+
+    enum SpaceSwitchTarget: Equatable {
+        case unit(key: String)
+        case singleUnitFallback
+        case ignore
+    }
+
+    static func spaceSwitchTarget(
+        displayUUID: String,
+        placement: TaskbarScreenPlacement,
+        unitKeys: [String?]
+    ) -> SpaceSwitchTarget {
+        if unitKeys.contains(where: { $0 == displayUUID }) {
+            return .unit(key: displayUUID)
+        }
+        if placement.showsOnEveryDisplay && unitKeys.contains(where: { $0 != nil }) {
+            return .ignore
+        }
+        return .singleUnitFallback
+    }
 }

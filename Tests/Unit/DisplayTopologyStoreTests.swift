@@ -45,4 +45,31 @@ final class DisplayTopologyStoreTests: XCTestCase {
             attributionTable: table
         )
     }
+
+    func testMultiDisplayRoutingUpdatesOnExclusionAndTopologyChanges() {
+        let dA = WindowDisplayAttribution.Display(uuid: "A", cgFrame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        let dB = WindowDisplayAttribution.Display(uuid: "B", cgFrame: CGRect(x: 100, y: 0, width: 100, height: 100))
+        let dC = WindowDisplayAttribution.Display(uuid: "C", cgFrame: CGRect(x: 200, y: 0, width: 100, height: 100))
+        let snapABC = ScreenTopologySnapshot(
+            physicalDisplayCount: 3,
+            identifiedDisplayUUIDs: ["A", "B", "C"],
+            attributionTable: WindowDisplayAttribution.Table(displays: [dA, dB, dC], primaryUUID: "A")
+        )
+        let store = DisplayTopologyStore(initialSnapshot: snapABC)
+        XCTAssertEqual(store.activeMultiDisplayUUIDs, ["A", "B", "C"])
+        XCTAssertEqual(store.fallbackMultiDisplayUUID, "A")
+
+        store.updateMultiDisplayExclusions(["A"])
+        XCTAssertEqual(store.activeMultiDisplayUUIDs, ["B", "C"])
+        XCTAssertEqual(store.fallbackMultiDisplayUUID, "B")
+
+        let snapAC = ScreenTopologySnapshot(
+            physicalDisplayCount: 2,
+            identifiedDisplayUUIDs: ["A", "C"],
+            attributionTable: WindowDisplayAttribution.Table(displays: [dA, dC], primaryUUID: "A")
+        )
+        store.apply(snapAC)
+        XCTAssertEqual(store.activeMultiDisplayUUIDs, ["C"])
+        XCTAssertEqual(store.fallbackMultiDisplayUUID, "C")
+    }
 }
