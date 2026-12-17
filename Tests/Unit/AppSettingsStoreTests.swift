@@ -1858,6 +1858,48 @@ final class AppSettingsStoreTests: XCTestCase {
         XCTAssertEqual(store.multiDisplayExcludedDisplayUUIDs, ["B"])
     }
 
+    func testToggleTaskbarScreenTransitionsBetweenFollowPinnedAndMultiDisplayPreservingMode() {
+        let defaults = makeDefaults()
+        let store = AppSettingsStore(defaults: defaults)
+        let screens = [
+            (uuid: "A", title: "Built-in"),
+            (uuid: "B", title: "LG"),
+            (uuid: "C", title: "Dell"),
+        ]
+        XCTAssertEqual(store.taskbarScreenPlacement, .followMouse)
+        XCTAssertEqual(store.lastMultiDisplayMode, .allScreensPerDisplay)
+
+        // 跟随 → 选一块屏 → 固定单屏
+        store.toggleTaskbarScreen(uuid: "A", name: "Built-in", connectedScreens: screens)
+        XCTAssertEqual(store.taskbarScreenPlacement, .pinned(PinnedScreenSelection(uuid: "A", name: "Built-in")))
+
+        // 再点唯一固定的 A → 保持不变
+        store.toggleTaskbarScreen(uuid: "A", name: "Built-in", connectedScreens: screens)
+        XCTAssertEqual(store.taskbarScreenPlacement, .pinned(PinnedScreenSelection(uuid: "A", name: "Built-in")))
+
+        // 再选 C → 进入多屏（沿用 lastMultiDisplayMode = .allScreensPerDisplay），只启用 A、C
+        store.toggleTaskbarScreen(uuid: "C", name: "Dell", connectedScreens: screens)
+        XCTAssertEqual(store.taskbarScreenPlacement, .allScreensPerDisplay)
+        XCTAssertEqual(store.multiDisplayExcludedDisplayUUIDs, ["B"])
+
+        // 切换多屏方式为镜像栏并持久化 lastMultiDisplayMode
+        store.setTaskbarScreenPlacement(.allScreens)
+        XCTAssertEqual(store.lastMultiDisplayMode, .allScreens)
+        XCTAssertEqual(AppSettingsStore(defaults: defaults).lastMultiDisplayMode, .allScreens)
+
+        // 取消勾选 A → 只剩 C，自动回落为固定单屏 C
+        store.toggleTaskbarScreen(uuid: "A", name: "Built-in", connectedScreens: screens)
+        XCTAssertEqual(store.taskbarScreenPlacement, .pinned(PinnedScreenSelection(uuid: "C", name: "Dell")))
+        XCTAssertEqual(store.lastMultiDisplayMode, .allScreens)
+
+        // 切回跟随再重选两块屏 → 仍沿用上次的镜像栏
+        store.setTaskbarScreenPlacement(.followMouse)
+        store.toggleTaskbarScreen(uuid: "A", name: "Built-in", connectedScreens: screens)
+        store.toggleTaskbarScreen(uuid: "B", name: "LG", connectedScreens: screens)
+        XCTAssertEqual(store.taskbarScreenPlacement, .allScreens)
+        XCTAssertEqual(store.multiDisplayExcludedDisplayUUIDs, ["C"])
+    }
+
     private func makeDefaults() -> UserDefaults {
         let suiteName = "com.tungsten.edge.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

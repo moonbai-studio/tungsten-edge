@@ -132,17 +132,32 @@ final class TaskbarScreenPlacementTests: XCTestCase {
             presentation.items.map(\.selection),
             [.followMouse, .screen(uuid: "A"), .screen(uuid: "B"), .allScreens, .allScreensPerDisplay]
         )
-        XCTAssertEqual(presentation.items.filter(\.isChecked).count, 1)
+        XCTAssertFalse(presentation.items[1].isChecked)
+        XCTAssertFalse(presentation.items[2].isChecked)
+        // Group 2 shows remembered multi-display mode checked but disabled while in followMouse.
+        XCTAssertFalse(presentation.items[3].isEnabled)
+        XCTAssertFalse(presentation.items[4].isEnabled)
+        XCTAssertTrue(presentation.items[4].isChecked)
     }
 
-    func testPinnedScreenIsTheOnlyCheckedItem() {
+    func testPinnedScreenIsCheckedAndDisabledAsLastFixedScreen() {
         let presentation = TaskbarScreenMenuPresentation(
             placement: .pinned(PinnedScreenSelection(uuid: "B", name: "LG HDR 4K")),
-            connectedScreens: screens
+            connectedScreens: screens,
+            lastMultiDisplayMode: .allScreens
         )
         XCTAssertEqual(presentation.items.count, 5)
         XCTAssertFalse(presentation.items[0].isChecked)
-        XCTAssertEqual(presentation.items.filter(\.isChecked).map(\.selection), [.screen(uuid: "B")])
+        XCTAssertTrue(presentation.items[0].isEnabled)
+        XCTAssertFalse(presentation.items[1].isChecked)
+        XCTAssertTrue(presentation.items[1].isEnabled)
+        XCTAssertTrue(presentation.items[2].isChecked)
+        XCTAssertFalse(presentation.items[2].isEnabled)
+        // Group 2 keeps lastMultiDisplayMode checked, disabled when only 1 display is selected.
+        XCTAssertTrue(presentation.items[3].isChecked)
+        XCTAssertFalse(presentation.items[3].isEnabled)
+        XCTAssertFalse(presentation.items[4].isChecked)
+        XCTAssertFalse(presentation.items[4].isEnabled)
     }
 
     /// 固定的屏此刻不在场：末尾补一项且保持选中，选择不丢。
@@ -152,25 +167,22 @@ final class TaskbarScreenPlacementTests: XCTestCase {
             connectedScreens: screens
         )
         XCTAssertEqual(presentation.items.count, 6)
-        // The disconnected pinned row follows the present screens, still inside the 单屏模式 group.
         XCTAssertEqual(presentation.items[3].selection, .screen(uuid: "Z"))
-        XCTAssertEqual(presentation.items.filter(\.isChecked).map(\.selection), [.screen(uuid: "Z")])
-        // 文案随语言变，只锁住那块屏的名字被带进了标题。
-        XCTAssertTrue(presentation.items[3].title.contains("Dell U2720Q") == true)
+        XCTAssertTrue(presentation.items[3].isChecked)
+        XCTAssertFalse(presentation.items[3].isEnabled)
+        XCTAssertTrue(presentation.items[3].title.contains("Dell U2720Q"))
     }
 
-    /// Screen rows read "Pinned to <name>" (固定在 <name>); the disconnected row wraps the "(disconnected)" name the same way.
-    func testScreenRowsCarryThePinnedPrefix() {
+    func testScreenRowsShowPlainDisplayNamesWithoutPinnedPrefix() {
         let presentation = TaskbarScreenMenuPresentation(
             placement: .pinned(PinnedScreenSelection(uuid: "Z", name: "Dell U2720Q")),
             connectedScreens: screens
         )
-        let pinnedFormat = String(localized: "Pinned to %@")
-        XCTAssertEqual(presentation.items[1].title, String(format: pinnedFormat, "内建显示器"))
-        XCTAssertEqual(presentation.items[2].title, String(format: pinnedFormat, "LG HDR 4K"))
+        XCTAssertEqual(presentation.items[1].title, "内建显示器")
+        XCTAssertEqual(presentation.items[2].title, "LG HDR 4K")
         XCTAssertEqual(
             presentation.items[3].title,
-            String(format: pinnedFormat, String(format: String(localized: "%@ (disconnected)"), "Dell U2720Q"))
+            String(format: String(localized: "%@ (disconnected)"), "Dell U2720Q")
         )
     }
 
@@ -181,57 +193,41 @@ final class TaskbarScreenPlacementTests: XCTestCase {
         XCTAssertEqual(presentation.items.dropFirst().compactMap(\.hint), [])
     }
 
-    /// The hint aligns after this prefix, so it must really be what the 固定在 rows start with.
-    func testPinnedTitlePrefixIsTheStartOfEveryScreenRow() {
-        let presentation = TaskbarScreenMenuPresentation(placement: .followMouse, connectedScreens: screens)
-        let prefix = TaskbarScreenMenuPresentation.pinnedTitlePrefix
-        XCTAssertFalse(prefix.isEmpty)
-        XCTAssertEqual(presentation.items[1].title, prefix + "内建显示器")
-        XCTAssertEqual(presentation.items[2].title, prefix + "LG HDR 4K")
+    func testMultiDisplayChecksActiveScreensAndEnablesModeGroup() {
+        let threeScreens = screens + [(uuid: "C", title: "Dell U2720Q")]
+        let presentation = TaskbarScreenMenuPresentation(
+            placement: .allScreens,
+            connectedScreens: threeScreens,
+            excludedMultiDisplayUUIDs: ["B"]
+        )
+        XCTAssertEqual(
+            presentation.items.map { ($0.selection.token, $0.isChecked, $0.isEnabled) }.map { "\($0.0):\($0.1):\($0.2)" },
+            [
+                "followMouse:false:true",
+                "screen:A:true:true",
+                "screen:B:false:true",
+                "screen:C:true:true",
+                "allScreens:true:true",
+                "allScreensPerDisplay:false:true",
+            ]
+        )
     }
 
-    // MARK: - ③④ 所有屏幕档（2026-09-02）
-
-    func testAllScreensIsTheOnlyCheckedItemAndSitsAfterScreens() {
-        let presentation = TaskbarScreenMenuPresentation(placement: .allScreens, connectedScreens: screens)
-        let modeItems = presentation.items.filter {
-            if case .multiDisplayScreen = $0.selection { return false }
-            return true
-        }
-        XCTAssertEqual(modeItems.filter(\.isChecked).map(\.selection), [.allScreens])
-        // 顺序：跟随鼠标 / 各屏 / 所有屏幕 / 所有屏幕（各屏只显示本屏窗口）。
-        XCTAssertEqual(modeItems.map(\.selection).suffix(2), [.allScreens, .allScreensPerDisplay])
-    }
-
-    /// 开着「所有屏幕」拔到只剩一块屏：整行必须还在，否则切不回「跟随鼠标」。
+    /// 开着「所有屏幕」拔到只剩一块屏：整行必须还在，否则切不回「跟随鼠标」，且多屏模式组禁用。
     func testMenuVisibleWithSingleScreenWhileAllScreens() {
         let presentation = TaskbarScreenMenuPresentation(
             placement: .allScreens,
             connectedScreens: [(uuid: "A", title: "内建显示器")]
         )
         XCTAssertFalse(presentation.isHidden)
-        XCTAssertFalse(presentation.items.contains {
-            if case .multiDisplayScreen = $0.selection { return true }
-            return false
-        })
+        XCTAssertEqual(presentation.items.count, 4)
+        XCTAssertTrue(presentation.items[1].isChecked)
+        XCTAssertFalse(presentation.items[1].isEnabled)
+        XCTAssertFalse(presentation.items[2].isEnabled)
+        XCTAssertFalse(presentation.items[3].isEnabled)
     }
 
-    /// ④ 行恒在（2026-09-02 随里程碑二上线），只有选中它时才打勾。
-    func testPerDisplayRowAlwaysPresentCheckedOnlyWhenSelected() {
-        let plain = TaskbarScreenMenuPresentation(placement: .followMouse, connectedScreens: screens)
-        XCTAssertEqual(plain.items.last?.selection, .allScreensPerDisplay)
-        XCTAssertEqual(plain.items.filter(\.isChecked).map(\.selection), [.followMouse])
-        let selected = TaskbarScreenMenuPresentation(placement: .allScreensPerDisplay, connectedScreens: screens)
-        let selectedModeItems = selected.items.filter {
-            if case .multiDisplayScreen = $0.selection { return false }
-            return true
-        }
-        XCTAssertEqual(selectedModeItems.filter(\.isChecked).map(\.selection), [.allScreensPerDisplay])
-    }
-
-    /// Two groups with dimmed headers: 单屏模式 (hover-to-switch / each screen / a disconnected pinned row), then 多屏模式 (③④).
     func testRowsSplitIntoTwoTitledGroups() {
-        typealias Row = TaskbarScreenMenuPresentation.Row
         let presentation = TaskbarScreenMenuPresentation(
             placement: .pinned(PinnedScreenSelection(uuid: "Z", name: "Dell U2720Q")),
             connectedScreens: screens
@@ -267,26 +263,5 @@ final class TaskbarScreenPlacementTests: XCTestCase {
         XCTAssertNil(Selection(token: "garbage"))
         XCTAssertEqual(Selection.screen(uuid: "A").screenUUID, "A")
         XCTAssertNil(Selection.allScreens.screenUUID)
-    }
-
-    func testMultiDisplayModeIncludesDisplaySelectionRows() {
-        let presentation = TaskbarScreenMenuPresentation(
-            placement: .allScreensPerDisplay,
-            connectedScreens: screens,
-            excludedMultiDisplayUUIDs: ["B"]
-        )
-        let multiItems = presentation.items.filter {
-            if case .multiDisplayScreen = $0.selection { return true }
-            return false
-        }
-        XCTAssertEqual(multiItems.map(\.selection), [.multiDisplayScreen(uuid: "A"), .multiDisplayScreen(uuid: "B")])
-        XCTAssertEqual(multiItems.map(\.isChecked), [true, false])
-    }
-
-    func testMultiDisplayScreenTokenRoundTrips() {
-        typealias Selection = TaskbarScreenMenuPresentation.Selection
-        let sel = Selection.multiDisplayScreen(uuid: "37D8832A-2D66-02CA-B9F7-8F30A301B230")
-        XCTAssertEqual(Selection(token: sel.token), sel)
-        XCTAssertNil(Selection(token: "multiDisplayScreen:"))
     }
 }

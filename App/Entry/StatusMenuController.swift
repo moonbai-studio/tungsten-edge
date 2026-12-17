@@ -437,7 +437,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         let presentation = TaskbarScreenMenuPresentation(
             placement: store.taskbarScreenPlacement,
             connectedScreens: connectedScreensCache,
-            excludedMultiDisplayUUIDs: store.multiDisplayExcludedDisplayUUIDs
+            excludedMultiDisplayUUIDs: store.multiDisplayExcludedDisplayUUIDs,
+            lastMultiDisplayMode: store.lastMultiDisplayMode
         )
         taskbarScreenItem.isHidden = presentation.isHidden
         taskbarScreenSeparator.isHidden = presentation.isHidden
@@ -445,10 +446,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             applyTaskbarScreenItemTitle()
         }
         taskbarScreenMenu.removeAllItems()
-        let checkedMultiDisplayCount = presentation.items.filter {
-            if case .multiDisplayScreen = $0.selection { return $0.isChecked }
-            return false
-        }.count
         for row in presentation.rows {
             switch row {
             case .header(let title):
@@ -470,9 +467,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
                 // `AppMenuFragments.swift` 只编进 app target，本文件在测试 target 也编译。
                 menuItem.representedObject = item.selection.token
                 menuItem.state = item.isChecked ? .on : .off
-                if case .multiDisplayScreen = item.selection {
-                    menuItem.isEnabled = !item.isChecked || checkedMultiDisplayCount > 1
-                }
+                menuItem.isEnabled = item.isEnabled
                 // Options sit one step in from their group header.
                 menuItem.indentationLevel = 1
                 // Same line, not `NSMenuItem.subtitle`: a subtitle makes the row taller than its siblings.
@@ -480,7 +475,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
                     menuItem.attributedTitle = Self.titleWithHint(
                         item.title,
                         hint,
-                        alignedAfter: TaskbarScreenMenuPresentation.pinnedTitlePrefix
+                        alignedAfter: item.title
                     )
                 }
                 taskbarScreenMenu.addItem(menuItem)
@@ -719,17 +714,16 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             store.setTaskbarScreenPlacement(.allScreens)
         case .allScreensPerDisplay:
             store.setTaskbarScreenPlacement(.allScreensPerDisplay)
-        case .multiDisplayScreen(let uuid):
-            store.toggleMultiDisplayScreen(
-                uuid: uuid,
-                connectedUUIDs: connectedScreensCache.map(\.uuid)
-            )
         case .screen(let uuid):
             // name 只是展示快照：在场屏取去重后的展示名；重选那块断开的屏时沿用旧快照。
             let name = connectedScreensCache.first(where: { $0.uuid == uuid })?.title
                 ?? store.taskbarScreenPlacement.pinnedSelection?.name
                 ?? ""
-            store.setTaskbarScreenPlacement(.pinned(PinnedScreenSelection(uuid: uuid, name: name)))
+            store.toggleTaskbarScreen(
+                uuid: uuid,
+                name: name,
+                connectedScreens: connectedScreensCache
+            )
         }
     }
 

@@ -148,6 +148,8 @@ final class AppSettingsStore: ObservableObject {
     @Published private(set) var taskbarScreenPlacement: TaskbarScreenPlacement
     /// 多屏模式下用户选择不展示任务条的屏幕 UUID 集合（空集合 = 所有在场屏都展示）。
     @Published private(set) var multiDisplayExcludedDisplayUUIDs: Set<String>
+    /// 最近一次使用的多屏显示方式（镜像栏 / 每屏独立栏），从跟随或单屏切入多屏时沿用。
+    @Published private(set) var lastMultiDisplayMode: TaskbarScreenMode
     /// 这台机器上已经成功提交过邮箱订阅。只用来把设置里那段订阅区块收起来，
     /// 免得已经留过邮箱的人被同一段话反复看见。**不是**「是否为原始用户」的凭据——
     /// 那个凭据是 `InstallationRecord` 的首装时间戳，以及服务端那份名单。
@@ -248,6 +250,15 @@ final class AppSettingsStore: ObservableObject {
         }
         let storedExcluded = defaults.stringArray(forKey: Keys.multiDisplayExcludedDisplayUUIDs) ?? []
         multiDisplayExcludedDisplayUUIDs = Set(storedExcluded.filter { !$0.isEmpty })
+        if let rawLastMulti = defaults.string(forKey: Keys.lastMultiDisplayMode),
+           let parsedLastMulti = TaskbarScreenMode(rawValue: rawLastMulti),
+           parsedLastMulti == .allScreens || parsedLastMulti == .allScreensPerDisplay {
+            lastMultiDisplayMode = parsedLastMulti
+        } else if defaults.string(forKey: Keys.taskbarScreenMode) == TaskbarScreenMode.allScreens.rawValue {
+            lastMultiDisplayMode = .allScreens
+        } else {
+            lastMultiDisplayMode = .allScreensPerDisplay
+        }
         // Bar height: the new key wins; a user upgrading from the four-tier releases carries only
         // the legacy `dockSize` string, which is mapped once (the legacy key is read here and
         // never written or removed, so a rollback still finds it). Corrupt values fall back to
@@ -364,6 +375,12 @@ final class AppSettingsStore: ObservableObject {
 
     func setTaskbarScreenPlacement(_ value: TaskbarScreenPlacement) {
         consumeTaskbarPerDisplaySeedIfPresent()
+        if value == .allScreens || value == .allScreensPerDisplay {
+            if lastMultiDisplayMode != value.mode {
+                lastMultiDisplayMode = value.mode
+                defaults.set(value.mode.rawValue, forKey: Keys.lastMultiDisplayMode)
+            }
+        }
         guard taskbarScreenPlacement != value else { return }
         taskbarScreenPlacement = value
         defaults.set(value.mode.rawValue, forKey: Keys.taskbarScreenMode)
@@ -373,8 +390,65 @@ final class AppSettingsStore: ObservableObject {
                 forKey: Keys.taskbarScreenPinned
             )
         }
-        // 切回 followMouse 时**保留** pinned 字典不删（remembered 惯例，
-        // 同 lastEnabledEdgeAutoHideDelay 的精神：再切回固定档时还记得上次选的屏）。
+        // 切回 followMouse 时**保留** pinned 字典与 lastMultiDisplayMode 不删（remembered 惯例，
+        // 同 lastEnabledEdgeAutoHideDelay 的精神：再切回固定档或多屏档时还记得上次选择）。
+    }
+
+    /// 统一在「显示屏幕」菜单中点击一块屏幕：
+    /// - 跟随模式下点选一块屏 → 固定到该单屏；
+    /// - 固定单屏下点选另一块在场屏 → 进入多屏模式（沿用 lastMultiDisplayMode），仅保留这两块屏；
+    /// - 多屏模式下取消勾选若只剩一块在场屏 → 回落为固定该单屏；至少保留一块固定屏。
+    func toggleTaskbarScreen(
+        uuid: String,
+        name: String,
+        connectedScreens: [(uuid: String, title: String)]
+    ) {
+        guard !uuid.isEmpty else { return }
+        let connectedUUIDs = connectedScreens.map(\.uuid)
+        let multiPlacement: TaskbarScreenPlacement = lastMultiDisplayMode == .allScreens
+            ? .allScreens
+            : .allScreensPerDisplay
+        switch taskbarScreenPlacement {
+        case .followMouse:
+            setTaskbarScreenPlacement(.pinned(PinnedScreenSelection(uuid: uuid, name: name)))
+        case .pinned(let current):
+            guard current.uuid != uuid else { return }
+            let selected = Set(connectedUUIDs).intersection([current.uuid, uuid])
+            if selected.count >= 2 {
+                var updated = multiDisplayExcludedDisplayUUIDs
+                for connectedUUID in connectedUUIDs {
+                    if selected.contains(connectedUUID) {
+                        updated.remove(connectedUUID)
+                    } else {
+                        updated.insert(connectedUUID)
+                    }
+                }
+                if updated != multiDisplayExcludedDisplayUUIDs {
+                    multiDisplayExcludedDisplayUUIDs = updated
+                    defaults.set(updated.sorted(), forKey: Keys.multiDisplayExcludedDisplayUUIDs)
+                }
+                setTaskbarScreenPlacement(multiPlacement)
+            } else {
+                setTaskbarScreenPlacement(.pinned(PinnedScreenSelection(uuid: uuid, name: name)))
+            }
+        case .allScreens, .allScreensPerDisplay:
+            let activeUUIDs = TaskbarDisplaySet.activeDisplayKeys(
+                connectedKeys: connectedUUIDs,
+                excludedMultiDisplayKeys: multiDisplayExcludedDisplayUUIDs
+            )
+            if activeUUIDs.contains(uuid) {
+                let remaining = activeUUIDs.filter { $0 != uuid }
+                guard !remaining.isEmpty else { return }
+                if remaining.count == 1, let onlyUUID = remaining.first {
+                    let onlyName = connectedScreens.first(where: { $0.uuid == onlyUUID })?.title ?? ""
+                    setTaskbarScreenPlacement(.pinned(PinnedScreenSelection(uuid: onlyUUID, name: onlyName)))
+                } else {
+                    setMultiDisplayScreenEnabled(uuid, enabled: false, connectedUUIDs: connectedUUIDs)
+                }
+            } else {
+                setMultiDisplayScreenEnabled(uuid, enabled: true, connectedUUIDs: connectedUUIDs)
+            }
+        }
     }
 
     func setMultiDisplayScreenEnabled(_ uuid: String, enabled: Bool, connectedUUIDs: [String] = []) {
@@ -686,6 +760,8 @@ private enum Keys {
     static let taskbarScreenPinned = "com.tungsten.edge.taskbarScreen.pinned"
     /// 多屏模式下不展示任务条的屏幕 UUID 数组。缺键 = 全部屏幕都展示。
     static let multiDisplayExcludedDisplayUUIDs = "com.tungsten.edge.taskbarScreen.multiDisplayExcludedUUIDs"
+    /// 最近一次选择的多屏模式（allScreens / allScreensPerDisplay）。
+    static let lastMultiDisplayMode = "com.tungsten.edge.taskbarScreen.lastMultiDisplayMode"
     /// A fresh install waiting to first see multiple displays. Missing key = existing user,
     /// false = already consumed.
     static let taskbarScreenPerDisplaySeedPending = "com.tungsten.edge.taskbarScreen.perDisplaySeedPending"

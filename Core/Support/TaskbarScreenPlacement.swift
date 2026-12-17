@@ -119,10 +119,8 @@ struct TaskbarScreenMenuPresentation {
         case screen(uuid: String)
         case allScreens
         case allScreensPerDisplay
-        case multiDisplayScreen(uuid: String)
 
         private static let screenPrefix = "screen:"
-        private static let multiDisplayScreenPrefix = "multiDisplayScreen:"
 
         var token: String {
             switch self {
@@ -130,7 +128,6 @@ struct TaskbarScreenMenuPresentation {
             case .allScreens: return "allScreens"
             case .allScreensPerDisplay: return "allScreensPerDisplay"
             case .screen(let uuid): return Self.screenPrefix + uuid
-            case .multiDisplayScreen(let uuid): return Self.multiDisplayScreenPrefix + uuid
             }
         }
 
@@ -140,17 +137,10 @@ struct TaskbarScreenMenuPresentation {
             case "allScreens": self = .allScreens
             case "allScreensPerDisplay": self = .allScreensPerDisplay
             default:
-                if token.hasPrefix(Self.screenPrefix) {
-                    let uuid = String(token.dropFirst(Self.screenPrefix.count))
-                    guard !uuid.isEmpty else { return nil }
-                    self = .screen(uuid: uuid)
-                } else if token.hasPrefix(Self.multiDisplayScreenPrefix) {
-                    let uuid = String(token.dropFirst(Self.multiDisplayScreenPrefix.count))
-                    guard !uuid.isEmpty else { return nil }
-                    self = .multiDisplayScreen(uuid: uuid)
-                } else {
-                    return nil
-                }
+                guard token.hasPrefix(Self.screenPrefix) else { return nil }
+                let uuid = String(token.dropFirst(Self.screenPrefix.count))
+                guard !uuid.isEmpty else { return nil }
+                self = .screen(uuid: uuid)
             }
         }
 
@@ -168,19 +158,28 @@ struct TaskbarScreenMenuPresentation {
         /// trigger (the bar moves only after the pointer dwells on a screen's bottom edge).
         let hint: String?
         let isChecked: Bool
+        let isEnabled: Bool
+
+        init(
+            selection: Selection,
+            title: String,
+            hint: String?,
+            isChecked: Bool,
+            isEnabled: Bool = true
+        ) {
+            self.selection = selection
+            self.title = title
+            self.hint = hint
+            self.isChecked = isChecked
+            self.isEnabled = isEnabled
+        }
     }
 
-    /// 子菜单的一行：灰色组标题（不可点）/ 分隔线 / 可选项。两组 + 组标题是 owner 2026-09-02 定的形态
-    ///（五行平铺时「所有屏幕」和「所有屏幕，各屏只显示本屏窗口」两行意义不清）。
+    /// 子菜单的一行：灰色组标题（不可点）/ 分隔线 / 可选项。
     enum Row: Equatable {
         case header(String)
         case separator
         case option(Item)
-    }
-
-    /// Everything before the screen name on a 固定在 row. 跟随栏's hint is aligned to start after it.
-    static var pinnedTitlePrefix: String {
-        String(format: String(localized: "Pinned to %@"), "")
     }
 
     /// 整行（连同子菜单）不显示。
@@ -197,76 +196,100 @@ struct TaskbarScreenMenuPresentation {
     /// - Parameters:
     ///   - connectedScreens: 当前在场的屏，`title` 已去重（`displayTitles`）。
     ///   - excludedMultiDisplayUUIDs: 多屏模式下用户取消勾选的屏 UUID 集合。
+    ///   - lastMultiDisplayMode: 最近一次选择的多屏方式（镜像栏 / 每屏独立栏）。
     init(
         placement: TaskbarScreenPlacement,
         connectedScreens: [(uuid: String, title: String)],
-        excludedMultiDisplayUUIDs: Set<String> = []
+        excludedMultiDisplayUUIDs: Set<String> = [],
+        lastMultiDisplayMode: TaskbarScreenMode = .allScreensPerDisplay
     ) {
         let pinned = placement.pinnedSelection
         // 只有一块屏**且**当前既不是固定档也不是所有屏档才隐藏。少了后半句会出死角：
         // 固定到外接屏后把它拔掉 / 开着「所有屏幕」拔到只剩一块，整行消失 → 再也切不回「跟随鼠标」。
         isHidden = connectedScreens.count < 2 && pinned == nil && !placement.showsOnEveryDisplay
 
-        // Group 1 — single-display mode: hover-to-switch, or pinned to one screen.
+        let activeMultiUUIDs: Set<String>
+        if placement.showsOnEveryDisplay {
+            activeMultiUUIDs = Set(TaskbarDisplaySet.activeDisplayKeys(
+                connectedKeys: connectedScreens.map(\.uuid),
+                excludedMultiDisplayKeys: excludedMultiDisplayUUIDs
+            ))
+        } else {
+            activeMultiUUIDs = []
+        }
+
+        let checkedConnectedCount: Int
+        switch placement {
+        case .followMouse:
+            checkedConnectedCount = 0
+        case .pinned(let selection):
+            checkedConnectedCount = connectedScreens.contains(where: { $0.uuid == selection.uuid }) ? 1 : 0
+        case .allScreens, .allScreensPerDisplay:
+            checkedConnectedCount = activeMultiUUIDs.count
+        }
+
+        // Group 1 — Displays: Follow mouse (exclusive) + connected screens (1 = pinned, ≥2 = multi-display).
         var rows: [Row] = [
-            .header(String(localized: "Single-display mode")),
+            .header(String(localized: "Displays")),
             .option(Item(
                 selection: .followMouse,
                 title: String(localized: "Follows the pointer"),
                 hint: String(localized: "Hover a screen's bottom edge to switch"),
-                isChecked: placement == .followMouse
+                isChecked: placement == .followMouse,
+                isEnabled: true
             ))
         ]
         rows += connectedScreens.map { screen in
-            .option(Item(
+            let checked: Bool
+            switch placement {
+            case .followMouse:
+                checked = false
+            case .pinned(let selection):
+                checked = selection.uuid == screen.uuid
+            case .allScreens, .allScreensPerDisplay:
+                checked = activeMultiUUIDs.contains(screen.uuid)
+            }
+            let enabled = !checked || checkedConnectedCount > 1
+            return .option(Item(
                 selection: .screen(uuid: screen.uuid),
-                title: String(format: String(localized: "Pinned to %@"), screen.title),
+                title: screen.title,
                 hint: nil,
-                isChecked: pinned?.uuid == screen.uuid
+                isChecked: checked,
+                isEnabled: enabled
             ))
         }
-        // 固定的屏此刻不在场：第一组末尾补一项「固定在 XX（未连接）」并保持选中——选择不丢，接回自动生效。
+        // 固定的屏此刻不在场：第一组末尾补一项「XX（未连接）」并保持选中——选择不丢，接回自动生效。
         if let pinned, !connectedScreens.contains(where: { $0.uuid == pinned.uuid }) {
             rows.append(.option(Item(
                 selection: .screen(uuid: pinned.uuid),
-                title: String(
-                    format: String(localized: "Pinned to %@"),
-                    String(format: String(localized: "%@ (disconnected)"), pinned.name)
-                ),
+                title: String(format: String(localized: "%@ (disconnected)"), pinned.name),
                 hint: nil,
-                isChecked: true
+                isChecked: true,
+                isEnabled: false
             )))
         }
-        // Group 2 — multi-display mode: ③ same content everywhere / ④ each bar lists only its own screen.
+
+        // Group 2 — Multi-display mode: enabled only when ≥2 displays are selected.
+        let multiDisplayActive = placement.showsOnEveryDisplay && checkedConnectedCount >= 2
+        let effectiveMultiMode: TaskbarScreenMode = placement.showsOnEveryDisplay
+            ? placement.mode
+            : (lastMultiDisplayMode == .allScreens ? .allScreens : .allScreensPerDisplay)
         rows.append(.separator)
         rows.append(.header(String(localized: "Multi-display mode")))
         rows.append(.option(Item(
             selection: .allScreens,
             title: String(localized: "Mirrored bars"),
             hint: nil,
-            isChecked: placement == .allScreens
+            isChecked: effectiveMultiMode == .allScreens,
+            isEnabled: multiDisplayActive
         )))
         rows.append(.option(Item(
             selection: .allScreensPerDisplay,
             title: String(localized: "Separate bar per display"),
             hint: nil,
-            isChecked: placement == .allScreensPerDisplay
+            isChecked: effectiveMultiMode == .allScreensPerDisplay,
+            isEnabled: multiDisplayActive
         )))
-        if placement.showsOnEveryDisplay, connectedScreens.count >= 2 {
-            let activeUUIDs = Set(TaskbarDisplaySet.activeDisplayKeys(
-                connectedKeys: connectedScreens.map(\.uuid),
-                excludedMultiDisplayKeys: excludedMultiDisplayUUIDs
-            ))
-            rows.append(.header(String(localized: "Show on displays")))
-            rows += connectedScreens.map { screen in
-                .option(Item(
-                    selection: .multiDisplayScreen(uuid: screen.uuid),
-                    title: screen.title,
-                    hint: nil,
-                    isChecked: activeUUIDs.contains(screen.uuid)
-                ))
-            }
-        }
         self.rows = rows
     }
 }
