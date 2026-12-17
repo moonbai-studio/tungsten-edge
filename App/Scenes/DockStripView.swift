@@ -1111,6 +1111,7 @@ struct DockStripView: View {
                                                           item: item, visualKind: .stripChip,
                                                           canExternalDrop: DragController.canStash(item))
                                 dragController.beginDrag(payload: payload, stripSurfaceID: stripSurfaceID,
+                                                         stripDisplayUUID: displayUUID,
                                                          startScreenLocation: NSEvent.mouseLocation,
                                                          grabOffset: grab,
                                                          sourceScreenRect: slot.map(stripFrameToScreen) ?? .zero,
@@ -1158,6 +1159,7 @@ struct DockStripView: View {
                                                       visualKind: .messagingIcon,
                                                       canExternalDrop: true)
                             dragController.beginDrag(payload: payload, stripSurfaceID: stripSurfaceID,
+                                                         stripDisplayUUID: displayUUID,
                                                      startScreenLocation: NSEvent.mouseLocation,
                                                      grabOffset: grab,
                                                      sourceScreenRect: slot.map(stripFrameToScreen) ?? .zero,
@@ -1200,6 +1202,7 @@ struct DockStripView: View {
                                                           visualKind: .keptAppIcon,
                                                           canExternalDrop: true)
                                 dragController.beginDrag(payload: payload, stripSurfaceID: stripSurfaceID,
+                                                         stripDisplayUUID: displayUUID,
                                                          startScreenLocation: NSEvent.mouseLocation,
                                                          grabOffset: grab,
                                                          sourceScreenRect: slot.map(stripFrameToScreen) ?? .zero,
@@ -1252,6 +1255,7 @@ struct DockStripView: View {
                                                           visualKind: .folderChip,
                                                           canExternalDrop: false)
                                 dragController.beginDrag(payload: payload, stripSurfaceID: stripSurfaceID,
+                                                         stripDisplayUUID: displayUUID,
                                                          startScreenLocation: NSEvent.mouseLocation,
                                                          grabOffset: grab,
                                                          sourceScreenRect: slot.map(stripFrameToScreen) ?? .zero,

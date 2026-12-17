@@ -290,6 +290,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         // 一旦混进与任务条无关的行，读者就只能靠文案自己猜它归谁管了。
         // `taskbarScreenItem` 的显隐仍只在 `prepareMenuForPresentation` 翻转
         //（菜单在屏时增删行会让任务条弹出路径的锚点漂移）。
+        taskbarScreenMenu.autoenablesItems = false
         taskbarScreenItem.submenu = taskbarScreenMenu
         taskbarScreenItem.isHidden = true
         menu.addItem(taskbarScreenItem)
@@ -357,6 +358,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     func menuDidClose(_ menu: NSMenu) {
+        guard menu === self.menu else { return }
         isMenuOpen = false
         isPresentedFromTaskbar = false
         // A menu dismissed mid-drag must not leave the bars in the resize transaction.
@@ -369,6 +371,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     /// Backstop for the tile row's own `mouseExited`, which a fast pointer can skip: the menu
     /// always moves its highlight off the row once the pointer is elsewhere.
     func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        guard menu === self.menu else { return }
         if item?.view !== taskbarToggleTiles {
             taskbarToggleTiles.clearHover()
         }
@@ -376,6 +379,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        guard menu === self.menu else { return }
         isMenuOpen = true
         onMenuVisibilityChanged(true)
         if !isPreparedForTaskbarPresentation {
@@ -432,7 +436,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private func rebuildTaskbarScreenMenu() {
         let presentation = TaskbarScreenMenuPresentation(
             placement: store.taskbarScreenPlacement,
-            connectedScreens: connectedScreensCache
+            connectedScreens: connectedScreensCache,
+            excludedMultiDisplayUUIDs: store.multiDisplayExcludedDisplayUUIDs,
+            lastMultiDisplayMode: store.lastMultiDisplayMode
         )
         taskbarScreenItem.isHidden = presentation.isHidden
         taskbarScreenSeparator.isHidden = presentation.isHidden
@@ -461,6 +467,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
                 // `AppMenuFragments.swift` 只编进 app target，本文件在测试 target 也编译。
                 menuItem.representedObject = item.selection.token
                 menuItem.state = item.isChecked ? .on : .off
+                menuItem.isEnabled = item.isEnabled
                 // Options sit one step in from their group header.
                 menuItem.indentationLevel = 1
                 // Same line, not `NSMenuItem.subtitle`: a subtitle makes the row taller than its siblings.
@@ -468,7 +475,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
                     menuItem.attributedTitle = Self.titleWithHint(
                         item.title,
                         hint,
-                        alignedAfter: TaskbarScreenMenuPresentation.pinnedTitlePrefix
+                        alignedAfter: item.title
                     )
                 }
                 taskbarScreenMenu.addItem(menuItem)
@@ -712,7 +719,11 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             let name = connectedScreensCache.first(where: { $0.uuid == uuid })?.title
                 ?? store.taskbarScreenPlacement.pinnedSelection?.name
                 ?? ""
-            store.setTaskbarScreenPlacement(.pinned(PinnedScreenSelection(uuid: uuid, name: name)))
+            store.toggleTaskbarScreen(
+                uuid: uuid,
+                name: name,
+                connectedScreens: connectedScreensCache
+            )
         }
     }
 

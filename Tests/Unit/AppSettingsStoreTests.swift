@@ -1844,6 +1844,82 @@ final class AppSettingsStoreTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: "com.tungsten.edge.windowLiftEnabled"))
     }
 
+    func testMultiDisplayExcludedDisplayUUIDsRoundTripsAndGuardsLastScreen() {
+        let defaults = makeDefaults()
+        let store = AppSettingsStore(defaults: defaults)
+        XCTAssertTrue(store.multiDisplayExcludedDisplayUUIDs.isEmpty)
+
+        store.toggleMultiDisplayScreen(uuid: "B", connectedUUIDs: ["A", "B"])
+        XCTAssertEqual(store.multiDisplayExcludedDisplayUUIDs, ["B"])
+        XCTAssertEqual(
+            AppSettingsStore(defaults: defaults).multiDisplayExcludedDisplayUUIDs,
+            ["B"]
+        )
+
+        // 不允许把最后一块在场屏也取消勾选
+        store.toggleMultiDisplayScreen(uuid: "A", connectedUUIDs: ["A", "B"])
+        XCTAssertEqual(store.multiDisplayExcludedDisplayUUIDs, ["B"])
+
+        // 重新启用 B
+        store.toggleMultiDisplayScreen(uuid: "B", connectedUUIDs: ["A", "B"])
+        XCTAssertTrue(store.multiDisplayExcludedDisplayUUIDs.isEmpty)
+    }
+
+    func testToggleMultiDisplayScreenWhenAllConnectedFallbackExcluded() {
+        let defaults = makeDefaults()
+        let store = AppSettingsStore(defaults: defaults)
+        // 先在三屏下排除 A、B，随后 C 被拔掉，在场仅剩 A、B（界面回落为全部勾选）
+        store.setMultiDisplayScreenEnabled("A", enabled: false, connectedUUIDs: ["A", "B", "C"])
+        store.setMultiDisplayScreenEnabled("B", enabled: false, connectedUUIDs: ["A", "B", "C"])
+        XCTAssertEqual(store.multiDisplayExcludedDisplayUUIDs, ["A", "B"])
+
+        // 此时点击 B 取消勾选，应保持 A 启用、仅排除 B
+        store.toggleMultiDisplayScreen(uuid: "B", connectedUUIDs: ["A", "B"])
+        XCTAssertEqual(store.multiDisplayExcludedDisplayUUIDs, ["B"])
+    }
+
+    func testToggleTaskbarScreenTransitionsBetweenFollowPinnedAndMultiDisplayPreservingMode() {
+        let defaults = makeDefaults()
+        let store = AppSettingsStore(defaults: defaults)
+        let screens = [
+            (uuid: "A", title: "Built-in"),
+            (uuid: "B", title: "LG"),
+            (uuid: "C", title: "Dell"),
+        ]
+        XCTAssertEqual(store.taskbarScreenPlacement, .followMouse)
+        XCTAssertEqual(store.lastMultiDisplayMode, .allScreensPerDisplay)
+
+        // 跟随 → 选一块屏 → 固定单屏
+        store.toggleTaskbarScreen(uuid: "A", name: "Built-in", connectedScreens: screens)
+        XCTAssertEqual(store.taskbarScreenPlacement, .pinned(PinnedScreenSelection(uuid: "A", name: "Built-in")))
+
+        // 再点唯一固定的 A → 保持不变
+        store.toggleTaskbarScreen(uuid: "A", name: "Built-in", connectedScreens: screens)
+        XCTAssertEqual(store.taskbarScreenPlacement, .pinned(PinnedScreenSelection(uuid: "A", name: "Built-in")))
+
+        // 再选 C → 进入多屏（沿用 lastMultiDisplayMode = .allScreensPerDisplay），只启用 A、C
+        store.toggleTaskbarScreen(uuid: "C", name: "Dell", connectedScreens: screens)
+        XCTAssertEqual(store.taskbarScreenPlacement, .allScreensPerDisplay)
+        XCTAssertEqual(store.multiDisplayExcludedDisplayUUIDs, ["B"])
+
+        // 切换多屏方式为镜像栏并持久化 lastMultiDisplayMode
+        store.setTaskbarScreenPlacement(.allScreens)
+        XCTAssertEqual(store.lastMultiDisplayMode, .allScreens)
+        XCTAssertEqual(AppSettingsStore(defaults: defaults).lastMultiDisplayMode, .allScreens)
+
+        // 取消勾选 A → 只剩 C，自动回落为固定单屏 C
+        store.toggleTaskbarScreen(uuid: "A", name: "Built-in", connectedScreens: screens)
+        XCTAssertEqual(store.taskbarScreenPlacement, .pinned(PinnedScreenSelection(uuid: "C", name: "Dell")))
+        XCTAssertEqual(store.lastMultiDisplayMode, .allScreens)
+
+        // 切回跟随再重选两块屏 → 仍沿用上次的镜像栏
+        store.setTaskbarScreenPlacement(.followMouse)
+        store.toggleTaskbarScreen(uuid: "A", name: "Built-in", connectedScreens: screens)
+        store.toggleTaskbarScreen(uuid: "B", name: "LG", connectedScreens: screens)
+        XCTAssertEqual(store.taskbarScreenPlacement, .allScreens)
+        XCTAssertEqual(store.multiDisplayExcludedDisplayUUIDs, ["C"])
+    }
+
     private func makeDefaults() -> UserDefaults {
         let suiteName = "com.tungsten.edge.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

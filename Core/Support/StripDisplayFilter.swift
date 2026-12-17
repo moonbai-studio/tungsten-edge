@@ -19,16 +19,32 @@ struct StripDisplayFilter: Equatable {
 
     let scope: String?
     let connectedUUIDs: Set<String>
+    let activeUUIDs: Set<String>
     let primaryUUID: String?
 
-    static let unfiltered = StripDisplayFilter(scope: nil, connectedUUIDs: [], primaryUUID: nil)
+    init(
+        scope: String?,
+        connectedUUIDs: Set<String>,
+        activeUUIDs: Set<String>? = nil,
+        primaryUUID: String?
+    ) {
+        self.scope = scope
+        self.connectedUUIDs = connectedUUIDs
+        self.activeUUIDs = activeUUIDs ?? connectedUUIDs
+        self.primaryUUID = primaryUUID
+    }
+
+    static let unfiltered = StripDisplayFilter(scope: nil, connectedUUIDs: [], activeUUIDs: [], primaryUUID: nil)
 
     func shows(_ subject: Subject) -> Bool {
         guard let scope else { return true }
         switch subject {
         case .launcher:
             return true
-        case .runningWithoutWindow(let key), .window(let key):
+        case .runningWithoutWindow(let key):
+            guard let key, activeUUIDs.contains(key) else { return scope == primaryUUID }
+            return key == scope
+        case .window(let key):
             guard let key, connectedUUIDs.contains(key) else { return scope == primaryUUID }
             return key == scope
         }

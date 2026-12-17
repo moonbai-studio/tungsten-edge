@@ -717,8 +717,13 @@ final class DragController: ObservableObject {
     private(set) var activeStripSurfaceID: String?
     /// 起拖那条 strip（抽屉起拖为 nil）。跨屏投放的判据 = 松手时 `activeStripSurfaceID != originStripSurfaceID`。
     private(set) var originStripSurfaceID: String?
+    private(set) var originStripDisplayUUID: String?
     /// 当前认领那条 strip 固定的屏（`claimStripSurface(_:displayUUID:)` 带进来），跨屏投放搬窗口用。
     private(set) var activeStripDisplayUUID: String?
+    /// 当前有任务条的屏 UUID 集合（由编排层注入）；空集合表示未启用按屏守卫（单测 / 单单元）。
+    var activeStripDisplayUUIDsProvider: () -> Set<String> = { [] }
+    /// 指针坐标对应的显示器 UUID（由编排层注入，单测可覆写）。
+    var displayUUIDForLocation: ((CGPoint) -> String?)?
     /// 认领换手时 +1。`activeStripSurfaceID` 刻意不是 `@Published`，但 ④ 下投影层要按认领决定
     /// 拖动中的那张卡画在哪条上（`DockStripView.makeProjection`），换手得让各条重算一次——
     /// 换手只在指针跨条时发生，不是每帧。
@@ -740,7 +745,32 @@ final class DragController: ObservableObject {
     private func clearStripClaims() {
         activeStripSurfaceID = nil
         originStripSurfaceID = nil
+        originStripDisplayUUID = nil
         activeStripDisplayUUID = nil
+    }
+
+    private func pointerDisplayUUID(at loc: CGPoint) -> String? {
+        displayUUIDForLocation?(loc)
+    }
+
+    func updateLocationForTesting(_ loc: CGPoint) {
+        update(loc)
+    }
+
+    /// 指针移到无任务条的屏（或屏外）时撤销跨屏临时认领，退回起拖栏，避免松手误搬去最后经过的那块屏。
+    private func revokeTemporaryStripClaimIfNeeded(at loc: CGPoint) {
+        guard let p = draggingPayload, p.source == .strip, conversion == nil,
+              let origin = originStripSurfaceID, activeStripSurfaceID != origin else { return }
+        let activeUUIDs = activeStripDisplayUUIDsProvider()
+        guard !activeUUIDs.isEmpty else { return }
+        if let pointerUUID = pointerDisplayUUID(at: loc), activeUUIDs.contains(pointerUUID) {
+            return
+        }
+        activeStripSurfaceID = origin
+        activeStripDisplayUUID = originStripDisplayUUID
+        lastKnownSlotAnchor = nil
+        if landingAnchor?.owner == .strip { landingAnchor = nil }
+        stripClaimGeneration &+= 1
     }
 
     /// **拖出即合拢**（owner 2026-09-03，对齐原生 Dock；反转 2026-08-20「从条上拿走的方向钳住条宽」）：
@@ -987,6 +1017,7 @@ final class DragController: ObservableObject {
     /// - Parameter stripSurfaceID: 起拖的那条 strip 的表面身份（`activeStripSurfaceID`）；抽屉起拖传 nil。
     func beginDrag(payload: DragPayload,
                    stripSurfaceID: String? = nil,
+                   stripDisplayUUID: String? = nil,
                    startScreenLocation: CGPoint,
                    grabOffset: CGSize,
                    sourceScreenRect: CGRect,
@@ -1012,7 +1043,8 @@ final class DragController: ObservableObject {
         endHoverHold()
         activeStripSurfaceID = stripSurfaceID   // 放在 abortLanding 之后：中止上一趟飞行会清掉认领
         originStripSurfaceID = stripSurfaceID
-        activeStripDisplayUUID = nil
+        originStripDisplayUUID = stripDisplayUUID
+        activeStripDisplayUUID = stripDisplayUUID
         let started = CACurrentMediaTime()
         dragBeganAt = started
         let hadCarrier = carrierPanel != nil
@@ -1194,6 +1226,7 @@ final class DragController: ObservableObject {
             applyCarrierVisualState(animated: true)
         }
         refreshDropZone()
+        revokeTemporaryStripClaimIfNeeded(at: loc)
         pointerSubject.send(loc)    // 副作用订阅方（条 / 抽屉），不建立视图依赖
         auditCarrierVisibility()
     }
@@ -1254,6 +1287,7 @@ final class DragController: ObservableObject {
         let convertedBid = convertedDrawerBundleID
         let origin = originSource ?? p.source   // 必须赶在 teardown() 清 conversion 之前取
         let finalLocation = globalLocation
+        revokeTemporaryStripClaimIfNeeded(at: finalLocation)
         let folderZone = folderDropGeometry?.classify(screenPoint: finalLocation) ?? .folderZone
         let action = DragConversionPlan.endAction(source: p.source,
                                                   isConvertedToStrip: converted,
@@ -1415,6 +1449,14 @@ final class DragController: ObservableObject {
         guard !external, conversion == nil, payload.source == .strip,
               let origin = originStripSurfaceID, let active = activeStripSurfaceID,
               active != origin else { return nil }
+        let activeUUIDs = activeStripDisplayUUIDsProvider()
+        if !activeUUIDs.isEmpty {
+            guard let target = activeStripDisplayUUID,
+                  activeUUIDs.contains(target),
+                  pointerDisplayUUID(at: globalLocation) == target else {
+                return nil
+            }
+        }
         return activeStripDisplayUUID
     }
 

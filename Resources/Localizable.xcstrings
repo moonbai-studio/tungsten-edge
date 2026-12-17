@@ -2021,103 +2021,103 @@
         }
       }
     },
-    "Single-display mode": {
+    "Displays": {
       "comment": "单/多屏模式子菜单 · 第一组标题（跟随栏 / 固定在某屏）",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "单屏模式"
+            "value": "显示屏幕"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Single-display mode"
+            "value": "Displays"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "單螢幕模式"
+            "value": "顯示器"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "シングルディスプレイモード"
+            "value": "ディスプレイ"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Einzelbildschirmmodus"
+            "value": "Displays"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mode écran unique"
+            "value": "Écrans"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modo de pantalla única"
+            "value": "Pantallas"
           }
         },
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modo de pantalla única"
+            "value": "Pantallas"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tela única"
+            "value": "Monitores"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modo de monitor único"
+            "value": "Monitores"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modalità schermo singolo"
+            "value": "Schermi"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "단일 디스플레이 모드"
+            "value": "디스플레이"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Режим одного дисплея"
+            "value": "Мониторы"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tek ekran modu"
+            "value": "Ekranlar"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "सिंगल-डिस्प्ले मोड"
+            "value": "डिस्प्ले"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chế độ một màn hình"
+            "value": "Màn hình"
           }
         }
       }
@@ -22019,107 +22019,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ghim vào thanh tác vụ"
-          }
-        }
-      }
-    },
-    "Pinned to %@": {
-      "comment": "单/多屏模式子菜单 · 单屏组里每块屏一项，%@ 是屏幕名。中文照 owner 定稿在「在」后留空格",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "固定在 %@"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pinned to %@"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "固定在%@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@に固定"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "An %@ angepinnt"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Épinglée sur %@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fijada en %@"
-          }
-        },
-        "es-419": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anclada a %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fixada em %@"
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Afixada em %@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fissata su %@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@에 고정"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Закреплено: %@"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Şuraya iğnelendi: %@"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "पिन किया गया: %@"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã ghim vào %@"
           }
         }
       }

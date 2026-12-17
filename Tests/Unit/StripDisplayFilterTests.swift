@@ -54,4 +54,38 @@ final class StripDisplayFilterTests: XCTestCase {
         XCTAssertFalse(filter.shows(.runningWithoutWindow(displayUUID: nil)))
         XCTAssertTrue(filter.shows(.launcher))
     }
+
+    /// 隐藏主屏任务条（A 仍在物理连接表里，fallback 落到 B）时，A 的窗口不灌进 B，
+    /// 只有真正未知归属或已拔掉屏的窗口才落到 B。
+    func testExcludedConnectedPrimaryWindowsDoNotSpillOntoFallbackDisplay() {
+        let onB = StripDisplayFilter(scope: "B", connectedUUIDs: ["A", "B", "C"], primaryUUID: "B")
+        let onC = StripDisplayFilter(scope: "C", connectedUUIDs: ["A", "B", "C"], primaryUUID: "B")
+        XCTAssertFalse(onB.shows(.window(displayUUID: "A")))
+        XCTAssertFalse(onC.shows(.window(displayUUID: "A")))
+        XCTAssertTrue(onB.shows(.window(displayUUID: "B")))
+        XCTAssertTrue(onC.shows(.window(displayUUID: "C")))
+        XCTAssertTrue(onB.shows(.window(displayUUID: nil)))
+        XCTAssertFalse(onC.shows(.window(displayUUID: nil)))
+        XCTAssertTrue(onB.shows(.window(displayUUID: "GONE")))
+    }
+
+    /// 停用屏上的无窗口运行图标应改落启用兜底栏，而停用屏上的真实窗口仍不灌入启用栏。
+    func testRunningWithoutWindowOnDisabledDisplayFallsBackToActiveFallbackDisplay() {
+        let onB = StripDisplayFilter(
+            scope: "B",
+            connectedUUIDs: ["A", "B", "C"],
+            activeUUIDs: ["B", "C"],
+            primaryUUID: "B"
+        )
+        let onC = StripDisplayFilter(
+            scope: "C",
+            connectedUUIDs: ["A", "B", "C"],
+            activeUUIDs: ["B", "C"],
+            primaryUUID: "B"
+        )
+        XCTAssertTrue(onB.shows(.runningWithoutWindow(displayUUID: "A")))
+        XCTAssertFalse(onC.shows(.runningWithoutWindow(displayUUID: "A")))
+        XCTAssertFalse(onB.shows(.window(displayUUID: "A")))
+        XCTAssertFalse(onC.shows(.window(displayUUID: "A")))
+    }
 }
