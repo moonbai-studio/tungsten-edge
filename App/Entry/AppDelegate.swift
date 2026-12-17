@@ -163,6 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 全新安装把最大化避让播种为开；老用户维持关（它会改写别人应用的窗口尺寸，
         // 不能靠一次升级静默打开）。理由见 `AppSettingsStore.seedWindowLiftEnabledForFreshInstall`。
         if isFreshInstall {
+            settingsStore.seedMenuAppearanceForFreshInstall(lineage: installLineage)
             settingsStore.seedWindowLiftEnabledForFreshInstall(lineage: installLineage)
             settingsStore.armTaskbarPerDisplaySeedForFreshInstall(lineage: installLineage)
             pinnedFolderStore.seedDownloadsForFreshInstall(lineage: installLineage)

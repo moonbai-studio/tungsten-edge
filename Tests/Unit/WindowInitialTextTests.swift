@@ -66,9 +66,9 @@ final class WindowInitialTextTests: XCTestCase {
             $0.set("bogus", forKey: "com.tungsten.edge.windowLabelMode")
         }.windowLabelMode, .fixedWidth)
         // A saved width above the new ceiling reads back clamped; below it, preserved.
-        XCTAssertEqual(store { $0.set(230.0, forKey: "com.tungsten.edge.windowLabelWidth.points") }.windowLabelWidth.points, 200)
-        XCTAssertEqual(store { $0.set(180.0, forKey: "com.tungsten.edge.windowLabelWidth.points") }.windowLabelWidth.points, 180)
-        XCTAssertEqual(WindowLabelWidth.maximum, 200)
+        XCTAssertEqual(store { $0.set(230.0, forKey: "com.tungsten.edge.windowLabelWidth.points") }.windowLabelWidth.points, 150)
+        XCTAssertEqual(store { $0.set(120.0, forKey: "com.tungsten.edge.windowLabelWidth.points") }.windowLabelWidth.points, 120)
+        XCTAssertEqual(WindowLabelWidth.maximum, 150)
     }
 
     @MainActor func testIconOnlyModePersistsAndSizingFlag() {

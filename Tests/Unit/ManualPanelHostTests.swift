@@ -89,12 +89,12 @@ final class ManualPanelHostTests: XCTestCase {
         store.layoutChangeHandler = { session.change($0, mutation: $1) }
 
         let token = session.begin(.labelWidth)
-        for width: CGFloat in [40, 200, 80, 141, 140] {
+        for width: CGFloat in [30, 150, 80, 76, 75] {
             store.setWindowLabelWidth(WindowLabelWidth(clamping: width))
             XCTAssertEqual(host.fittingSize.width, width)
         }
         session.end(token: token)
-        store.setWindowLabelWidth(WindowLabelWidth(clamping: 200))
+        store.setWindowLabelWidth(WindowLabelWidth(clamping: 150))
         store.setWindowLabelWidth(WindowLabelWidth(clamping: 239))
         store.setWindowLabelMode(.fixedWidth)
         store.setWindowLabelWidth(.default)
@@ -132,11 +132,11 @@ final class ManualPanelHostTests: XCTestCase {
         session.release = { _ in presentation.kind = nil }
         store.layoutChangeHandler = { session.change($0, mutation: $1) }
         store.setWindowLabelMode(.fixedWidth)
-        XCTAssertEqual(liveWidth, 140)
-        XCTAssertEqual(host.fittingSize.width, 140)
+        XCTAssertEqual(liveWidth, 75)
+        XCTAssertEqual(host.fittingSize.width, 75)
         for _ in 0..<4 {
             RunLoop.current.run(until: Date().addingTimeInterval(0.03))
-            XCTAssertEqual(liveWidth, 140)
+            XCTAssertEqual(liveWidth, 75)
         }
     }
 

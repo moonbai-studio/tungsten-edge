@@ -1,10 +1,12 @@
 import CoreGraphics
 
 struct WindowLabelWidth: Equatable {
-    static let minimum: CGFloat = 40
+    static let minimum: CGFloat = 30
     /// Upper bound of the fixed-width slider; a stored value above it reads back clamped.
-    static let maximum: CGFloat = 200
-    static let `default` = WindowLabelWidth(points: 140)
+    static let maximum: CGFloat = 150
+    static let `default` = WindowLabelWidth(points: 75)
+    /// Automatic mode retains its original title ceiling independently of the fixed-width slider.
+    static let automatic = WindowLabelWidth(points: 140)
     let points: CGFloat
 
     init(clamping raw: CGFloat) {
@@ -27,7 +29,7 @@ struct ChipLabelSizing: Equatable {
     let isFixed: Bool
     /// Omitted = false, the correct meaning for every call site that predates the icon-only mode.
     var isIconOnly: Bool = false
-    static let `default` = ChipLabelSizing(width: .default, isFixed: false)
+    static let `default` = ChipLabelSizing(width: .automatic, isFixed: false)
 }
 
 enum TaskbarLayoutKind: Equatable {

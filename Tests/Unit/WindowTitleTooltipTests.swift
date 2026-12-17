@@ -22,7 +22,7 @@ final class WindowTitleTooltipTests: XCTestCase {
     func testAdaptiveAndFixedLabelGeometryIncludesEmptyAndShortTitles() {
         for height: CGFloat in [32, 40, 54, 63, 120] {
             let scale = DockPanelHeight(clamping: height).scale
-            for width: CGFloat in [40, 140, 200] {
+            for width: CGFloat in [30, 75, 150] {
                 for fixed in [false, true] {
                     let sizing = ChipLabelSizing(width: WindowLabelWidth(clamping: width), isFixed: fixed)
                     for title in ["", "A", "Projects", String(repeating: "long title ", count: 20)] {

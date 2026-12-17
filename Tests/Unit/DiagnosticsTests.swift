@@ -200,10 +200,30 @@ final class DiagnosticSnapshotAssemblyTests: XCTestCase {
 
 @MainActor
 final class DiagnosticSessionTests: XCTestCase {
-    func testTabOrderAndSymbol() {
-        XCTAssertEqual(SettingsTab.allCases, [.general, .advanced, .license, .feedback, .diagnostics, .about])
-        XCTAssertEqual(SettingsTab.diagnostics.symbolName, "stethoscope")
-        XCTAssertEqual(SettingsTab.diagnostics.title, String(localized: "Diagnostics"))
+    func testTabOrderAndSymbols() {
+        XCTAssertEqual(SettingsTab.allCases, [.general, .advanced, .license, .feedback, .about])
+        XCTAssertEqual(SettingsTab.general.symbolName, "gearshape")
+        XCTAssertEqual(SettingsTab.advanced.symbolName, "wrench.and.screwdriver")
+        XCTAssertEqual(SettingsTab.license.symbolName, "key")
+        XCTAssertEqual(SettingsTab.feedback.symbolName, "paperplane")
+        XCTAssertEqual(SettingsTab.about.symbolName, "info.circle")
+    }
+
+    func testSheetSessionIsIsolatedFromFeedbackSession() throws {
+        let feedbackSession = DiagnosticsSession()
+        let feedbackReq = try XCTUnwrap(feedbackSession.begin())
+        XCTAssertTrue(feedbackSession.complete(feedbackReq, text: "feedback-report"))
+
+        let sheetSession = DiagnosticsSession()
+        sheetSession.setIncludesTitles(true)
+        let sheetReq = try XCTUnwrap(sheetSession.begin())
+        XCTAssertTrue(sheetSession.complete(sheetReq, text: "sheet-report-with-titles"))
+        sheetSession.close()
+
+        XCTAssertFalse(feedbackSession.includesTitles)
+        XCTAssertEqual(feedbackSession.report, "feedback-report")
+        XCTAssertNil(sheetSession.report)
+        XCTAssertFalse(sheetSession.includesTitles)
     }
 
     func testSwitchInvalidatesOldResultAndOutOfOrderCompletion() throws {

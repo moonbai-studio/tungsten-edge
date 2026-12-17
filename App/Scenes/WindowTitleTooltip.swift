@@ -84,7 +84,7 @@ struct WindowChipTitleLabel: View {
 enum WindowTitleTextMetrics {
     /// 条内标题的最大宽度（中档基线）。任务条缩放后一律走 `maximumWidth(for:)`，
     /// 别在调用点另写一份字面值——两处各走各的曾经让药丸和判定对不上。
-    static let maximumWidth = WindowLabelWidth.default.points
+    static let maximumWidth = WindowLabelWidth.automatic.points
 
     static func maximumWidth(for scale: CGFloat) -> CGFloat { maximumWidth * scale }
 

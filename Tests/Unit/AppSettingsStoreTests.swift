@@ -45,14 +45,15 @@ final class AppSettingsStoreTests: XCTestCase {
         defaults.set("large", forKey: "com.tungsten.edge.dockSize")
         let store = AppSettingsStore(defaults: defaults)
         XCTAssertEqual(store.chipLabelSizing, .default)
-        store.setWindowLabelWidth(WindowLabelWidth(clamping: 187.6))
+        XCTAssertEqual(store.windowLabelWidth.points, 75)
+        store.setWindowLabelWidth(WindowLabelWidth(clamping: 127.6))
         store.setWindowLabelMode(.fixedWidth)
         let reloaded = AppSettingsStore(defaults: defaults)
-        XCTAssertEqual(reloaded.windowLabelWidth.points, 188)
+        XCTAssertEqual(reloaded.windowLabelWidth.points, 128)
         XCTAssertTrue(reloaded.fixedWindowLabelWidth)
         store.setWindowLabelWidth(.default)
         XCTAssertTrue(store.fixedWindowLabelWidth)
-        XCTAssertEqual(defaults.double(forKey: "com.tungsten.edge.windowLabelWidth.points"), 140)
+        XCTAssertEqual(defaults.double(forKey: "com.tungsten.edge.windowLabelWidth.points"), 75)
         store.setWindowLabelMode(.automatic)
         XCTAssertEqual(AppSettingsStore(defaults: defaults).chipLabelSizing, .default)
     }
@@ -66,7 +67,7 @@ final class AppSettingsStoreTests: XCTestCase {
         XCTAssertEqual(store.chipLabelSizing, .default)
         XCTAssertEqual(store.windowLabelWidth.points, WindowLabelWidth.minimum)
         store.setWindowLabelMode(.iconOnly)
-        XCTAssertEqual(store.chipLabelSizing.width, .default)
+        XCTAssertEqual(store.chipLabelSizing.width, .automatic)
     }
 
     func testStoredWindowLabelWidthRejectsInvalidTypesAndClampsNumericValues() {
@@ -76,7 +77,7 @@ final class AppSettingsStoreTests: XCTestCase {
             defaults.set(invalid, forKey: key)
             XCTAssertEqual(AppSettingsStore(defaults: defaults).windowLabelWidth, .default)
         }
-        for (raw, expected) in [(-10.0, 40.0), (80.5, 81), (500, 200), (240, 200)] {
+        for (raw, expected) in [(-10.0, 30.0), (80.5, 81), (500, 150), (240, 150)] {
             let defaults = makeDefaults()
             defaults.set(raw, forKey: key)
             XCTAssertEqual(AppSettingsStore(defaults: defaults).windowLabelWidth.points, expected)
@@ -87,13 +88,13 @@ final class AppSettingsStoreTests: XCTestCase {
         let defaults = makeDefaults()
         let store = AppSettingsStore(defaults: defaults)
         store.setWindowLabelMode(.fixedWidth)
-        store.setWindowLabelWidth(WindowLabelWidth(clamping: 200))
+        store.setWindowLabelWidth(WindowLabelWidth(clamping: 120))
         store.setWindowLabelMode(.automatic)
         XCTAssertFalse(store.fixedWindowLabelWidth)
-        XCTAssertEqual(store.windowLabelWidth.points, 200)
+        XCTAssertEqual(store.windowLabelWidth.points, 120)
         let reloaded = AppSettingsStore(defaults: defaults)
         reloaded.setWindowLabelMode(.fixedWidth)
-        XCTAssertEqual(reloaded.windowLabelWidth.points, 200)
+        XCTAssertEqual(reloaded.windowLabelWidth.points, 120)
         XCTAssertTrue(reloaded.fixedWindowLabelWidth)
     }
 
@@ -328,9 +329,28 @@ final class AppSettingsStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testMenuAppearanceFreshInstallSeed() {
+        let fresh = makeDefaults()
+        let store = AppSettingsStore(defaults: fresh)
+        store.seedMenuAppearanceForFreshInstall(lineage: .pristine)
+        let reloaded = AppSettingsStore(defaults: fresh)
+        XCTAssertEqual(reloaded.hoverStyle, .standard)
+        XCTAssertTrue(reloaded.frontWindowBar)
+        reloaded.setHoverStyle(.quiet)
+        reloaded.setFrontWindowBar(false)
+        reloaded.seedMenuAppearanceForFreshInstall(lineage: .priorUse)
+        XCTAssertEqual(reloaded.hoverStyle, .quiet)
+        XCTAssertFalse(reloaded.frontWindowBar)
+        let prior = AppSettingsStore(defaults: makeDefaults())
+        prior.seedMenuAppearanceForFreshInstall(lineage: .priorUse)
+        XCTAssertEqual(prior.hoverStyle, .quiet)
+        XCTAssertFalse(prior.frontWindowBar)
+    }
+
+    @MainActor
     func testHoverStyleDefaultsToQuietAndPersists() {
         let defaults = makeDefaults()
-        XCTAssertEqual(AppSettingsStore(defaults: defaults).hoverStyle, .quiet, "全新安装不弹应用名气泡（owner 2026-09-01）")
+        XCTAssertEqual(AppSettingsStore(defaults: defaults).hoverStyle, .quiet, "未播种时保留旧用户缺省值")
 
         let store = AppSettingsStore(defaults: defaults)
         store.setHoverStyle(.standard)

@@ -3,19 +3,20 @@ import XCTest
 
 final class PanelGeometryTests: XCTestCase {
     func testWindowLabelWidthClampsRoundsAndRejectsNonFiniteValues() {
-        for (raw, expected): (CGFloat, CGFloat) in [(-1, 40), (39.9, 40), (40, 40),
-            (139.49, 139), (139.5, 140), (200, 200), (200.8, 200), (999, 200),
-            (.nan, 140), (.infinity, 140), (-.infinity, 140)] {
+        for (raw, expected): (CGFloat, CGFloat) in [(-1, 30), (29.9, 30), (30, 30),
+            (74.49, 74), (74.5, 75), (150, 150), (150.8, 150), (999, 150),
+            (.nan, 75), (.infinity, 75), (-.infinity, 75)] {
             XCTAssertEqual(WindowLabelWidth(clamping: raw).points, expected)
         }
         XCTAssertEqual(ChipLabelSizing.default.width.points, 140)
+        XCTAssertEqual(WindowLabelWidth.default.points, 75)
         XCTAssertFalse(ChipLabelSizing.default.isFixed)
     }
 
     func testWindowLabelWidthScalesWithoutPrematureRounding() {
         for height in stride(from: 32, through: 120, by: 1) {
             let scale = DockPanelHeight(clamping: CGFloat(height)).scale
-            for width: CGFloat in [40, 140, 200] {
+            for width: CGFloat in [30, 75, 150] {
                 XCTAssertEqual(WindowLabelWidth(clamping: width).scaled(by: scale), width * scale)
             }
         }

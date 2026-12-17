@@ -66,7 +66,9 @@ struct SettingsWindowContent: View {
 
     @State private var presentedAlert: SettingsAlert?
     @State private var menuBarIconImportPreview: MenuBarIconStore.ImportPreview?
+    @State private var diagnosticsSheetSession: DiagnosticsSession?
     @State private var showsScrollReverserHelp = false
+    @State private var showsWindowLiftHelp = false
     @State private var subscriptionEmail = ""
     @State private var licenseKeyInput = ""
 
@@ -77,7 +79,6 @@ struct SettingsWindowContent: View {
             case .advanced: advancedPane
             case .license: licensePane
             case .feedback: feedbackPane
-            case .diagnostics: diagnosticsPane
             case .about: aboutPane
             }
         }
@@ -90,6 +91,16 @@ struct SettingsWindowContent: View {
             MenuBarIconImportSheet(store: menuBarIconStore, preview: preview) {
                 menuBarIconImportPreview = nil
             }
+        }
+        .sheet(item: $diagnosticsSheetSession) { sheetSession in
+            DiagnosticsSheetView(
+                diagnostics: sheetSession,
+                collectDiagnostics: collectDiagnostics,
+                onClose: {
+                    sheetSession.close()
+                    diagnosticsSheetSession = nil
+                }
+            )
         }
         .alert(item: $presentedAlert) { alert in
             guard let actionTitle = alert.actionTitle, let action = alert.action else {
@@ -115,16 +126,21 @@ struct SettingsWindowContent: View {
     /// fill and dividers follow each OS release; macOS 12 has no grouped form and keeps the
     /// hand-built layouts in the `else` branches.
     ///
-    /// 「通用」页: four boxes — app-wide (scroll reversal included: it acts system-wide),
-    /// Taskbar, Window Labels, Keyboard Shortcuts; label leading, control trailing — with the setup-guide
-    /// entry under them. Rows carry no grey note; the one
-    /// disclosure this page owes (scroll reversal) sits behind that row's help button.
+    /// 「通用」页: three boxes — app-wide (launch at login, language, appearance, scroll reversal),
+    /// Taskbar (window lift + window labels), Keyboard Shortcuts; with the setup-guide entry under them.
     @ViewBuilder
     private var generalPane: some View {
         if #available(macOS 13.0, *) {
             VStack(alignment: .trailing, spacing: 0) {
                 systemForm {
                     Section {
+                        VStack(alignment: .leading, spacing: 6) {
+                            launchAtLoginToggle
+                                .toggleStyle(.switch)
+                            if coordinator.launchAtLoginState == .requiresApproval {
+                                launchAtLoginApprovalRow
+                            }
+                        }
                         languagePicker
                         // Plain stacks, not `LabeledContent`: that aligns on the text baseline,
                         // which an AppKit-backed control lacks — the recorder drops below its
@@ -146,18 +162,22 @@ struct SettingsWindowContent: View {
                     // Headers as `Text`: Scripts/check_localization.py scans `Text(` literals,
                     // not `Section(`.
                     Section {
-                        frontWindowBarToggle
-                            .toggleStyle(.switch)
-                    } header: {
-                        Text("Taskbar")
-                    }
-                    Section {
-                        windowLabelModeCards
-                        if store.windowLabelMode == .fixedWidth {
-                            windowLabelWidthControls
+                        HStack {
+                            windowLiftLabel
+                            Spacer(minLength: 12)
+                            windowLiftToggle
+                                .toggleStyle(.switch)
+                                .labelsHidden()
+                        }
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Window Labels")
+                            windowLabelModeCards
+                            if store.windowLabelMode == .fixedWidth {
+                                windowLabelWidthControls
+                            }
                         }
                     } header: {
-                        Text("Window Labels")
+                        Text("Taskbar")
                     }
                     Section {
                         HStack {
@@ -176,6 +196,20 @@ struct SettingsWindowContent: View {
         } else {
             settingsPane {
                 settingsGroup {
+                    groupRow {
+                        launchAtLoginTitle
+                    } control: {
+                        launchAtLoginToggle
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            .labelsHidden()
+                    }
+                    if coordinator.launchAtLoginState == .requiresApproval {
+                        Divider().opacity(0.5)
+                        launchAtLoginApprovalRow
+                            .padding(.vertical, 9)
+                    }
+                    Divider().opacity(0.5)
                     groupRow {
                         Text("Language")
                     } control: {
@@ -202,16 +236,24 @@ struct SettingsWindowContent: View {
                 settingsSection("Taskbar") {
                     settingsGroup {
                         groupRow {
-                            Text("Mark the active window with a bar")
+                            windowLiftLabel
                         } control: {
-                            frontWindowBarToggle
+                            windowLiftToggle
                                 .toggleStyle(.switch)
                                 .controlSize(.small)
                                 .labelsHidden()
                         }
+                        Divider().opacity(0.5)
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Window Labels")
+                            windowLabelModeCards
+                            if store.windowLabelMode == .fixedWidth {
+                                windowLabelWidthControls
+                            }
+                        }
+                        .padding(.vertical, 11)
                     }
                 }
-                windowLabelsSection
                 settingsSection("Keyboard Shortcuts") {
                     settingsGroup {
                         groupRow {
@@ -256,41 +298,41 @@ struct SettingsWindowContent: View {
         if #available(macOS 13.0, *) {
             systemForm {
                 Section {
+                    menuBarIconControls
+                } header: {
+                    Text("Menu Bar Icon")
+                }
+                Section {
+                    drawerCapsuleAlwaysOpensDrawerToggle
+                        .toggleStyle(.switch)
+                } header: {
+                    Text("Drawer")
+                } footer: {
+                    Text(drawerNote)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Section {
                     fullscreenIntentToggle
+                } header: {
+                    Text("Full Screen")
                 } footer: {
                     Text(fullscreenIntentNote)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Section {
-                    advancedSettingsDisclosure
-                }
-                if tabState.advancedSettingsExpanded {
-                    Section {
-                        drawerCapsuleAlwaysOpensDrawerToggle
-                            .toggleStyle(.switch)
-                    } header: {
-                        Text("Drawer Settings")
-                    }
-                    Section {
-                        menuBarIconControls
-                    } header: {
-                        Text("Menu Bar Icon")
-                    }
-                }
             }
             .padding(.bottom, Self.afterFormMargin)
         } else {
             settingsPane {
-                settingRow(note: fullscreenIntentNote) {
-                    fullscreenIntentToggle
+                settingsSection("Menu Bar Icon") {
+                    settingsGroup {
+                        menuBarIconControls
+                            .padding(.vertical, 11)
+                    }
                 }
-                settingsGroup {
-                    advancedSettingsDisclosure
-                        .padding(.vertical, 11)
-                }
-                if tabState.advancedSettingsExpanded {
-                    settingsSection("Drawer Settings") {
+                settingsSection("Drawer") {
+                    VStack(alignment: .leading, spacing: 6) {
                         settingsGroup {
                             groupRow {
                                 Text("Clicking the drawer icon always opens the drawer")
@@ -301,31 +343,34 @@ struct SettingsWindowContent: View {
                                     .labelsHidden()
                             }
                         }
+                        Text(drawerNote)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 4)
                     }
-                    settingsSection("Menu Bar Icon") {
+                }
+                settingsSection("Full Screen") {
+                    VStack(alignment: .leading, spacing: 6) {
                         settingsGroup {
-                            menuBarIconControls
-                                .padding(.vertical, 11)
+                            groupRow {
+                                Text("Predict full-screen transitions to prevent taskbar flicker")
+                            } control: {
+                                fullscreenIntentToggle
+                                    .toggleStyle(.switch)
+                                    .controlSize(.small)
+                                    .labelsHidden()
+                            }
                         }
+                        Text(fullscreenIntentNote)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 4)
                     }
                 }
             }
             .padding(Self.paneMargin)
-        }
-    }
-
-    /// macOS 12 layout of the Window Labels box on the General page.
-    private var windowLabelsSection: some View {
-        settingsSection("Window Labels") {
-            settingsGroup {
-                windowLabelModeCards
-                    .padding(.vertical, 11)
-                if store.windowLabelMode == .fixedWidth {
-                    Divider().opacity(0.5)
-                    windowLabelWidthControls
-                        .padding(.vertical, 11)
-                }
-            }
         }
     }
 
@@ -427,25 +472,7 @@ struct SettingsWindowContent: View {
         }
     }
 
-    private var advancedSettingsDisclosure: some View {
-        Button {
-            coordinator.endLayoutEditing()
-            tabState.advancedSettingsExpanded.toggle()
-        } label: {
-            HStack {
-                Text("Advanced Settings")
-                Spacer(minLength: 12)
-                Image(systemName: tabState.advancedSettingsExpanded ? "chevron.down" : "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(tabState.advancedSettingsExpanded ? Text("Expanded") : Text("Collapsed"))
-    }
+
 
     private var fullscreenIntentToggle: some View {
         Toggle(
@@ -489,6 +516,10 @@ struct SettingsWindowContent: View {
                 Text("Wide").font(.caption).fixedSize()
             }
         }
+    }
+
+    private var drawerNote: String {
+        String(localized: "When off, clicking an app icon in the drawer preview opens that app directly; when on, clicking the drawer area always expands the drawer.")
     }
 
     private var fullscreenIntentNote: String {
@@ -541,6 +572,9 @@ struct SettingsWindowContent: View {
                     feedbackDisclosure
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                Section {
+                    diagnosticsEntryRow
+                }
             }
             .padding(.bottom, Self.afterFormMargin)
         } else {
@@ -563,6 +597,10 @@ struct SettingsWindowContent: View {
                     feedbackDiagnosticsControls(isEnabled: presentation.isEnabled)
                     feedbackContactRow(presentation)
                     feedbackDisclosure
+                }
+                settingsGroup {
+                    diagnosticsEntryRow
+                        .padding(.vertical, 11)
                 }
             }
             .padding(Self.paneMargin)
@@ -588,133 +626,43 @@ struct SettingsWindowContent: View {
         }
     }
 
-    @ViewBuilder
-    private var diagnosticsPane: some View {
-        if #available(macOS 13.0, *) {
-            systemForm { diagnosticsControls }
-                .padding(.bottom, Self.afterFormMargin)
-        } else {
-            settingsPane { diagnosticsControls }
-                .padding(Self.paneMargin)
-        }
-    }
-
-    @ViewBuilder
-    private var diagnosticsControls: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Diagnostic Report")
-            Text("The windows, permissions and settings Tungsten Edge currently sees. Your home directory is shown as ~.")
-                .font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        diagnosticsTitlesToggle
-        VStack(alignment: .leading, spacing: 8) {
-            diagnosticsReportBox
-            diagnosticsActionRow
-        }
-        .onAppear {
-            if diagnostics.report == nil { refreshDiagnostics() }
-        }
-        recentIssuesSection
-    }
-
-    private var recentIssuesSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if diagnostics.issueRows.isEmpty {
-                Text("Event Log")
-                Text("Tungsten Edge hasn't noticed anything unusual in the last two weeks.")
+    private var diagnosticsEntryRow: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Diagnostics & Event Log")
+                Text("View and copy a local diagnostic report, or check the last two weeks of events.")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Only problems Tungsten Edge can notice by itself are listed here.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                DisclosureGroup(isExpanded: $diagnostics.issuesExpanded) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(Array(diagnostics.issueRows.prefix(20).enumerated()), id: \.offset) { _, entry in
-                            issueRow(entry)
-                        }
-                        if diagnostics.issueRows.count > 20 {
-                            Text(String(format: String(localized: "%d more — Copy Report includes all of them."), diagnostics.issueRows.count - 20))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(.top, 4)
-                } label: {
-                    HStack {
-                        Text("Event Log")
-                        Spacer()
-                        Text(String(format: String(localized: "%d in the last two weeks"), diagnostics.issueRows.count))
-                            .foregroundStyle(.secondary)
-                    }
-                }
             }
-            Text("Problems Tungsten Edge doesn't notice itself, such as an extra cell, won't appear here. If you see one, click Copy Report while it's still on screen.")
-                .font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 12)
+            Button("View…") {
+                diagnosticsSheetSession = DiagnosticsSession()
+            }
         }
     }
 
-    private func issueRow(_ entry: IssueLogEntry) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(issueRowText(entry))
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            Text(entry.kind.statusLabel)
-                .font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    private func issueRowText(_ entry: IssueLogEntry) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MM-dd HH:mm"
-        return [formatter.string(from: entry.ts), AppDisplayNameResolver.displayName(for: entry.bundleID),
-                entry.kind.sentence, String(format: String(localized: "%d times"), entry.count)].joined(separator: " · ")
-    }
-
-    /// The report box keeps one height whether empty, collecting or full: content that grows
-    /// after the window opens does not resize it, so a box sized to its text would be clipped.
     private static let diagnosticsReportHeight: CGFloat = 200
 
-    private var diagnosticsActionRow: some View {
-        HStack(spacing: 12) {
-            Text(diagnosticsStatusText)
-                .font(.caption).foregroundStyle(.secondary)
-            Button("Collect Again", action: refreshDiagnostics)
-                .disabled(diagnostics.isCollecting)
-            Spacer()
-            Button(action: copyDiagnostics) {
-                if diagnostics.showsCopied {
-                    Label("Copied", systemImage: "checkmark")
-                } else {
-                    Text("Copy Report")
-                }
-            }
-            .disabled(diagnostics.report == nil)
-        }
+    private var diagnosticsTitlesToggle: some View {
+        Toggle("Include Window Titles", isOn: Binding(
+            get: { diagnostics.includesTitles },
+            set: { diagnostics.setIncludesTitles($0); refreshDiagnostics() }
+        ))
     }
 
-    private var diagnosticsStatusText: String {
-        if diagnostics.collectionFailed {
-            return String(localized: "Couldn’t collect diagnostics. Try collecting again.")
-        }
-        guard !diagnostics.isCollecting, let collectedAt = diagnostics.collectedAt else {
-            return String(localized: "Collecting…")
-        }
-        let time = DateFormatter.localizedString(from: collectedAt, dateStyle: .none, timeStyle: .short)
-        return String(format: String(localized: "Collected at %@"), time)
+    private var diagnosticsReportBox: some View {
+        DiagnosticsReportTextView(text: diagnostics.report ?? "")
+            .frame(height: Self.diagnosticsReportHeight)
+            .overlay {
+                if diagnostics.isCollecting {
+                    ProgressView().controlSize(.small)
+                }
+            }
     }
 
     private func refreshDiagnostics() {
         diagnostics.collect(using: collectDiagnostics)
-    }
-
-    private func copyDiagnostics() {
-        guard let report = diagnostics.report else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(report, forType: .string)
-        diagnostics.markCopied()
     }
 
     // 登录时启动 2026-08-24 当天两度搬家：随去重进过设置窗口，owner 复议后定为
@@ -821,31 +769,87 @@ struct SettingsWindowContent: View {
         )
     }
 
-    private var frontWindowBarToggle: some View {
-        Toggle(
-            "Mark the active window with a bar",
-            isOn: binding(get: { store.frontWindowBar }, set: store.setFrontWindowBar)
+    private var launchAtLoginTitle: some View {
+        Text(
+            coordinator.launchAtLoginState == .unsupported
+                ? String(localized: "Open at Login (Unavailable)")
+                : String(localized: "Open at Login")
         )
+    }
+
+    private var launchAtLoginToggle: some View {
+        Toggle(
+            isOn: Binding(
+                get: { coordinator.launchAtLoginState == .on },
+                set: { enabled in
+                    if case .failure(let error) = coordinator.setLaunchAtLogin(enabled) {
+                        presentedAlert = SettingsAlert(
+                            title: String(localized: "Couldn’t Change Open at Login"),
+                            message: error.localizedDescription
+                        )
+                    }
+                }
+            )
+        ) {
+            launchAtLoginTitle
+        }
+        .disabled(coordinator.launchAtLoginState == .unsupported)
+    }
+
+    private var launchAtLoginApprovalRow: some View {
+        HStack(spacing: 8) {
+            Text("Pending approval in System Settings.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Open Login Items Settings…") {
+                coordinator.openLoginItemsSettings()
+            }
+            .controlSize(.small)
+        }
+    }
+
+    private var windowLiftToggle: some View {
+        Toggle(
+            "Keep maximized windows above the taskbar",
+            isOn: binding(get: { store.windowLiftEnabled }, set: store.setWindowLiftEnabled)
+        )
+    }
+
+    private var windowLiftLabel: some View {
+        HStack(spacing: 6) {
+            Text("Keep maximized windows above the taskbar")
+            helpButton(helpText: windowLiftHelp, isPresented: $showsWindowLiftHelp)
+        }
+    }
+
+    private var windowLiftHelp: String {
+        String(localized: "Keeps maximized or bottom-touching windows above the taskbar so the bar doesn’t cover their bottom edge. If you use a window-tiling tool, you can turn this off.")
     }
 
     private var scrollReverserLabel: some View {
         HStack(spacing: 6) {
             Text("Reverse mouse scroll direction")
-            // A text-sized symbol, not the system help bezel: that one is as tall as the row.
-            Button { showsScrollReverserHelp = true } label: {
-                Image(systemName: "questionmark.circle")
-                    .foregroundStyle(.secondary)
-            }
-                .buttonStyle(.plain)
-                // A bare symbol reads as an unnamed button; say the disclosure itself.
-                .accessibilityLabel(Text(scrollReverserHelp))
-                .popover(isPresented: $showsScrollReverserHelp, arrowEdge: .bottom) {
-                    Text(scrollReverserHelp)
-                        .font(.callout)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(width: 300, alignment: .leading)
-                        .padding(14)
-                }
+            helpButton(helpText: scrollReverserHelp, isPresented: $showsScrollReverserHelp)
+        }
+    }
+
+    private func helpButton(helpText: String, isPresented: Binding<Bool>) -> some View {
+        // A text-sized symbol, not the system help bezel: that one is as tall as the row.
+        Button { isPresented.wrappedValue = true } label: {
+            Image(systemName: "questionmark.circle")
+                .foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain)
+        // A bare symbol reads as an unnamed button; say the disclosure itself.
+        .accessibilityLabel(Text(helpText))
+        .popover(isPresented: isPresented, arrowEdge: .bottom) {
+            Text(helpText)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 300, alignment: .leading)
+                .padding(14)
         }
     }
 
@@ -1079,22 +1083,7 @@ struct SettingsWindowContent: View {
         }
     }
 
-    private var diagnosticsTitlesToggle: some View {
-        Toggle("Include Window Titles", isOn: Binding(
-            get: { diagnostics.includesTitles },
-            set: { diagnostics.setIncludesTitles($0); refreshDiagnostics() }
-        ))
-    }
 
-    private var diagnosticsReportBox: some View {
-        DiagnosticsReportTextView(text: diagnostics.report ?? "")
-            .frame(height: Self.diagnosticsReportHeight)
-            .overlay {
-                if diagnostics.isCollecting {
-                    ProgressView().controlSize(.small)
-                }
-            }
-    }
 
     private var feedbackDisclosure: some View {
         Text("Only your message, the contact you enter, the app version, your macOS version, the interface language, the attachments you add (kept for at most 90 days) and diagnostics you choose to attach (app list and window state) are sent.")
@@ -1841,5 +1830,210 @@ private struct DiagnosticsReportTextView: NSViewRepresentable {
         guard let textView = scrollView.documentView as? NSTextView, textView.string != text else { return }
         textView.string = text
         textView.scrollToBeginningOfDocument(nil)
+    }
+}
+
+struct DiagnosticsSheetView: View {
+    private static let reportHeight: CGFloat = 200
+    private static let sheetWidth: CGFloat = 512
+
+    @ObservedObject var diagnostics: DiagnosticsSession
+    let collectDiagnostics: (Bool, @escaping (String) -> Void) -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Diagnostics & Event Log")
+                        .font(.headline)
+                    Text("The windows, permissions and settings Tungsten Edge currently sees. Your home directory is shown as ~.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle("Include Window Titles", isOn: Binding(
+                        get: { diagnostics.includesTitles },
+                        set: {
+                            diagnostics.setIncludesTitles($0)
+                            diagnostics.collect(using: collectDiagnostics)
+                        }
+                    ))
+                    .toggleStyle(.switch)
+
+                    DiagnosticsReportTextView(text: diagnostics.report ?? "")
+                        .frame(height: Self.reportHeight)
+                        .overlay {
+                            if diagnostics.isCollecting {
+                                ProgressView().controlSize(.small)
+                            }
+                        }
+                }
+                .padding(14)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.primary.opacity(0.04))
+                )
+
+                eventLogCard
+            }
+            .padding(20)
+
+            Divider()
+
+            HStack(spacing: 12) {
+                Button("Collect Again") {
+                    diagnostics.collect(using: collectDiagnostics)
+                }
+                .disabled(diagnostics.isCollecting)
+
+                Text(statusText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Spacer()
+
+                Button(action: copyReport) {
+                    if diagnostics.showsCopied {
+                        Label("Copied", systemImage: "checkmark")
+                    } else {
+                        Text("Copy Report")
+                    }
+                }
+                .disabled(diagnostics.report == nil)
+
+                Button("Done", action: onClose)
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+        }
+        .frame(width: Self.sheetWidth)
+        .onAppear {
+            diagnostics.loadIssues()
+            if diagnostics.report == nil {
+                diagnostics.collect(using: collectDiagnostics)
+            }
+        }
+        .onDisappear {
+            diagnostics.close()
+        }
+    }
+
+    private var eventLogCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                diagnostics.issuesExpanded.toggle()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: diagnostics.issuesExpanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 12)
+                        .accessibilityHidden(true)
+                    Text("Event Log")
+                    Spacer()
+                    Text(eventLogSummary)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if diagnostics.issuesExpanded {
+                VStack(alignment: .leading, spacing: 8) {
+                    if diagnostics.issueRows.isEmpty {
+                        Text("Tungsten Edge hasn't noticed anything unusual in the last two weeks.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("Only problems Tungsten Edge can notice by itself are listed here.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        let visibleRows = Array(diagnostics.issueRows.prefix(20))
+                        if visibleRows.count > 5 {
+                            ScrollView {
+                                issueRowsList(visibleRows)
+                            }
+                            .frame(maxHeight: 150)
+                        } else {
+                            issueRowsList(visibleRows)
+                        }
+                        if diagnostics.issueRows.count > 20 {
+                            Text(String(format: String(localized: "%d more — Copy Report includes all of them."), diagnostics.issueRows.count - 20))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Text("Problems Tungsten Edge doesn't notice itself, such as an extra cell, won't appear here. If you see one, click Copy Report while it's still on screen.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.top, 10)
+            }
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.primary.opacity(0.04))
+        )
+    }
+
+    private func issueRowsList(_ rows: [IssueLogEntry]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, entry in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(issueRowText(entry))
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Text(entry.kind.statusLabel)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var eventLogSummary: String {
+        if diagnostics.issueRows.isEmpty {
+            return String(localized: "None in the last two weeks")
+        }
+        return String(format: String(localized: "%d in the last two weeks"), diagnostics.issueRows.count)
+    }
+
+    private func issueRowText(_ entry: IssueLogEntry) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MM-dd HH:mm"
+        return [
+            formatter.string(from: entry.ts),
+            AppDisplayNameResolver.displayName(for: entry.bundleID),
+            entry.kind.sentence,
+            String(format: String(localized: "%d times"), entry.count)
+        ].joined(separator: " · ")
+    }
+
+    private var statusText: String {
+        if diagnostics.collectionFailed {
+            return String(localized: "Couldn’t collect diagnostics. Try collecting again.")
+        }
+        guard !diagnostics.isCollecting, let collectedAt = diagnostics.collectedAt else {
+            return String(localized: "Collecting…")
+        }
+        let time = DateFormatter.localizedString(from: collectedAt, dateStyle: .none, timeStyle: .short)
+        return String(format: String(localized: "Collected at %@"), time)
+    }
+
+    private func copyReport() {
+        guard let report = diagnostics.report else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(report, forType: .string)
+        diagnostics.markCopied()
     }
 }

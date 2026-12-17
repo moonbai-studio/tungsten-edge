@@ -43,7 +43,7 @@ enum HoverStyle: String, CaseIterable {
     case standard
     case quiet
 
-    /// **默认 `.quiet`**（owner 2026-09-01 定，此前是 `.standard`）：全新装上时鼠标划过
+    /// **旧用户缺省 `.quiet`**：鼠标划过
     /// 任务条不弹应用名气泡，只有轻微放大。老用户键里已有值，不受影响。
     static let `default` = HoverStyle.quiet
 
@@ -105,8 +105,7 @@ final class AppSettingsStore: ObservableObject {
     @Published private(set) var showShelf: Bool
     @Published private(set) var showTrash: Bool
     /// Front-window bar: the running dot under the card whose window is in front stretches into a
-    /// short bar (`FrontWindowIndicatorDecision`). Off by default for everyone (owner 2026-10-16),
-    /// so it sits in `register(defaults:)` like the other plain toggles — no fresh-install seed.
+    /// short bar (`FrontWindowIndicatorDecision`). Off for existing users with no saved choice; fresh installs seed it on (owner 2026-12-17).
     @Published private(set) var frontWindowBar: Bool
     /// Settings → Advanced → Drawer Settings: every cell of the drawer capsule opens / closes the drawer
     /// instead of launching the app shown there (`DrawerCapsuleInteraction`). Off by default, so an
@@ -120,7 +119,7 @@ final class AppSettingsStore: ObservableObject {
     /// The saved width drives only Fixed width. Automatic keeps the default ceiling: the slider is
     /// hidden there, so a narrow saved width would otherwise squeeze every title with no visible cause.
     var chipLabelSizing: ChipLabelSizing {
-        ChipLabelSizing(width: windowLabelMode == .fixedWidth ? windowLabelWidth : .default,
+        ChipLabelSizing(width: windowLabelMode == .fixedWidth ? windowLabelWidth : .automatic,
                         isFixed: windowLabelMode == .fixedWidth,
                         isIconOnly: windowLabelMode == .iconOnly)
     }
@@ -441,6 +440,12 @@ final class AppSettingsStore: ObservableObject {
         guard drawerCapsuleAlwaysOpensDrawer != value else { return }
         drawerCapsuleAlwaysOpensDrawer = value
         defaults.set(value, forKey: Keys.drawerCapsuleAlwaysOpensDrawer)
+    }
+
+    func seedMenuAppearanceForFreshInstall(lineage: InstallLineage) {
+        guard lineage == .pristine else { return }
+        setHoverStyle(.standard)
+        setFrontWindowBar(true)
     }
 
     /// Seeds "lift maximized windows clear of the taskbar" to on for a fresh install (owner 2026-09-01).

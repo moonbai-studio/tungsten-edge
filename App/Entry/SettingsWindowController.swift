@@ -61,7 +61,6 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         if feedbackDraft.includesDiagnostics, diagnostics.report == nil, !diagnostics.collectionFailed {
             diagnostics.collect(using: collectDiagnostics)
         }
-        if tabState.selected == .diagnostics { diagnostics.loadIssues() }
         if let closedFrame {
             window.setFrame(closedFrame, display: false)
             self.closedFrame = nil
@@ -90,8 +89,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         window.toolbar?.selectedItemIdentifier = NSToolbarItem.Identifier(tabState.selected.rawValue)
 
         sessionSubscriptions.removeAll()
-        // 登录项 2026-08-24 起只在状态栏菜单，设置窗口没有会变高矮的登录行了，它那条量高订阅随之删除。
-        // 剩下两条都在「授权」页：激活成功后少掉输入框那一行，留完邮箱后订阅块塌成一行。
+        // 登录项在「通用」页首行：`.requiresApproval` 时下方动态显示「打开登录项设置…」入口，需要重测高度。
+        // 另外两条在「授权」页：激活成功后少掉输入框那一行，留完邮箱后订阅块塌成一行。
         // 少了订阅，内容原地变矮不会重新量高度，只会在窗口里留一片空白。
         licenseStore.$state
             .dropFirst()
@@ -108,12 +107,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
             }
             .store(in: &sessionSubscriptions)
 
-        // Expanding the event log on the diagnostics pane grows it in place.
-        diagnostics.$issuesExpanded
+        coordinator.$launchAtLoginState
             .dropFirst()
             .removeDuplicates()
             .sink { [weak self] _ in
-                DispatchQueue.main.async { self?.resizeToFitKeepingTopEdge() }
+                DispatchQueue.main.async {
+                    guard let self, self.tabState.selected == .general else { return }
+                    self.resizeToFitKeepingTopEdge(animated: true)
+                }
             }
             .store(in: &sessionSubscriptions)
 
@@ -128,20 +129,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
             }
             .store(in: &sessionSubscriptions)
 
-        tabState.$advancedSettingsExpanded
-            .dropFirst()
-            .removeDuplicates()
-            .sink { [weak self] expanded in
-                if !expanded { self?.cancelIconPicker() }
-                DispatchQueue.main.async {
-                    guard self?.tabState.selected == .advanced else { return }
-                    self?.resizeToFitKeepingTopEdge(animated: true)
+        NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.scheduleIconDelivery()
+                Task { @MainActor [coordinator = self.coordinator] in
+                    _ = await coordinator.refreshLaunchAtLoginState()
                 }
             }
-            .store(in: &sessionSubscriptions)
-
-        NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
-            .sink { [weak self] _ in self?.scheduleIconDelivery() }
             .store(in: &sessionSubscriptions)
 
         store.$windowLabelMode
@@ -160,6 +155,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         hasPresented = true
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        Task { @MainActor [coordinator] in
+            _ = await coordinator.refreshLaunchAtLoginState()
+        }
     }
 
     /// 外部收尾入口（权限丢失挂起）。`close()` 会触发 `windowWillClose`，清理走那一条路。
@@ -175,7 +173,6 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         diagnosticsSession?.close()
         diagnosticsSession = nil
         sessionSubscriptions.removeAll()
-        tabState.advancedSettingsExpanded = false
         window.contentView = NSView()
         hostingView = nil
         // tabState 与 feedbackDraft 有意不重置：重开回到同一标签，写了一半的反馈还在。
@@ -198,7 +195,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
 
     private var iconHost: NSWindow? {
         guard hostingView != nil, let window, window.isVisible,
-              tabState.selected == .advanced, tabState.advancedSettingsExpanded,
+              tabState.selected == .advanced,
               window.attachedSheet == nil else { return nil }
         return window
     }
@@ -325,7 +322,6 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         // 点已选中的标签早退，不空放一遍高度动画。
         guard tabState.selected != tab else { return }
         cancelIconPicker()
-        if tab == .diagnostics { diagnosticsSession?.loadIssues() }
         // **先改再量**：量高探针共享这份 tabState，改完它量到的才是新页。
         tabState.selected = tab
         window?.toolbar?.selectedItemIdentifier = NSToolbarItem.Identifier(tab.rawValue)

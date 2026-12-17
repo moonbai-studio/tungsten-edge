@@ -10,7 +10,6 @@ enum SettingsTab: String, CaseIterable {
     case advanced
     case license
     case feedback
-    case diagnostics
     case about
 
     var title: String {
@@ -19,7 +18,6 @@ enum SettingsTab: String, CaseIterable {
         case .advanced: return String(localized: "Advanced")
         case .license: return String(localized: "License")
         case .feedback: return String(localized: "Feedback")
-        case .diagnostics: return String(localized: "Diagnostics")
         case .about: return String(localized: "About")
         }
     }
@@ -30,7 +28,6 @@ enum SettingsTab: String, CaseIterable {
         case .advanced: return "wrench.and.screwdriver"
         case .license: return "key"
         case .feedback: return "paperplane"
-        case .diagnostics: return "stethoscope"
         case .about: return "info.circle"
         }
     }
@@ -42,12 +39,12 @@ enum SettingsTab: String, CaseIterable {
 @MainActor
 final class SettingsTabState: ObservableObject {
     @Published var selected: SettingsTab = .general
-    // Shared by the live pane and its height probe; reset when the settings window closes.
-    @Published var advancedSettingsExpanded = false
 }
 
 @MainActor
-final class DiagnosticsSession: ObservableObject {
+final class DiagnosticsSession: ObservableObject, Identifiable {
+    let id = UUID()
+
     struct Request: Equatable {
         let generation: UInt64
         let includesTitles: Bool
