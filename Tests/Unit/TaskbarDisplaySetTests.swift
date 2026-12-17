@@ -31,4 +31,35 @@ final class TaskbarDisplaySetTests: XCTestCase {
     func testDesiredUnitKeysFallsBackToSingleUnitWhenNoDisplays() {
         XCTAssertEqual(TaskbarDisplaySet.desiredUnitKeys(placement: .allScreens, connectedKeys: []), [nil])
     }
+
+    func testDesiredUnitKeysFiltersExcludedMultiDisplayKeys() {
+        XCTAssertEqual(
+            TaskbarDisplaySet.desiredUnitKeys(
+                placement: .allScreens,
+                connectedKeys: ["A", "B", "C"],
+                excludedMultiDisplayKeys: ["B"]
+            ),
+            ["A", "C"]
+        )
+        XCTAssertEqual(
+            TaskbarDisplaySet.desiredUnitKeys(
+                placement: .allScreensPerDisplay,
+                connectedKeys: ["A", "B"],
+                excludedMultiDisplayKeys: ["A"]
+            ),
+            ["B"]
+        )
+    }
+
+    /// 所有在场屏都被排除时回落到全部在场屏，避免任务条凭空消失。
+    func testDesiredUnitKeysFallsBackWhenAllConnectedDisplaysExcluded() {
+        XCTAssertEqual(
+            TaskbarDisplaySet.desiredUnitKeys(
+                placement: .allScreens,
+                connectedKeys: ["A", "B"],
+                excludedMultiDisplayKeys: ["A", "B"]
+            ),
+            ["A", "B"]
+        )
+    }
 }

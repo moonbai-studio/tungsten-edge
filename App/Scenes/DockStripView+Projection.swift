@@ -144,8 +144,18 @@ extension DockStripView {
                 return .unfiltered
             }
             let table = displayTopologyStore.table
+            let activeKeys = TaskbarDisplaySet.activeDisplayKeys(
+                connectedKeys: displayTopologyStore.latestSnapshot.identifiedDisplayUUIDs,
+                excludedMultiDisplayKeys: settingsStore.multiDisplayExcludedDisplayUUIDs
+            )
+            let activeSet = activeKeys.isEmpty ? table.connectedUUIDs : Set(activeKeys)
+            let fallbackUUID = (table.primaryUUID.flatMap { activeSet.contains($0) ? $0 : nil })
+                ?? activeKeys.first
+                ?? table.primaryUUID
+            // `connectedUUIDs` 仍传物理在场屏全集：用户主动隐藏某块屏（例如主屏）的任务条时，
+            // 该屏上的窗口仍归属该屏，不灌进副屏任务条；只有真正未知归属 / 已断开屏的窗口才落到 `fallbackUUID`。
             return StripDisplayFilter(scope: displayUUID, connectedUUIDs: table.connectedUUIDs,
-                                      primaryUUID: table.primaryUUID)
+                                      primaryUUID: fallbackUUID)
         }()
         // ④ 下正在拖动 / 归位飞行的那张窗口卡画在**认领**的那条上（指针悬上 B 条时 B 接管，B 开空槽、
         // A 合拢），不看归属键——归属键在松手搬完窗口之后才换。
