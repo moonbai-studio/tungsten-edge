@@ -319,3 +319,89 @@ NSObject *TEDockGlassObserveEffect(id layer, void (^onChange)(void)) {
         return nil;
     }
 }
+
+// MARK: - CGS 窗口层级
+
+typedef int32_t (*CGSMainConnectionIDFunction)(void);
+typedef int32_t (*CGSSetWindowLevelFunction)(int32_t, uint32_t, int32_t);
+typedef int32_t (*CGSGetWindowTagsFunction)(int32_t, uint32_t, int32_t *, int32_t);
+typedef int32_t (*CGSSetWindowTagsFunction)(int32_t, uint32_t, int32_t *, int32_t);
+
+static CGSMainConnectionIDFunction cgsMainConnectionID = NULL;
+static CGSSetWindowLevelFunction cgsSetWindowLevel = NULL;
+static CGSGetWindowTagsFunction cgsGetWindowTags = NULL;
+static CGSSetWindowTagsFunction cgsSetWindowTags = NULL;
+
+static void TEDockLoadWindowLevelFunctions(void) {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        // macOS 26 上这些 CGS 符号住在 SkyLight.framework（与上面的 SLS* 同一镜像）。
+        // 取不到（老系统 / 苹果改名）→ 全部判空，调用方保持 AppKit 层级的老行为。
+        void *handle = dlopen(
+            "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight",
+            RTLD_LAZY | RTLD_LOCAL
+        );
+        if (handle == NULL) return;
+        cgsMainConnectionID = (CGSMainConnectionIDFunction)dlsym(handle, "CGSMainConnectionID");
+        cgsSetWindowLevel = (CGSSetWindowLevelFunction)dlsym(handle, "CGSSetWindowLevel");
+        cgsGetWindowTags = (CGSGetWindowTagsFunction)dlsym(handle, "CGSGetWindowTags");
+        cgsSetWindowTags = (CGSSetWindowTagsFunction)dlsym(handle, "CGSSetWindowTags");
+    });
+}
+
+BOOL TEDockWindowLevelCanRaise(void) {
+    TEDockLoadWindowLevelFunctions();
+    return cgsMainConnectionID != NULL && cgsSetWindowLevel != NULL;
+}
+
+BOOL TEDockWindowLevelRaise(NSInteger windowNumber, NSInteger level) {
+    TEDockLoadWindowLevelFunctions();
+
+    if (windowNumber <= 0 || (uint64_t)windowNumber > UINT32_MAX ||
+        cgsMainConnectionID == NULL || cgsSetWindowLevel == NULL) {
+        return NO;
+    }
+    if (level < INT32_MIN || level > INT32_MAX) {
+        return NO;
+    }
+    @try {
+        return cgsSetWindowLevel(
+            cgsMainConnectionID(),
+            (uint32_t)windowNumber,
+            (int32_t)level
+        ) == 0;   // kCGErrorSuccess
+    } @catch (__unused NSException *exception) {
+        return NO;
+    }
+}
+
+// kCGSIgnoreForExposeTagBit = 1 << 7 of the tags' HIGH word（ianyh/CGSInternal · CGSWindow.h）：
+// "ignored for expose and does not change its appearance when activated"——系统 Dock 自己就带这一位。
+// tags 是两个 int（lo / hi 各 32 位，kCGSRealMaximumTagSize = 64），且 CGSSetWindowTags 是**整体替换**：
+// 不先读回再 OR，就会把 AppKit 自己写进去的标签（ignoresCycle 等）抹掉。
+BOOL TEDockWindowLevelIgnoreForExpose(NSInteger windowNumber) {
+    TEDockLoadWindowLevelFunctions();
+
+    if (windowNumber <= 0 || (uint64_t)windowNumber > UINT32_MAX ||
+        cgsMainConnectionID == NULL || cgsGetWindowTags == NULL || cgsSetWindowTags == NULL) {
+        return NO;
+    }
+    int32_t tags[2] = {0, 0};
+    @try {
+        if (cgsGetWindowTags(cgsMainConnectionID(), (uint32_t)windowNumber, tags, 32) != 0) {
+            return NO;
+        }
+        if (tags[1] & (1 << 7)) {
+            return YES;   // 已经带着这一位，读回即成功
+        }
+        tags[1] |= (1 << 7);
+        return cgsSetWindowTags(
+            cgsMainConnectionID(),
+            (uint32_t)windowNumber,
+            tags,
+            32
+        ) == 0;
+    } @catch (__unused NSException *exception) {
+        return NO;
+    }
+}

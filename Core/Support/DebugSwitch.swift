@@ -91,6 +91,8 @@ enum DebugSwitch: String, CaseIterable, Sendable {
     case titleSettle = "DOCK_TITLE_SETTLE"
     /// 访达没窗口时点图标先发程序坞同款「重新打开」事件（FinderNewWindowOpener）；=0 只按偏好开文件夹
     case finderReopenEvent = "DOCK_FINDER_REOPEN_EVENT"
+    /// 面板经私有 CGS 抬到系统 Dock 层级之上（CGSSetWindowLevel 1010 + Expose 豁免）；=0 退回 .floating
+    case aboveDockLevel = "DOCK_ABOVE_DOCK_LEVEL"
 
     // MARK: 默认关的追踪 / 实验（=1 开）
     /// 多屏归属写入日志（category display-trace）
@@ -190,7 +192,7 @@ enum DebugSwitch: String, CaseIterable, Sendable {
              .spaceIntent, .fullscreenIntent, .fullscreenSlsVerdict, .overlayWindowWatch, .spaceMembershipRepair,
              .overlaySpace, .scrollReverser, .windowLift, .windowLiftAnim, .windowLiftTiles,
              .menuHoverSuspend, .hoverMonitorLean, .stripHoverPoll, .resizeCursor, .barArrowCursor, .chipPressDown, .titleSettle,
-             .finderReopenEvent:
+             .finderReopenEvent, .aboveDockLevel:
             return .killSwitch
         case .displayTrace, .launchTrace, .chipProbe, .clickTrace,
              .hoverTrace, .edgehoverTrace, .stripWheelTrace, .chipAnimTrace, .labelProbe,

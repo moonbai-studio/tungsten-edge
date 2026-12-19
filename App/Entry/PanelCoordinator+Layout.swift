@@ -526,6 +526,9 @@ extension PanelCoordinator {
         cancelHoverSwitch()
         closeFolderPopup()             // 屏幕参数变了,旧锚点坐标作废
         dismissWindowTitleTooltip(suppressCurrentUntilExit: true)
+        // 屏幕参数变化同样让 WindowServer 重算层级：私有抬层在这里补回，赶在下面的
+        // relayout 把面板重新 order front 之前。
+        reassertPanelsAboveDock()
         guard dockPanel != nil else { return }
         // 固定到某屏：屏幕集合变了先归位（拔固定屏 → 回落主屏；接回 → 搬回去）。
         // 必须在 relayout 之前——relayout 用 panelCurrentScreen 从面板坐标反推所在屏。

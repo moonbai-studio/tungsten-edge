@@ -489,6 +489,12 @@ final class TaskbarScreenOrchestrator: NSObject, WindowLiftAvoidanceHost {
         dragController.pinCarrierWindows = { [weak self] numbers in
             guard let host = self?.overlaySpaceHost else { return }
             _ = host.pin(windowNumbers: numbers)
+            // 载体每屏一块、铺满一块屏，与抬高的任务条相交：WindowServer 层级也要钉在
+            // Dock 之上。每次 pin 都重设一次——首次 order front 之后这一下才留得住
+            // （窗口首次上台会按 AppKit 层级初始化，见 `WindowLevelRaiser`）。
+            for number in numbers {
+                WindowLevelRaiser.raiseWindowNumber(number, level: PanelLevel.carrier)
+            }
         }
         dragController.displayUUIDForLocation = { point in
             NSScreen.screens.first(where: { $0.frame.contains(point) })

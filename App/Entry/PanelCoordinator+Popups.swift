@@ -440,6 +440,8 @@ extension PanelCoordinator {
             let barLevel = ([dockPanel?.level, dockGlassBackgroundPanel?.level].compactMap { $0 } + [.floating])
                 .map(\.rawValue).max() ?? NSWindow.Level.floating.rawValue
             panel.level = NSWindow.Level(rawValue: barLevel + 1)
+            // 层级写点：关闭动画里弹窗仍要压在抬高的任务条之上，WindowServer 层级跟着重映射。
+            WindowLevelRaiser.raiseAboveDock(panel)
             if session.presentation == .fan {
                 playFanClose(session)
             } else {
@@ -474,6 +476,7 @@ extension PanelCoordinator {
             panel.orderOut(nil)
             panel.contentView = NSView()
             panel.close()
+            WindowLevelRaiser.forget(windowNumber: panel.windowNumber)
             folderPopupPanels.removeAll { $0 === panel }
         }
         session.panel = nil

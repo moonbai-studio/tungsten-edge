@@ -59,6 +59,8 @@ extension PanelCoordinator {
         let level: NSWindow.Level = raised ? PanelLevel.raisedDrawer : .floating
         guard panel.level != level else { return }
         panel.level = level
+        // 层级写点：WindowServer 层级跟着重映射（抽屉要在抬高的任务条 / 胶囊之上）。
+        WindowLevelRaiser.raiseAboveDock(panel)
         if panel.isVisible { pinOverlappingPanelIfNeeded(panel) }
     }
 
