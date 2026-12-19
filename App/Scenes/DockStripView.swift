@@ -5,7 +5,10 @@ import UniformTypeIdentifiers
 
 struct DockStripView: View {
     @Environment(\.isTaskbarLayoutChanging) var isTaskbarLayoutChanging
-    @EnvironmentObject var runtime: AppRuntime
+    /// Observed instead of `AppRuntime`: publishes only when what this bar draws changed
+    /// (`StripRefreshHub`). Every runtime read in the body still goes through `runtime`.
+    @EnvironmentObject var stripFeed: StripRuntimeFeed
+    var runtime: AppRuntime { stripFeed.runtime }
     @EnvironmentObject var drawerStore: DrawerStore
     @EnvironmentObject var messagingStore: MessagingAppStore
     @EnvironmentObject var badgeStore: BadgeStore
@@ -205,8 +208,7 @@ struct DockStripView: View {
         let projection = makeProjection()
         let _ = StripProjectionRegistry.shared.store(projection, surface: stripSurfaceID, displayUUID: displayUUID)
         let _ = HoverTrace.span("makeProjection", since: projectionStart)
-        // 「一次点击让整条重算了几次」——`DockStripView` 订阅整个 `AppRuntime`，
-        // 任何一个 `@Published` 变化都会打翻整条。默认关，`DOCK_HOVER_TRACE=1` 才记。
+        // 「一次点击让整条重算了几次」。默认关，`DOCK_HOVER_TRACE=1` 才记。
         let _ = HoverTrace.stripBody(items: projection.entries.count, surface: stripSurfaceID)
         return ZStack {
             // macOS 26 的 Liquid Glass 由统一底板接管；默认关闭，旧系统与未开关时仍是原毛玻璃。
@@ -778,11 +780,10 @@ struct DockStripView: View {
     /// 是构造上成立的，不靠一张要人工维持的对照表（那种表这个仓库已经漏过两次：
     /// `ChipView.scale` 静默按中档渲染、消息区整个没有名字气泡）。
     ///
-    /// 环境对象要在这里重新注入：`ChipView` 有五个 `@EnvironmentObject`，少一个就崩。
+    /// 环境对象要在这里重新注入：`ChipView` 有四个 `@EnvironmentObject`，少一个就崩。
     private func carrierSnapshot(for entry: StripEntry, projection: StripProjection) -> CarrierSnapshot? {
         ChipSnapshotter.snapshot(
             of: stripEntryContent(entry, projection: projection, hovered: false, entrance: false)
-                .environmentObject(runtime)
                 .environmentObject(drawerStore)
                 .environmentObject(messagingStore)
                 .environmentObject(keptAppStore)

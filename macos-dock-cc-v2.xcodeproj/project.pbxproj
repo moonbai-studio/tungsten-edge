@@ -235,6 +235,7 @@
 		B10000000000000000000202 /* StripSharedAffixTrim.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000201 /* StripSharedAffixTrim.swift */; };
 		B10000000000000000000144 /* StripPointerBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000143 /* StripPointerBox.swift */; };
 		B10000000000000000000137 /* DisplayTopologyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000136 /* DisplayTopologyStore.swift */; };
+		F70000000000000000000005 /* StripRefreshHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = F70000000000000000000004 /* StripRefreshHub.swift */; };
 		D90000000000000000000101 /* InstallLineage.swift in Sources */ = {isa = PBXBuildFile; fileRef = D90000000000000000000001 /* InstallLineage.swift */; };
 		D90000000000000000000201 /* InstallLineage.swift in Sources */ = {isa = PBXBuildFile; fileRef = D90000000000000000000001 /* InstallLineage.swift */; };
 		D90000000000000000000102 /* ScreenTopologySnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = D90000000000000000000002 /* ScreenTopologySnapshot.swift */; };
@@ -407,6 +408,7 @@
 		A0000000000000000000B052 /* PermissionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000013 /* PermissionService.swift */; };
 		A0000000000000000000B062 /* PermissionOnboardingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000B060 /* PermissionOnboardingTests.swift */; };
 		A00000000000000000001014 /* StripItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000014 /* StripItem.swift */; };
+		F70000000000000000000002 /* StripRefreshKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = F70000000000000000000001 /* StripRefreshKey.swift */; };
 		A00000000000000000001015 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000015 /* Assets.xcassets */; };
 		A1C0A1C0A1C0000000000002 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = A1C0A1C0A1C0000000000001 /* AppIcon.icon */; };
 		A00000000000000000001F10 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000F10 /* Localizable.xcstrings */; };
@@ -427,6 +429,7 @@
 		A00000000000000000001028 /* IntentPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000005 /* IntentPipeline.swift */; };
 		A00000000000000000001031 /* DockWindowEligibilityPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000061 /* DockWindowEligibilityPolicy.swift */; };
 		A0000000000000000000103D /* StripItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000014 /* StripItem.swift */; };
+		F70000000000000000000003 /* StripRefreshKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = F70000000000000000000001 /* StripRefreshKey.swift */; };
 		A00000000000000000001042 /* AppWindowObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000068 /* AppWindowObserver.swift */; };
 		A00000000000000000001043 /* AppTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000069 /* AppTracker.swift */; };
 		A00000000000000000009610 /* TabFoldDecision.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009600 /* TabFoldDecision.swift */; };
@@ -569,6 +572,7 @@
 		B10000000000000000000139 /* WindowDisplayAttributionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000138 /* WindowDisplayAttributionTests.swift */; };
 		B10000000000000000000142 /* WindowDisplayMoveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000141 /* WindowDisplayMoveTests.swift */; };
 		B1000000000000000000013B /* StripDisplayFilterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000013A /* StripDisplayFilterTests.swift */; };
+		F70000000000000000000008 /* StripRefreshKeyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F70000000000000000000007 /* StripRefreshKeyTests.swift */; };
 		B10000000000000000000205 /* StripSharedAffixTrimTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000204 /* StripSharedAffixTrimTests.swift */; };
 		B10000000000000000000147 /* StripPointerBoxTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000146 /* StripPointerBoxTests.swift */; };
 		B1000000000000000000013D /* AppTrackerDisplayAttributionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000013C /* AppTrackerDisplayAttributionTests.swift */; };
@@ -760,6 +764,7 @@
 		B10000000000000000000138 /* WindowDisplayAttributionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowDisplayAttributionTests.swift; sourceTree = "<group>"; };
 		B10000000000000000000141 /* WindowDisplayMoveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowDisplayMoveTests.swift; sourceTree = "<group>"; };
 		B1000000000000000000013A /* StripDisplayFilterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripDisplayFilterTests.swift; sourceTree = "<group>"; };
+		F70000000000000000000007 /* StripRefreshKeyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripRefreshKeyTests.swift; sourceTree = "<group>"; };
 		B10000000000000000000204 /* StripSharedAffixTrimTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripSharedAffixTrimTests.swift; sourceTree = "<group>"; };
 		B10000000000000000000146 /* StripPointerBoxTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripPointerBoxTests.swift; sourceTree = "<group>"; };
 		B1000000000000000000013C /* AppTrackerDisplayAttributionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTrackerDisplayAttributionTests.swift; sourceTree = "<group>"; };
@@ -852,6 +857,7 @@
 		A0000000000000000000B040 /* PermissionRecoveryCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionRecoveryCoordinator.swift; sourceTree = "<group>"; };
 		A0000000000000000000B060 /* PermissionOnboardingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionOnboardingTests.swift; sourceTree = "<group>"; };
 		A00000000000000000000014 /* StripItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripItem.swift; sourceTree = "<group>"; };
+		F70000000000000000000001 /* StripRefreshKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripRefreshKey.swift; sourceTree = "<group>"; };
 		A00000000000000000000015 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1C0A1C0A1C0000000000001 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		A00000000000000000000016 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Resources/Info.plist; sourceTree = SOURCE_ROOT; };
@@ -923,6 +929,7 @@
 		B10000000000000000000201 /* StripSharedAffixTrim.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripSharedAffixTrim.swift; sourceTree = "<group>"; };
 		B10000000000000000000143 /* StripPointerBox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripPointerBox.swift; sourceTree = "<group>"; };
 		B10000000000000000000136 /* DisplayTopologyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayTopologyStore.swift; sourceTree = "<group>"; };
+		F70000000000000000000004 /* StripRefreshHub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripRefreshHub.swift; sourceTree = "<group>"; };
 		D90000000000000000000001 /* InstallLineage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallLineage.swift; sourceTree = "<group>"; };
 		D90000000000000000000002 /* ScreenTopologySnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTopologySnapshot.swift; sourceTree = "<group>"; };
 		D90000000000000000000003 /* TaskbarPerDisplaySeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskbarPerDisplaySeed.swift; sourceTree = "<group>"; };
@@ -1069,6 +1076,7 @@
 				E90000000000000000000002 /* TaskbarDebugSnapshot.swift */,
 				A00000000000000000000003 /* AppComposition.swift */,
 				B10000000000000000000136 /* DisplayTopologyStore.swift */,
+				F70000000000000000000004 /* StripRefreshHub.swift */,
 				A0000000000000000000006B /* DrawerStore.swift */,
 				A000000000000000000019B0 /* MessagingAppStore.swift */,
 				A00000000000000000005010 /* StripOrderStore.swift */,
@@ -1444,6 +1452,7 @@
 			isa = PBXGroup;
 			children = (
 				A00000000000000000000014 /* StripItem.swift */,
+				F70000000000000000000001 /* StripRefreshKey.swift */,
 			);
 			path = ReadModel;
 			sourceTree = "<group>";
@@ -1604,6 +1613,7 @@
 				B10000000000000000000138 /* WindowDisplayAttributionTests.swift */,
 				B10000000000000000000141 /* WindowDisplayMoveTests.swift */,
 				B1000000000000000000013A /* StripDisplayFilterTests.swift */,
+				F70000000000000000000007 /* StripRefreshKeyTests.swift */,
 				B10000000000000000000204 /* StripSharedAffixTrimTests.swift */,
 				F0ABE1000000000000000004 /* WindowInitialTextTests.swift */,
 				B10000000000000000000146 /* StripPointerBoxTests.swift */,
@@ -1871,6 +1881,7 @@
 					A0000000000000000000B041 /* PermissionRecoveryCoordinator.swift in Sources */,
 					A00000000000000000001003 /* AppComposition.swift in Sources */,
 					B10000000000000000000137 /* DisplayTopologyStore.swift in Sources */,
+					F70000000000000000000005 /* StripRefreshHub.swift in Sources */,
 					D90000000000000000000101 /* InstallLineage.swift in Sources */,
 					D90000000000000000000102 /* ScreenTopologySnapshot.swift in Sources */,
 					D90000000000000000000103 /* TaskbarPerDisplaySeed.swift in Sources */,
@@ -2019,6 +2030,7 @@
 				A00000000000000000001012 /* FinderSource.swift in Sources */,
 				A00000000000000000001013 /* PermissionService.swift in Sources */,
 				A00000000000000000001014 /* StripItem.swift in Sources */,
+				F70000000000000000000002 /* StripRefreshKey.swift in Sources */,
 				A00000000000000000001042 /* AppWindowObserver.swift in Sources */,
 				A00000000000000000001043 /* AppTracker.swift in Sources */,
 				A00000000000000000009810 /* CGWindowSnapshot.swift in Sources */,
@@ -2327,6 +2339,7 @@
 					B10000000000000000000139 /* WindowDisplayAttributionTests.swift in Sources */,
 					B10000000000000000000142 /* WindowDisplayMoveTests.swift in Sources */,
 					B1000000000000000000013B /* StripDisplayFilterTests.swift in Sources */,
+					F70000000000000000000008 /* StripRefreshKeyTests.swift in Sources */,
 					B10000000000000000000205 /* StripSharedAffixTrimTests.swift in Sources */,
 					B10000000000000000000147 /* StripPointerBoxTests.swift in Sources */,
 					B1000000000000000000013D /* AppTrackerDisplayAttributionTests.swift in Sources */,
@@ -2373,6 +2386,7 @@
 					A00000000000000000001033 /* ObservationAdmissionGate.swift in Sources */,
 					A0000000000000000000103B /* AppFallbackRetentionPolicy.swift in Sources */,
 					A0000000000000000000103D /* StripItem.swift in Sources */,
+					F70000000000000000000003 /* StripRefreshKey.swift in Sources */,
 					A000000000000000000019D5 /* LauncherMembershipItem.swift in Sources */,
 				);
 			runOnlyForDeploymentPostprocessing = 0;

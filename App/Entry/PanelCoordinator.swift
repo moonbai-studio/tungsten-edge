@@ -421,6 +421,8 @@ final class PanelCoordinator: NSObject {
     /// 本单元那条 strip 在共享 `DragController` 里的表面身份（见 `DragController.activeStripSurfaceID`）。
     let stripSurfaceID = "strip-" + UUID().uuidString
     let displayTopologyStore: DisplayTopologyStore
+    /// This unit's taskbar observes it instead of `runtime` (`StripRefreshHub`).
+    let stripFeed: StripRuntimeFeed
     /// ③④ 的固定单元知道自己是哪块屏；①② 的跟随单元为 nil（④ 下的按屏过滤对它不生效）。
     var fixedUnitDisplayUUID: String? {
         if case .fixed(let uuid) = unitPlacement { return uuid }
@@ -443,7 +445,8 @@ final class PanelCoordinator: NSObject {
          keptAppStore: KeptAppStore,
          runningApplicationStore: RunningApplicationStore,
          appMembershipController: AppMembershipController,
-         displayTopologyStore: DisplayTopologyStore) {
+         displayTopologyStore: DisplayTopologyStore,
+         stripRefreshHub: StripRefreshHub) {
         self.unitPlacement = placement
         self.dragController = dragController
         self.overlaySpaceHost = overlaySpaceHost
@@ -461,6 +464,9 @@ final class PanelCoordinator: NSObject {
         self.runningApplicationStore = runningApplicationStore
         self.appMembershipController = appMembershipController
         self.displayTopologyStore = displayTopologyStore
+        var fixedDisplayUUID: String?
+        if case .fixed(let uuid) = placement { fixedDisplayUUID = uuid }
+        self.stripFeed = stripRefreshHub.makeFeed(displayUUID: fixedDisplayUUID)
         super.init()
     }
 

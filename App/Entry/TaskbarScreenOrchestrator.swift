@@ -23,6 +23,8 @@ final class TaskbarScreenOrchestrator: NSObject, WindowLiftAvoidanceHost {
 
     private(set) var units: [Unit] = []
     let dragController: DragController
+    /// One for every unit's taskbar: shared strip items and per-screen invalidation.
+    let stripRefreshHub: StripRefreshHub
     /// 常驻面板的私有空间宿主：整个进程一个（两块屏共用一个空间即可，实测各面板只在自己的屏上显示）。
     let overlaySpaceHost = OverlaySpaceHost.make()
 
@@ -115,7 +117,7 @@ final class TaskbarScreenOrchestrator: NSObject, WindowLiftAvoidanceHost {
         self.topologySnapshotProvider = topologySnapshotProvider
         self.seedRetryScheduler = seedRetryScheduler
         displayTopologyStore.updateMultiDisplayExclusions(settingsStore.multiDisplayExcludedDisplayUUIDs)
-        self.dragController = DragController(
+        let dragController = DragController(
             drawerStore: drawerStore,
             messagingStore: messagingStore,
             membershipController: appMembershipController,
@@ -125,6 +127,14 @@ final class TaskbarScreenOrchestrator: NSObject, WindowLiftAvoidanceHost {
             screensProvider: { NSScreen.screens },
             // 松在胶囊上收纳时图标吸进这里（鼠标所在屏那个单元的胶囊可视帧）。
             stashTargetProvider: { [weak dragHost] in dragHost?.stashTargetFrame }
+        )
+        self.dragController = dragController
+        self.stripRefreshHub = StripRefreshHub(
+            runtime: runtime,
+            messagingStore: messagingStore,
+            settingsStore: settingsStore,
+            displayTopologyStore: displayTopologyStore,
+            dragController: dragController
         )
         super.init()
         dragHost.owner = self
@@ -315,7 +325,8 @@ final class TaskbarScreenOrchestrator: NSObject, WindowLiftAvoidanceHost {
             keptAppStore: keptAppStore,
             runningApplicationStore: runningApplicationStore,
             appMembershipController: appMembershipController,
-            displayTopologyStore: displayTopologyStore
+            displayTopologyStore: displayTopologyStore,
+            stripRefreshHub: stripRefreshHub
         )
         coordinator.onAddFolder = onAddFolder
         coordinator.onRequestTaskbarMenu = onRequestTaskbarMenu

@@ -23,14 +23,8 @@ extension DockStripView {
         // This is the only snapshot-to-strip conversion in one body evaluation. Everything below,
         // including drag callbacks captured by that body, consumes the same immutable projection.
         // The Trash chip stands in for Finder's Trash window, so that window gets no card of its own.
-        let trashAbsorbed = settingsStore.showTrash
-            ? TrashWindowAbsorption.absorbedWindowIDs(in: runtime.snapshot, trashTitles: TrashWindowLookup.liveTitles) : []
-        let stripSnapshot = settingsStore.showTrash
-            ? TrashWindowAbsorption.removing(
-                trashAbsorbed,
-                from: runtime.snapshot)
-            : runtime.snapshot
-        let snapshotItems = StripItem.items(from: stripSnapshot)
+        // Built once per snapshot for every bar (`StripRefreshHub.stripItems`).
+        let (trashAbsorbed, snapshotItems) = stripFeed.hub.stripItems(showTrash: settingsStore.showTrash)
         let snapshotBundleIDs = Set(snapshotItems.compactMap(\.bundleIdentifier))
         let hiddenBundleIDs = Set(snapshotItems.compactMap { item in
             item.status == "hidden" ? item.bundleIdentifier : nil
