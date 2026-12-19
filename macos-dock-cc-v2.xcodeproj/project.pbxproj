@@ -518,6 +518,8 @@
 		A00000000000000000009F11 /* GlobalHotKeyMonitorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009F10 /* GlobalHotKeyMonitorTests.swift */; };
 		A00000000000000000009E14 /* AXWindowReaderResultTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009E02 /* AXWindowReaderResultTests.swift */; };
 		C9000000000000000000000A /* AXElementCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C90000000000000000000009 /* AXElementCacheTests.swift */; };
+		F1D0000000000000000010F1 /* WindowLevelRaiserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1D0000000000000000010F0 /* WindowLevelRaiserTests.swift */; };
+		F1D2000000000000000001F1 /* PanelVisibilityStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1D2000000000000000001F0 /* PanelVisibilityStateTests.swift */; };
 		F1D0000000000000000000F2 /* WindowLevelRaiser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1D0000000000000000000F0 /* WindowLevelRaiser.swift */; };
 		C90000000000000000000008 /* ChipPressFeedbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C90000000000000000000007 /* ChipPressFeedbackTests.swift */; };
 		A00000000000000000009E15 /* AXWindowMatchPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000064 /* AXWindowMatchPolicy.swift */; };
@@ -696,6 +698,8 @@
 		A00000000000000000009E01 /* WindowInventoryAnomalyLogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowInventoryAnomalyLogTests.swift; sourceTree = "<group>"; };
 		A00000000000000000009E02 /* AXWindowReaderResultTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AXWindowReaderResultTests.swift; sourceTree = "<group>"; };
 		C90000000000000000000009 /* AXElementCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AXElementCacheTests.swift; sourceTree = "<group>"; };
+		F1D0000000000000000010F0 /* WindowLevelRaiserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowLevelRaiserTests.swift; sourceTree = "<group>"; };
+		F1D2000000000000000001F0 /* PanelVisibilityStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelVisibilityStateTests.swift; sourceTree = "<group>"; };
 		C90000000000000000000007 /* ChipPressFeedbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChipPressFeedbackTests.swift; sourceTree = "<group>"; };
 		A00000000000000000009E03 /* ProcessLiveness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessLiveness.swift; sourceTree = "<group>"; };
 		A00000000000000000009E04 /* ProcessLivenessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessLivenessTests.swift; sourceTree = "<group>"; };
@@ -1579,6 +1583,8 @@
 				E10A00000000000000000003 /* IssueLogTests.swift */,
 				A00000000000000000009E02 /* AXWindowReaderResultTests.swift */,
 				C90000000000000000000009 /* AXElementCacheTests.swift */,
+				F1D0000000000000000010F0 /* WindowLevelRaiserTests.swift */,
+				F1D2000000000000000001F0 /* PanelVisibilityStateTests.swift */,
 				C90000000000000000000007 /* ChipPressFeedbackTests.swift */,
 				A00000000000000000009E04 /* ProcessLivenessTests.swift */,
 				A00000000000000000000B90 /* FeedbackTickPolicyTests.swift */,
@@ -2289,6 +2295,8 @@
 					B73000000000000000000001 /* AppTracker.swift in Sources */,
 					A00000000000000000009E14 /* AXWindowReaderResultTests.swift in Sources */,
 					C9000000000000000000000A /* AXElementCacheTests.swift in Sources */,
+					F1D0000000000000000010F1 /* WindowLevelRaiserTests.swift in Sources */,
+					F1D2000000000000000001F1 /* PanelVisibilityStateTests.swift in Sources */,
 					F1D0000000000000000000F2 /* WindowLevelRaiser.swift in Sources */,
 					E20000000000000000000006 /* DockGlassRuntimeBridge.m in Sources */,
 					C90000000000000000000008 /* ChipPressFeedbackTests.swift in Sources */,

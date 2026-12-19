@@ -128,6 +128,16 @@ extension PanelCoordinator {
             return
         }
 
+        // 全屏临时揭幕的收回：鼠标离开任务条矩形**且**离开面板所在屏的底边热区，
+        // 就恢复「全屏即藏」。不借用 `isMouseOutsideInteractivePanels` 里那个与延迟
+        // 档位绑定的热区压制——常驻档（-1）下它不压，这里按热区本身判，档位无关。
+        if visibilityState.fullscreenEdgeReveal,
+           isMouseOutsideInteractivePanels(),
+           !isMouseInBottomHotZone(on: panelCurrentScreen(panel: panel)) {
+            visibilityState.setFullscreenEdgeReveal(false)
+            reconcilePanelVisibility()
+        }
+
         let panelScreen = panelCurrentScreen(panel: panel)
         if screen != panelScreen {
             // 固定到某屏：别的屏的底边热区什么都不武装——dwell 计时器根本不该起。
@@ -204,6 +214,33 @@ extension PanelCoordinator {
         }
 
         applyPanelVisibility()
+        reconcileFullscreenHoverPoll()
+    }
+
+    // MARK: - 全屏期间的底边热区轮询
+
+    /// 任务条因全屏而藏的整个期间（含临时揭幕中）跑一条 30Hz 的
+    /// `NSEvent.mouseLocation` 轮询。理由：全屏空间里 `.mouseMoved` 全局监视器
+    /// 是否照常投递没有保证（AGENTS 对常驻全局鼠标监视器本来就有保留，条上悬停
+    /// 用的就是定时器轮询）；而揭幕的武装与收回都发生在这一段时间里。
+    /// 定时器不是事件 tap，不拖慢任何菜单——与菜单跟踪期间那条同思路。
+    /// 999（只藏不唤）没有唤醒动作，连轮询一起省掉。
+    private func reconcileFullscreenHoverPoll() {
+        let shouldPoll = Self.fullscreenEdgeWakeEnabled
+            && !isSuspendedForPermissionLoss
+            && visibilityState.hideReasons.contains(.fullscreen)
+            && settingsStore.edgeAutoHideDelay != AppSettingsStore.neverWakeDelay
+        if shouldPoll {
+            guard fullscreenHoverPollTimer == nil else { return }
+            let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.pollMousePosition() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            fullscreenHoverPollTimer = timer
+        } else {
+            fullscreenHoverPollTimer?.invalidate()
+            fullscreenHoverPollTimer = nil
+        }
     }
 
     private func updateEdgeIdleTimerFromMouse() {
@@ -244,14 +281,20 @@ extension PanelCoordinator {
            let panel = dockPanel, panelCurrentScreen(panel: panel) != screen {
             return
         }
-        guard EdgeAutoHideRuntimeRules.canArmWake(state: visibilityState, delay: settingsStore.edgeAutoHideDelay) else { return }
+        let delay = settingsStore.edgeAutoHideDelay
+        // 两条互斥的路：因边缘自动隐藏而藏（常规）/ 因全屏而藏（全屏期间临时揭幕）。
+        guard EdgeAutoHideRuntimeRules.canArmWake(state: visibilityState, delay: delay)
+                || (Self.fullscreenEdgeWakeEnabled
+                    && EdgeAutoHideRuntimeRules.canArmFullscreenWake(state: visibilityState, delay: delay)) else { return }
         if edgeWakeTargetScreen == screen,
            edgeWakeTimer != nil,
            edgeWakeRequiresHotZone == requiresHotZone { return }
         cancelEdgeWake()
         edgeWakeTargetScreen = screen
         edgeWakeRequiresHotZone = requiresHotZone
-        let timer = Timer(timeInterval: settingsStore.edgeAutoHideDelay, repeats: false) { [weak self] _ in
+        // 唤醒延迟按设置档位走；常驻档（-1）没有延迟可言，钳到 0 求「手到就来」。
+        // 999（只藏不唤）两条武装路都进不来，不会落到这里。
+        let timer = Timer(timeInterval: max(delay, 0), repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in self?.edgeWakeTimerFired() }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -260,9 +303,12 @@ extension PanelCoordinator {
 
     private func edgeWakeTimerFired() {
         edgeWakeTimer = nil
+        let delay = settingsStore.edgeAutoHideDelay
         guard let screen = edgeWakeTargetScreen,
               edgeWakeShouldStillFire(on: screen),
-              EdgeAutoHideRuntimeRules.canArmWake(state: visibilityState, delay: settingsStore.edgeAutoHideDelay) else {
+              EdgeAutoHideRuntimeRules.canArmWake(state: visibilityState, delay: delay)
+                || (Self.fullscreenEdgeWakeEnabled
+                    && EdgeAutoHideRuntimeRules.canArmFullscreenWake(state: visibilityState, delay: delay)) else {
             edgeWakeTargetScreen = nil
             edgeWakeRequiresHotZone = true
             return
@@ -275,6 +321,12 @@ extension PanelCoordinator {
             layoutPanels(contentWidth: lastDesiredWidth, on: screen, animated: false)
         }
         visibilityState.setEdgeAutoHidden(false)
+        if visibilityState.hideReasons.contains(.fullscreen) {
+            // 全屏期间的唤出是一次**临时揭幕**：盖过 `.fullscreen`，鼠标离开任务条与
+            // 底边热区即收回（收回在 `handleBottomEdgeProbe`）。`.edgeAutoHide` 若
+            // 同时在（先自动藏了再进全屏）上面已一并清掉，之后由 `.fullscreen` 继续藏着。
+            visibilityState.setFullscreenEdgeReveal(true)
+        }
         reconcilePanelVisibility()
     }
 

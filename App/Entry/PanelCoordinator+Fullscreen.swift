@@ -57,6 +57,8 @@ extension PanelCoordinator {
     }
 
     private func handleSpaceChange() {
+        // WindowServer 在空间切换时重算层级：先把私有抬层补回去，再走全屏判隐。
+        reassertPanelsAboveDock()
         let spaceHoldGeneration = beginFullscreenSpaceHold(
             pid: lastActiveApplicationPID,
             confirmationDelay: FullscreenSpaceHoldDecision.postSpaceConfirmationDelay
@@ -455,8 +457,10 @@ extension PanelCoordinator {
               fullscreenIntentTransaction == nil,
               fullscreenSpaceIntentGeneration == nil,
               !isSuspendedForPermissionLoss,
-              // 已经在全屏空间里（任务条本就藏着）→ 没有可闪的东西，别插手。
-              !visibilityState.hideReasons.contains(.fullscreen) else {
+              // 已经在全屏空间里、且任务条没被底边热区唤出（本就藏着）→ 没有可闪的
+              // 东西，别插手。**唤出中的条是可见的**，照旧预测让位，否则它会在空间
+              // 切换快照里闪一帧——正是这个功能要消掉的瑕疵。
+              !(visibilityState.hideReasons.contains(.fullscreen) && !visibilityState.fullscreenEdgeReveal) else {
             return
         }
         fullscreenIntentGeneration &+= 1
