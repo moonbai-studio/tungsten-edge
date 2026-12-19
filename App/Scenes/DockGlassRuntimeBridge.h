@@ -42,4 +42,18 @@ BOOL TEDockGlassSetHighlight(id layer, double keyAngle, double fillAngle, NSNumb
 /// The returned token observes replacement of a system SDF effect until released.
 NSObject * _Nullable TEDockGlassObserveEffect(id layer, void (^onChange)(void));
 
+// MARK: - 窗口层级（把面板压过系统 Dock 的窗口层级）
+
+/// Whether the private CGS window-level entry points resolved (any modern macOS; NO on a system
+/// where Apple renamed them — callers then keep AppKit's `.floating` behavior).
+BOOL TEDockWindowLevelCanRaise(void);
+/// Sets the window's WindowServer level directly. `NSWindow.Level` tops out below the Dock's own
+/// level (20), so this private call is the only way above it. Returns YES when WindowServer
+/// accepted the level (kCGErrorSuccess).
+BOOL TEDockWindowLevelRaise(NSInteger windowNumber, NSInteger level);
+/// ORs `kCGSIgnoreForExposeTagBit` into the window's tags — read-modify-write, every other tag
+/// (AppKit's included) is preserved. Returns YES when the tag is set (or already was). Used to
+/// keep the panels out of Expose / Mission Control, like the system Dock itself.
+BOOL TEDockWindowLevelIgnoreForExpose(NSInteger windowNumber);
+
 NS_ASSUME_NONNULL_END

@@ -83,9 +83,24 @@ extension PanelCoordinator {
     /// 抽屉最下一行压在胶囊窗口的阴影边里就发暗，启动弹跳往上一抬又变亮（owner 2026-09-03，
     /// `DOCK_OVERLAY_SPACE=0` A/B 坐实）。每次 order front 后补钉一次，已钉住的只是一次廉价读回。
     func pinOverlappingPanelIfNeeded(_ panel: NSPanel) {
-        guard let host = overlaySpaceHost, !isSuspendedForPermissionLoss, panel.windowNumber > 0 else { return }
+        guard !isSuspendedForPermissionLoss, panel.windowNumber > 0 else { return }
+        // 瞬时面板每次 order front 都经这里：私有抬层跟着重设一次（幂等）。WindowServer
+        // 在空间切换 / 屏幕参数变化时按 AppKit 层级重算，不补这一下，抽屉 / 弹窗会掉到
+        // 已抬高的任务条背后。
+        WindowLevelRaiser.raiseAboveDock(panel)
+        guard let host = overlaySpaceHost else { return }
         if !host.pin(windowNumbers: [panel.windowNumber]) {
             logger.error("[overlay-space] pin failed window=\(panel.windowNumber, privacy: .public)")
         }
+    }
+
+    // MARK: - 私有抬层（压过系统 Dock）的重设
+
+    /// 空间切换 / 屏幕参数变化时 WindowServer 会重算窗口层级，私有抬上去的 1010 会被打回
+    /// AppKit 层级——这两条通知到来时按登记表原值重设一遍（`WindowLevelRaiser`）。
+    /// 全局一套登记表，多屏各单元调的是同一个，幂等。
+    func reassertPanelsAboveDock() {
+        guard !isSuspendedForPermissionLoss else { return }
+        WindowLevelRaiser.reassertAll()
     }
 }

@@ -176,15 +176,42 @@ struct PanelVisibilityState: Equatable {
     var autoHideInhibitors: Set<EdgeAutoHideInhibitor> = []
     private(set) var fullscreenTransitionGeneration: UInt64?
 
-    var isVisible: Bool { hideReasons.isEmpty }
+    /// 全屏期间的**临时揭幕**：鼠标停在底边热区唤出任务条时置 true，盖过 `.fullscreen`
+    /// 隐藏理由；鼠标离开任务条矩形与底边热区即收回。见 `EdgeAutoHideRuntimeRules.canArmFullscreenWake`
+    /// 与 `PanelCoordinator+Visibility.handleBottomEdgeProbe`。
+    var fullscreenEdgeReveal = false
+
+    var isVisible: Bool {
+        if hideReasons.isEmpty { return true }
+        // 临时揭幕只在隐藏理由恰好是 `.fullscreen` 时盖过它：过渡预测期
+        // （`.fullscreenTransitionPending`）与任何其他组合都不让。
+        if fullscreenEdgeReveal, hideReasons == [.fullscreen] { return true }
+        return false
+    }
 
     mutating func setFullscreen(_ active: Bool) {
+        let wasActive = hideReasons.contains(.fullscreen)
         setReason(.fullscreen, active: active)
+        if !active {
+            // 退出全屏：揭幕状态失去意义（条本来就要回来），清掉。
+            fullscreenEdgeReveal = false
+        } else if !wasActive {
+            // 新进入全屏：上一轮揭幕作废。**已在全屏空间里的再次确认不动它**——
+            // 切应用、5s 对账都会重放 true，照清就会把用户刚唤出的条从光标底下收走。
+            fullscreenEdgeReveal = false
+        }
     }
 
     mutating func beginFullscreenTransition(generation: UInt64) {
         fullscreenTransitionGeneration = generation
         hideReasons.insert(.fullscreenTransitionPending)
+        // 预测藏条：任何进行中的临时揭幕立即作废（过渡期不允许揭）。
+        fullscreenEdgeReveal = false
+    }
+
+    /// 全屏临时揭幕的开关。只在 `isVisible` 的盖过条件满足时才看得见。
+    mutating func setFullscreenEdgeReveal(_ active: Bool) {
+        fullscreenEdgeReveal = active
     }
 
     @discardableResult
@@ -242,6 +269,19 @@ enum EdgeAutoHideRuntimeRules {
             && state.autoHideInhibitors.isEmpty
             && delay != AppSettingsStore.neverHideDelay
             && delay < AppSettingsStore.neverWakeDelay
+    }
+
+    /// 全屏期间的底边热区唤出能否武装。与 `canArmWake` 是**两条互斥的路**：
+    /// 那条服务「因边缘自动隐藏而藏」，这条服务「因全屏而藏」。条件刻意放宽
+    /// `.edgeAutoHide`——它可以同时在（先自动藏了再进全屏），唤醒命中时一起清掉，
+    /// 之后由 `.fullscreen` 继续负责藏着，鼠标离开后条照样缩回去。
+    /// 999（只藏不唤）永远不武装；-1（常驻）按 0s 立即揭幕（调用方钳延迟）。
+    static func canArmFullscreenWake(state: PanelVisibilityState, delay: Double) -> Bool {
+        state.hideReasons.contains(.fullscreen)
+            && !state.hideReasons.contains(.fullscreenTransitionPending)
+            && !state.fullscreenEdgeReveal
+            && state.autoHideInhibitors.isEmpty
+            && delay != AppSettingsStore.neverWakeDelay
     }
 
     static func canArmIdleHide(state: PanelVisibilityState, delay: Double) -> Bool {

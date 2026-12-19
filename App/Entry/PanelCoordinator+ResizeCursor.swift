@@ -63,6 +63,8 @@ extension PanelCoordinator {
             created.ignoresMouseEvents = true
             // Above the bar and the drag carriers, like the carriers themselves.
             created.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
+            // WindowServer 层级跟着重映射，否则 glyph 会掉到抬高的任务条后面。
+            WindowLevelRaiser.raiseAboveDock(created)
             let hosting = NSHostingView(rootView: ResizeCursorGlyph())
             hosting.wantsLayer = true
             hosting.layer?.backgroundColor = NSColor.clear.cgColor

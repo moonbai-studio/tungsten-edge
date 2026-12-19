@@ -182,6 +182,8 @@ extension PanelCoordinator {
             level = NSWindow.Level(rawValue: exiting.level.rawValue + 1)
         }
         if panel.level != level { panel.level = level }
+        // 层级写点：气泡可能压在抬高的任务条 / 抬高的抽屉之上，WindowServer 层级跟着重映射。
+        WindowLevelRaiser.raiseAboveDock(panel)
         if !panel.isVisible { panel.orderFrontRegardless() }
         pinOverlappingPanelIfNeeded(panel)
         startWindowTitleTooltipWatchdog()

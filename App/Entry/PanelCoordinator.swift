@@ -402,6 +402,8 @@ final class PanelCoordinator: NSObject {
     var edgeWakeTimer: Timer?
     var edgeWakeTargetScreen: NSScreen?
     var edgeWakeRequiresHotZone = true
+    /// 全屏藏条期间的底边热区轮询（30Hz）。见 `reconcileFullscreenHoverPoll`。
+    var fullscreenHoverPollTimer: Timer?
     /// 编排层持有的鼠标监视器需要重估（边缘隐藏开关 / 显示位置 / 屏幕集合变了）。
     var onHoverMonitorsNeedReconcile: (() -> Void)?
     /// 本单元的面板换了屏（或首次布局）。编排层据此把所有单元的屏集合喂给全屏意图 tap。
@@ -500,6 +502,7 @@ final class PanelCoordinator: NSObject {
         hoverSwitchTimer?.invalidate()
         edgeIdleHideTimer?.invalidate()
         edgeWakeTimer?.invalidate()
+        fullscreenHoverPollTimer?.invalidate()
         springOpenTimer?.invalidate()
         springCloseTimer?.invalidate()
         folderPopupFrameTimer?.invalidate()
@@ -555,6 +558,8 @@ final class PanelCoordinator: NSObject {
         cancelEdgeWake()
         edgeIdleHideTimer?.invalidate()
         edgeIdleHideTimer = nil
+        fullscreenHoverPollTimer?.invalidate()
+        fullscreenHoverPollTimer = nil
 
         // 换掉 contentView 触发 SwiftUI 拆树；单独强持有的 host 要先置空。
         dockContentHost = nil
@@ -696,6 +701,10 @@ final class PanelCoordinator: NSObject {
 
     /// `DOCK_FULLSCREEN_SLS_VERDICT=0` → `.notOnThisScreen` 按老口径当 `.windowed`。
     static let slsVerdictEnabled = DebugSwitch.fullscreenSlsVerdict.isEnabled(in: ProcessInfo.processInfo.environment)
+
+    /// 全屏期间的底边热区唤出（临时揭幕）。`DOCK_FULLSCREEN_EDGE_WAKE=0` 整条退回
+    /// 「全屏即藏」的老行为——包括那条 30Hz 轮询，一起省掉。
+    static let fullscreenEdgeWakeEnabled = DebugSwitch.fullscreenEdgeWake.isEnabled(in: ProcessInfo.processInfo.environment)
 
     // MARK: - HoverSwitch Diagnostics
 

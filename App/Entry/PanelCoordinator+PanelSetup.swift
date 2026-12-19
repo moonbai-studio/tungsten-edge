@@ -136,6 +136,7 @@ extension PanelCoordinator {
         background.contentView = nil
         background.orderOut(nil)
         background.close()
+        WindowLevelRaiser.forget(windowNumber: background.windowNumber)
         dockGlassBackgroundView = nil
         dockGlassBackgroundPanel = nil
     }
@@ -156,6 +157,10 @@ extension PanelCoordinator {
         if let background = dockGlassBackgroundPanel, let dock = dockPanel {
             background.order(.below, relativeTo: dock.windowNumber)
         }
+        // 私有抬层必须排在 order-in **之后**：窗口首次上台时 WindowServer 按 AppKit 层级
+        // 初始化，之前写的会被打回（实测打回 .floating=3）。已上台的窗口不受后续 order
+        // 影响，所以这一次重设就够；之后每次 order front 只是一次廉价 IPC。
+        WindowLevelRaiser.reassertAll()
     }
 
     func orderDockSurfaceOut() {
@@ -266,6 +271,9 @@ extension PanelCoordinator {
         relayout(animated: false)
         orderDockSurfaceFront()
         capsule.orderFrontRegardless()
+        // 胶囊的首次上台在这里：order-in 会按 AppKit 层级初始化，抬层要跟在后面补
+        // （dock / 玻璃底板的那一次已在 orderDockSurfaceFront 末尾做过）。
+        WindowLevelRaiser.reassertAll()
     }
 
     /// `usesLiquidGlass` 由调用方显式传：`setupDockPanel` 里玻璃底板刚建好、还没赋给
@@ -283,11 +291,16 @@ extension PanelCoordinator {
     /// `isFloatingPanel = true` 会把 `level` 重置回 `.floating`，实验层级覆盖必须排在它之后；
     /// 只有三块常驻面板（任务条 / 玻璃底板 / 胶囊）吃 `DOCK_PANEL_LEVEL` 覆盖，抽屉 / 弹窗 / 气泡不吃。
     /// `PanelCollectionBehavior.standard` 的赋值点就此只剩这里和 issue #19 的修复循环。
+    ///
+    /// CGS 抬层必须排在**所有** `level` 写点之后：`WindowLevelRaiser` 按面板当前的
+    /// NSWindow 层级等距映射 WindowServer 层级，早一步写就会映射错档。之后谁再改
+    /// `panel.level`，谁负责再调一次 `raiseAboveDock`（见 `PanelLevel` 各写点）。
     func configurePanel(_ panel: NSPanel, backgroundColor: NSColor, appliesLevelOverride: Bool) {
         panel.level = .floating
         panel.collectionBehavior = PanelCollectionBehavior.standard
         panel.isFloatingPanel = true
         if appliesLevelOverride, let level = Self.panelLevelOverride { panel.level = level }
+        WindowLevelRaiser.raiseAboveDock(panel)
         panel.isMovable = false
         panel.isOpaque = false
         panel.backgroundColor = backgroundColor
