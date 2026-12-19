@@ -5,9 +5,12 @@ import UniformTypeIdentifiers
 
 // MARK: - Chip View
 
-struct ChipView: View {
+struct ChipView: View, Equatable {
     @ObservedObject private var iconRevision = AppIconRevision.shared
-    @EnvironmentObject var runtime: AppRuntime
+    /// Held, not observed: an observed runtime re-ran every card's body on every inventory change
+    /// on every screen. What the body reads from it comes in as `optimisticState`; actions and
+    /// menus read it live when they fire.
+    let runtime: AppRuntime
     @EnvironmentObject var drawerStore: DrawerStore
     @EnvironmentObject var messagingStore: MessagingAppStore
     @EnvironmentObject var keptAppStore: KeptAppStore
@@ -38,6 +41,10 @@ struct ChipView: View {
     /// the running dot stretches into a short bar. **No default on purpose** — an omission must be a
     /// compile error (same rule as `scale`): the two strip call sites both have the projection in hand.
     let isFrontWindow: Bool
+    /// The optimistic overlay for `item.actionWindowID` (`AppRuntime.optimisticStatesByWindowID`).
+    /// **No default on purpose** (same rule as `scale`): omitted, a just-clicked card would keep its
+    /// old look until the inventory round-trip.
+    let optimisticState: OptimisticWindowState?
     var iconOnly: Bool = false
     var showRunningDot: Bool = false
     /// 见 `EnvironmentValues.isDragCarrierSnapshot`：拍副本时不画圆点、不烘投影。
@@ -46,7 +53,6 @@ struct ChipView: View {
     @Environment(\.displayScale) private var displayScale
     /// A height drag is a new icon size every tick: reuse the rendered bitmap until it ends.
     @Environment(\.isPanelHeightResizing) private var isPanelHeightResizing
-    var drawerTap: (() -> Void)? = nil
     /// 外部手势（重击/中键预览）触发的脉冲信号：nonce 变化即触发一次 fireTapPulse，
     /// 给活访达窗口预览那 ~200ms 反查延迟一个"点到了"的即时确认。默认 0 = 不脉冲。
     var pulseNonce: Int = 0
@@ -101,11 +107,11 @@ struct ChipView: View {
     /// 乐观态优先（交互打磨 2026-06-13）：点击瞬间 chip 立刻按预测态渲染
     ///（minimize → 变暗），不等快照 round-trip，也不再转圈。
     private var effectiveStatus: String {
-        runtime.optimisticStatesByWindowID[item.actionWindowID]?.status.rawValue ?? item.status
+        optimisticState?.status.rawValue ?? item.status
     }
 
     private var effectiveIsOnDesktop: Bool {
-        guard let optimistic = runtime.optimisticStatesByWindowID[item.actionWindowID] else {
+        guard let optimistic = optimisticState else {
             return item.isOnDesktop
         }
         return optimistic.status == .active
@@ -140,6 +146,27 @@ struct ChipView: View {
         .onChange(of: slotHidden) { hidden in
             if hidden, isTapPressed { isTapPressed = false }
         }
+    }
+
+    /// Call sites wrap the card in `.equatable()`, so this decides whether the body runs again.
+    /// **Every stored input the body or its menu reads must be compared here** — one left out
+    /// renders stale until something else changes. `StripItem.rendersSame` skips only `bounds`.
+    static func == (lhs: ChipView, rhs: ChipView) -> Bool {
+        lhs.runtime === rhs.runtime
+            && lhs.item.rendersSame(as: rhs.item)
+            && lhs.labelTitle == rhs.labelTitle
+            && lhs.scale == rhs.scale
+            && lhs.labelSizing == rhs.labelSizing
+            && lhs.hoverStyle == rhs.hoverStyle
+            && lhs.isHovered == rhs.isHovered
+            && lhs.showsWindowListInMenu == rhs.showsWindowListInMenu
+            && lhs.isFrontWindow == rhs.isFrontWindow
+            && lhs.optimisticState == rhs.optimisticState
+            && lhs.iconOnly == rhs.iconOnly
+            && lhs.showRunningDot == rhs.showRunningDot
+            && lhs.pulseNonce == rhs.pulseNonce
+            && lhs.badgeText == rhs.badgeText
+            && lhs.slotHidden == rhs.slotHidden
     }
 
     // MARK: - Icon-only chip
@@ -217,7 +244,7 @@ struct ChipView: View {
         .contentShape(Rectangle())
         .onChange(of: isHovered) { recordHoverEvent($0) }
         .onTapGesture {
-            if let drawerTap { drawerTap() } else { runtime.toggle(windowID: item.actionWindowID) }
+            runtime.toggle(windowID: item.actionWindowID)
         }
         // 按压跟着**按下**走，不再等 onTapGesture（那是鼠标抬起才触发的）。挂在 contentShape
         // 之后，命中区域与点击完全一致。
@@ -339,7 +366,7 @@ struct ChipView: View {
         .contentShape(Rectangle())
         .onChange(of: isHovered) { recordHoverEvent($0) }
         .onTapGesture {
-            if let drawerTap { drawerTap() } else { runtime.toggle(windowID: item.actionWindowID) }
+            runtime.toggle(windowID: item.actionWindowID)
         }
         .chipPressGesture(
             isPressed: $isTapPressed,

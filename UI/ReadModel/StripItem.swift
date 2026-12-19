@@ -109,6 +109,20 @@ struct StripItem: Hashable {
         self.init(members: [record], sameAppCardCount: sameAppCardCount)
     }
 
+    /// Equal for everything a taskbar draws: every field except `bounds`, which changes on each
+    /// window move. No strip view reads a card's `bounds`; the action paths that need a frame
+    /// re-read the live snapshot, and the messaging main-window choice compares the full item
+    /// (`StripRefreshKey`).
+    func rendersSame(as other: StripItem) -> Bool {
+        id == other.id && title == other.title && status == other.status && appID == other.appID
+            && bundleIdentifier == other.bundleIdentifier && sameAppCardCount == other.sameAppCardCount
+            && showsTitle == other.showsTitle && isAppLevelFallback == other.isAppLevelFallback
+            && canMinimize == other.canMinimize && canHide == other.canHide && canClose == other.canClose
+            && isOnDesktop == other.isOnDesktop && cgWindowID == other.cgWindowID && pid == other.pid
+            && displayUUID == other.displayUUID && actionWindowID == other.actionWindowID
+            && memberWindowIDs == other.memberWindowIDs
+    }
+
     static func items(from snapshot: DockSnapshot) -> [StripItem] {
         let records = snapshot.orderedWindowIDs.compactMap { snapshot.windows[$0] }
 

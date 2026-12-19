@@ -1341,7 +1341,8 @@ struct DockStripView: View {
             let windowBadge: String? = item.bundleIdentifier.flatMap { bid in
                 projection.badgeEntryIDByBundle[bid] == item.id ? badgeStore.badgesByBundleID[bid] : nil
             }
-            ChipView(item: item,
+            ChipView(runtime: runtime,
+                     item: item,
                      labelTitle: projection.labelTitleByChipID[item.id] ?? item.title,
                      scale: dockScale,
                      labelSizing: settingsStore.chipLabelSizing,
@@ -1350,10 +1351,12 @@ struct DockStripView: View {
                      // 只有 app-* 兜底卡（访达常驻 / 保留兜底）代表整个应用；普通窗口卡不列。
                      showsWindowListInMenu: item.isAppLevelFallback,
                      isFrontWindow: projection.frontWindowChipIDs.contains(item.id),
+                     optimisticState: runtime.optimisticStatesByWindowID[item.actionWindowID],
                      showRunningDot: true,
                      pulseNonce: chipPulseNonces[item.id] ?? 0,
                      badgeText: windowBadge,
                      slotHidden: projection.draggingID == item.id)
+                .equatable()
         case .divider:
             Rectangle()
                 .fill(theme.zoneDivider.color)
@@ -1413,15 +1416,17 @@ struct DockStripView: View {
                     // 运行中有主窗 → app chip 即主窗卡：标准 toggle + 完整窗口菜单。iconOnly 保持消息区
                     // 定宽图标行，运行点标记它是 app 入口。
                     // 消息区这张永远 `iconOnly`、不显示文字，标签给原始标题即可（`.help` 仍走 `fullTitle`）。
-                    ChipView(item: main, labelTitle: main.title,
+                    ChipView(runtime: runtime, item: main, labelTitle: main.title,
                              scale: dockScale, labelSizing: settingsStore.chipLabelSizing, hoverStyle: hoverStyle,
                              isHovered: hovered,
                              // 消息区图标恒代表整个应用（主窗开着也一样），列出全部窗口。
                              showsWindowListInMenu: true,
                              isFrontWindow: projection.frontWindowChipIDs.contains(main.id),
+                             optimisticState: runtime.optimisticStatesByWindowID[main.actionWindowID],
                              iconOnly: true, showRunningDot: true,
                              badgeText: badge,
                              slotHidden: draggingMessagingBundleID == bid)
+                        .equatable()
                 } else {
                     // 无主窗两态：运行中（关窗/常驻）→ 点击 reopen 主窗；未运行（图标下方无运行点）→ 点击启动。
                     // 统一模型下消息应用也有「在程序坞中保留」勾选（与「取消标记」并存），由纯投影决定。
