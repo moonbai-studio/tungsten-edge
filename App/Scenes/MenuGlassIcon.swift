@@ -48,6 +48,16 @@ struct MenuGlassGlyph {
         detail: { _ in }
     )
 
+    static let avoidTaskbar = MenuGlassGlyph(
+        back: { roundedRect(&$0, 2, 17.2, 20, 4.3, 2.1) },
+        front: { roundedRect(&$0, 4, 2.5, 16, 15.7, 2.8) },
+        detail: {
+            line(&$0, 12, 14, 12, 7)
+            line(&$0, 9, 10, 12, 7)
+            line(&$0, 15, 10, 12, 7)
+        }
+    )
+
     /// Not a toggle: the icon in front of the "Single/Multi-Display Mode" title.
     static let displays = MenuGlassGlyph(
         back: {

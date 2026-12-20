@@ -64,6 +64,7 @@ struct SettingsWindowContent: View {
     let onShowWelcomeGuide: () -> Void
     let iconActions: MenuBarIconSettingsActions?
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var presentedAlert: SettingsAlert?
     @State private var menuBarIconImportPreview: MenuBarIconStore.ImportPreview?
     @State private var diagnosticsSheetSession: DiagnosticsSession?
@@ -819,6 +820,13 @@ struct SettingsWindowContent: View {
 
     private var windowLiftLabel: some View {
         HStack(spacing: 6) {
+            MenuGlassIconView(
+                glyph: .avoidTaskbar,
+                size: 18,
+                tint: Color(nsColor: MenuGlassIconView.blue),
+                darkGlass: Color(nsColor: MenuGlassIconView.darkGlassBlue),
+                isDark: colorScheme == .dark
+            )
             Text("Keep maximized windows above the taskbar")
             helpButton(helpText: windowLiftHelp, isPresented: $showsWindowLiftHelp)
         }
