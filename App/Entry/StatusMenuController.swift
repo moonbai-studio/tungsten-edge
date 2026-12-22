@@ -102,7 +102,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private lazy var taskbarToggleTiles = MenuToggleTileRowView(specs: [
         MenuToggleTileSpec(glyph: .shelf, shortTitle: String(localized: "Shelf"), fullTitle: String(localized: "Show Shelf")) { [weak self] in self?.toggleShowShelf() },
         MenuToggleTileSpec(glyph: .trash, shortTitle: String(localized: "Trash"), fullTitle: String(localized: "Show Trash")) { [weak self] in self?.toggleShowTrash() },
-        MenuToggleTileSpec(glyph: .hoverName, shortTitle: String(localized: "Name on Hover"), fullTitle: String(localized: "Show app name on hover")) { [weak self] in self?.toggleHoverName() },
         MenuToggleTileSpec(glyph: .activeBar, shortTitle: String(localized: "Active Bar"), fullTitle: String(localized: "Mark the active window with a bar")) { [weak self] in self?.toggleFrontWindowBar() },
     ])
     private let nativeDockSliderView: PreferenceSliderMenuItemView
@@ -557,13 +556,12 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         refreshTaskbarPreferenceStates()
     }
 
-    /// The four taskbar tiles. Only flips tile state — no rows added, removed or hidden — so it is
+    /// The three taskbar tiles. Only flips tile state — no rows added, removed or hidden — so it is
     /// safe while the menu is tracking (not bound by `allowsLayoutChange`).
     private func refreshTaskbarPreferenceStates() {
         taskbarToggleTiles.setStates([
             store.showShelf,
             store.showTrash,
-            store.hoverStyle.isExpressive,
             store.frontWindowBar,
         ])
     }
@@ -736,13 +734,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     private func toggleShowTrash() {
         store.setShowTrash(!store.showTrash)
-        refreshTaskbarPreferenceStates()
-    }
-
-    /// 悬停显示应用名 = `hoverStyle` 的两档（`.standard` 显示 / `.quiet` 不显示），
-    /// 不是独立的布尔字段——设置窗口那版也是这么读写的，别在这里另开一个镜像。
-    private func toggleHoverName() {
-        store.setHoverStyle(store.hoverStyle.isExpressive ? .quiet : .standard)
         refreshTaskbarPreferenceStates()
     }
 

@@ -170,8 +170,15 @@ struct SettingsWindowContent: View {
                                 .toggleStyle(.switch)
                                 .labelsHidden()
                         }
+                        HStack {
+                            hoverNameLabel
+                            Spacer(minLength: 12)
+                            hoverNameToggle
+                                .toggleStyle(.switch)
+                                .labelsHidden()
+                        }
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("Window Labels")
+                            windowLabelsLabel
                             windowLabelModeCards
                             if store.windowLabelMode == .fixedWidth {
                                 windowLabelWidthControls
@@ -245,8 +252,17 @@ struct SettingsWindowContent: View {
                                 .labelsHidden()
                         }
                         Divider().opacity(0.5)
+                        groupRow {
+                            hoverNameLabel
+                        } control: {
+                            hoverNameToggle
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                                .labelsHidden()
+                        }
+                        Divider().opacity(0.5)
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("Window Labels")
+                            windowLabelsLabel
                             windowLabelModeCards
                             if store.windowLabelMode == .fixedWidth {
                                 windowLabelWidthControls
@@ -829,6 +845,42 @@ struct SettingsWindowContent: View {
             )
             Text("Keep maximized windows above the taskbar")
             helpButton(helpText: windowLiftHelp, isPresented: $showsWindowLiftHelp)
+        }
+    }
+
+    private var hoverNameToggle: some View {
+        Toggle(
+            "Show app name on hover",
+            isOn: binding(
+                get: { store.hoverStyle.isExpressive },
+                set: { store.setHoverStyle($0 ? .standard : .quiet) }
+            )
+        )
+    }
+
+    private var hoverNameLabel: some View {
+        HStack(spacing: 6) {
+            MenuGlassIconView(
+                glyph: .hoverName,
+                size: 18,
+                tint: Color(nsColor: MenuGlassIconView.blue),
+                darkGlass: Color(nsColor: MenuGlassIconView.darkGlassBlue),
+                isDark: colorScheme == .dark
+            )
+            Text("Show app name on hover")
+        }
+    }
+
+    private var windowLabelsLabel: some View {
+        HStack(spacing: 6) {
+            MenuGlassIconView(
+                glyph: .windowLabels,
+                size: 18,
+                tint: Color(nsColor: MenuGlassIconView.blue),
+                darkGlass: Color(nsColor: MenuGlassIconView.darkGlassBlue),
+                isDark: colorScheme == .dark
+            )
+            Text("Window Labels")
         }
     }
 

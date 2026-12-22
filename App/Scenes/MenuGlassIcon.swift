@@ -58,6 +58,12 @@ struct MenuGlassGlyph {
         }
     )
 
+    static let windowLabels = MenuGlassGlyph(
+        back: { roundedRect(&$0, 6, 4.5, 12, 8.5, 2.5) },
+        front: { roundedRect(&$0, 2, 8.5, 20, 11, 3.5) },
+        detail: { line(&$0, 8.5, 14, 15.5, 14) }
+    )
+
     /// Not a toggle: the icon in front of the "Single/Multi-Display Mode" title.
     static let displays = MenuGlassGlyph(
         back: {
