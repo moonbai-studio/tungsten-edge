@@ -1549,7 +1549,7 @@ struct WindowLabelModeCards: View {
 
     private static func title(for mode: WindowLabelMode) -> String {
         switch mode {
-        case .automatic: return String(localized: "Automatic")
+        case .automatic: return String(localized: "Fit to title")
         case .fixedWidth: return String(localized: "Fixed width")
         case .iconOnly: return String(localized: "Icon only")
         }
