@@ -3,29 +3,14 @@ import XCTest
 
 final class DrawerAppDropTests: XCTestCase {
 
-    func testNewMemberGoesFirst() {
-        XCTAssertEqual(DrawerAppDrop.frontOrder(existing: ["a", "b"], dropped: ["new"]),
-                       ["new", "a", "b"])
-    }
-
-    func testExistingMemberMovesToFront() {
-        XCTAssertEqual(DrawerAppDrop.frontOrder(existing: ["a", "b", "c"], dropped: ["b"]),
-                       ["b", "a", "c"])
-    }
-
-    func testFrontMemberStaysPut() {
-        XCTAssertEqual(DrawerAppDrop.frontOrder(existing: ["a", "b"], dropped: ["a"]),
-                       ["a", "b"])
-    }
-
     func testSeveralKeepDragOrderAndDedupe() {
-        XCTAssertEqual(DrawerAppDrop.frontOrder(existing: ["a", "b", "c"],
-                                                dropped: ["c", "x", "c", "", "a"]),
-                       ["c", "x", "a", "b"])
+        XCTAssertEqual(DrawerAppDrop.order(existing: ["a", "b", "c"],
+                                           dropped: ["c", "x", "c", "", "a"], placement: .end),
+                       ["b", "c", "x", "a"])
     }
 
     func testEmptyDropKeepsOrder() {
-        XCTAssertEqual(DrawerAppDrop.frontOrder(existing: ["a", "b"], dropped: []), ["a", "b"])
+        XCTAssertEqual(DrawerAppDrop.order(existing: ["a", "b"], dropped: [], placement: .end), ["a", "b"])
     }
 
     func testAcceptsOnlyAppsInsideTheZone() {

@@ -160,12 +160,7 @@ struct DrawerCapsuleButton: View {
                         fromScreenRect: frame, kind: .stash)
                 }
                 // On the next turn, as in the drawer: the carrier shows only once this turn ends.
-                // The landed app takes the first cell; a capsule left on a later page would hide it
-                // for the 3s its return waits.
-                DispatchQueue.main.async {
-                    pager.showFirstPage(pageCount: pageCount)
-                    onDropApplications(urls)
-                }
+                DispatchQueue.main.async { onDropApplications(urls) }
             }
         ).padding(-DrawerAppDrop.capsuleTolerance))
         .padding(PanelCoordinator.shadowPadding)
@@ -190,9 +185,6 @@ struct DrawerCapsuleButton: View {
         // goes back to the first page.
         .onChange(of: hoveredCell == nil) { away in
             pager.pointerAway = away
-        }
-        .onReceive(dragController.capsuleStashes) { _ in
-            pager.showFirstPage(pageCount: pageCount)
         }
         // Drawer-button mode cannot turn pages, so every screen's capsule goes home at once.
         .onChange(of: interaction.pagesByScroll) { pages in
@@ -477,7 +469,7 @@ final class DrawerCapsulePager: ObservableObject {
         if pointerAway { scheduleReturn() }
     }
 
-    /// Back to the first page at once (an app was just dropped into its first cell).
+    /// Back to the first page at once (paging was switched off).
     func showFirstPage(pageCount: Int) {
         cancelReturn()
         turn(to: 0, from: DrawerCapsulePaging.hitPage(page: page, drag: drag, pageCount: pageCount),

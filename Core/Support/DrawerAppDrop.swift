@@ -9,10 +9,10 @@ enum DrawerAppDrop {
     /// gap between bar and capsule (also 8pt) belonging to the capsule.
     static let capsuleTolerance: CGFloat = 8
 
-    /// Where dropped apps go in the drawer order. The capsule always lands them `.front`; a drop
-    /// into the open drawer lands where the pointer was (`placement(at:frames:order:)`).
+    /// Where apps dropped into the open drawer go in its order: where the pointer was
+    /// (`placement(at:frames:order:)`). A drop on the capsule has no placement: newcomers join
+    /// last and apps already in the drawer keep their place (`DrawerOrderStore.reconciled`).
     enum Placement: Equatable {
-        case front
         case before(String)
         case after(String)
         case end
@@ -54,14 +54,8 @@ enum DrawerAppDrop {
         return current ?? .end
     }
 
-    /// The drawer order after a drop: the dropped ids first in drag order (deduped), everything
-    /// else in its existing order. Ids not yet in `existing` are new members and go first too.
-    static func frontOrder(existing: [String], dropped: [String]) -> [String] {
-        order(existing: existing, dropped: dropped, placement: .front)
-    }
-
     /// The drawer order after a drop at `placement`: the dropped ids (deduped, drag order kept)
-    /// leave wherever they were and go in as one block — first, last, or beside the target cell.
+    /// leave wherever they were and go in as one block — last, or beside the target cell.
     /// A target that is no longer a member lands them at the end.
     static func order(existing: [String], dropped: [String], placement: Placement) -> [String] {
         var seen = Set<String>()
@@ -69,8 +63,6 @@ enum DrawerAppDrop {
         guard !block.isEmpty else { return existing }
         let rest = existing.filter { !seen.contains($0) }
         switch placement {
-        case .front:
-            return block + rest
         case .end:
             return rest + block
         case .before(let target):

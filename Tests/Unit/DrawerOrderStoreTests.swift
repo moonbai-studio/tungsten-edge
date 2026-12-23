@@ -20,6 +20,17 @@ final class DrawerOrderStoreTests: XCTestCase {
         XCTAssertEqual(store.order, ["hidden-1", "hidden-2", "b", "a"])
     }
 
+    /// A drop on the capsule writes no order: this is what puts newcomers last, in drag order, and
+    /// leaves an app already in the drawer where it is.
+    func testNewMembersJoinLastAndMembersKeepTheirPlace() {
+        let store = DrawerOrderStore(defaults: makeDefaults())
+        store.sync(members: ["a", "b", "c"])
+        store.reorder(draggedID: "c", relativeTo: "a", after: false)
+
+        XCTAssertEqual(store.reconciled(members: ["a", "b", "c", "new-1", "new-2"]),
+                       ["c", "a", "b", "new-1", "new-2"])
+    }
+
     func testReorderPersistsAcrossReload() {
         let defaults = makeDefaults()
         let store = DrawerOrderStore(defaults: defaults)
