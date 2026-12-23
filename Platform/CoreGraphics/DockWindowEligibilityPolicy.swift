@@ -35,74 +35,86 @@ struct DockWindowEligibilityPolicy {
     }
 
     func verdict(_ candidate: Candidate) -> Verdict {
-        if candidate.bundleIdentifier == Self.selfBundleIdentifier {
+        verdict(
+            bundleIdentifier: candidate.bundleIdentifier,
+            appName: candidate.appName,
+            title: candidate.title,
+            subrole: candidate.subrole,
+            bounds: candidate.bounds,
+            alpha: candidate.alpha,
+            activationPolicy: candidate.activationPolicy,
+            executableSurfaceVerdict: Self.executableSurfaceVerdict(candidate.executablePath)
+        )
+    }
+
+    fileprivate func verdict(
+        bundleIdentifier: String?, appName: String, title: String?, subrole: String?,
+        bounds: CGRect?, alpha: Double?, activationPolicy: NSApplication.ActivationPolicy,
+        executableSurfaceVerdict: @autoclosure () -> Verdict?
+    ) -> Verdict {
+        if bundleIdentifier == Self.selfBundleIdentifier {
             return .selfApp
         }
 
-        if candidate.alpha == 0 {
+        if alpha == 0 {
             return .transparent
         }
 
-        if FeishuBundleRules.isFeishu(bundleIdentifier: candidate.bundleIdentifier) {
+        if FeishuBundleRules.isFeishu(bundleIdentifier: bundleIdentifier) {
             return .eligible
         }
 
-        if let rejection = systemSurfaceVerdict(candidate) { return rejection }
+        if let bundleIdentifier, filteredBundleIdentifiers.contains(bundleIdentifier) {
+            return .systemSurfaceBundle
+        }
 
-        switch candidate.activationPolicy {
+        if filteredAppNames.contains(appName) {
+            return .systemSurfaceAppName
+        }
+
+        if let rejection = executableSurfaceVerdict() { return rejection }
+
+        if Self.matchesFilteredTitle(title) {
+            return .systemSurfaceTitle
+        }
+
+        switch activationPolicy {
         case .prohibited:
             return .prohibitedPolicy
         case .accessory:
-            guard hasTitle(candidate.title),
-                  hasMinimumFrame(candidate.bounds) else {
+            guard hasTitle(title),
+                  hasMinimumFrame(bounds) else {
                 return .accessoryWithoutTitleOrTooSmall
             }
             return .eligible
         case .regular:
-            if hasTitle(candidate.title) {
+            if hasTitle(title) {
                 return .eligible
             }
-            guard candidate.subrole == (kAXStandardWindowSubrole as String),
-                  hasMinimumFrame(candidate.bounds) else {
+            guard subrole == (kAXStandardWindowSubrole as String),
+                  hasMinimumFrame(bounds) else {
                 return .emptyTitleNotStandardOrTooSmall
             }
             return .eligible
         @unknown default:
-            return hasTitle(candidate.title) ? .eligible : .emptyTitleNotStandardOrTooSmall
+            return hasTitle(title) ? .eligible : .emptyTitleNotStandardOrTooSmall
         }
     }
 
-    private func systemSurfaceVerdict(_ candidate: Candidate) -> Verdict? {
-        if let bundleIdentifier = candidate.bundleIdentifier,
-           filteredBundleIdentifiers.contains(bundleIdentifier) {
-            return .systemSurfaceBundle
+    fileprivate static func executableSurfaceVerdict(_ executablePath: String?) -> Verdict? {
+        guard let executablePath else { return nil }
+        if executablePath.contains(".appex/") {
+            return .systemSurfaceExtension
         }
-
-        if filteredAppNames.contains(candidate.appName) {
-            return .systemSurfaceAppName
+        if filteredExecutablePathFragments.contains(where: { executablePath.contains($0) }) {
+            return .systemSurfaceExecutable
         }
-
-        if let executablePath = candidate.executablePath {
-            if executablePath.contains(".appex/") {
-                return .systemSurfaceExtension
-            }
-
-            if filteredExecutablePathFragments.contains(where: { executablePath.contains($0) }) {
-                return .systemSurfaceExecutable
-            }
-        }
-
-        if let title = candidate.title?.trimmingCharacters(in: .whitespacesAndNewlines),
-           filteredTitles.contains(title) {
-            return .systemSurfaceTitle
-        }
-
         return nil
     }
 
     static func matchesFilteredTitle(_ title: String?) -> Bool {
         guard let title else { return false }
-        return DockWindowEligibilityPolicy().filteredTitles.contains(title.trimmingCharacters(in: .whitespacesAndNewlines))
+        return filteredTitles.contains(title.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     private func hasTitle(_ title: String?) -> Bool {
@@ -125,12 +137,12 @@ struct DockWindowEligibilityPolicy {
         "Control Center"
     ]
 
-    private let filteredTitles: Set<String> = [
+    private static let filteredTitles: Set<String> = [
         "Notification Center",
         "通知中心"
     ]
 
-    private let filteredExecutablePathFragments: [String] = [
+    private static let filteredExecutablePathFragments: [String] = [
         "ThemeWidgetControlViewService.xpc",
         "ChronoCore.framework/Support/chronod",
         "DockHelper.xpc",
@@ -146,7 +158,17 @@ struct AppTrackerWindowEligibility {
         let bundleIdentifier: String?
         let appName: String
         let activationPolicy: NSApplication.ActivationPolicy
-        let executablePath: String?
+        fileprivate let executableSurfaceVerdict: DockWindowEligibilityPolicy.Verdict?
+
+        init(
+            bundleIdentifier: String?, appName: String,
+            activationPolicy: NSApplication.ActivationPolicy, executablePath: String?
+        ) {
+            self.bundleIdentifier = bundleIdentifier
+            self.appName = appName
+            self.activationPolicy = activationPolicy
+            self.executableSurfaceVerdict = DockWindowEligibilityPolicy.executableSurfaceVerdict(executablePath)
+        }
     }
 
     private let policy = DockWindowEligibilityPolicy()
@@ -173,7 +195,7 @@ struct AppTrackerWindowEligibility {
         // Desktop-layer windows (widgets, wallpaper surfaces) are not windows the user switches
         // to. No default on the parameter: an omitted layer check must not compile.
         guard !isBelowNormalLayer else { return .belowNormalLayer }
-        let candidate = DockWindowEligibilityPolicy.Candidate(
+        let verdict = policy.verdict(
             bundleIdentifier: application.bundleIdentifier,
             appName: application.appName,
             title: title,
@@ -181,9 +203,8 @@ struct AppTrackerWindowEligibility {
             bounds: bounds,
             alpha: alpha,
             activationPolicy: application.activationPolicy,
-            executablePath: application.executablePath
+            executableSurfaceVerdict: application.executableSurfaceVerdict
         )
-        let verdict = policy.verdict(candidate)
         guard verdict == .eligible else { return verdict }
 
         if FeishuBundleRules.isFeishu(bundleIdentifier: application.bundleIdentifier) {

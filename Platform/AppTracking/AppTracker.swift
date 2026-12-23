@@ -6,10 +6,10 @@ import os
 
 struct AppEntry {
     let pid: pid_t
-    let bundleIdentifier: String?
-    let appName: String
-    let activationPolicy: NSApplication.ActivationPolicy
-    let executablePath: String?
+    let eligibilityApplication: AppTrackerWindowEligibility.Application
+    var bundleIdentifier: String? { eligibilityApplication.bundleIdentifier }
+    var appName: String { eligibilityApplication.appName }
+    var activationPolicy: NSApplication.ActivationPolicy { eligibilityApplication.activationPolicy }
     var windowsByID: [CGWindowID: WindowEntry]
     var windowOrder: [CGWindowID]
     var isHidden: Bool
@@ -18,11 +18,31 @@ struct AppEntry {
     /// staying in CG — seated ids are kept out of the pool for that reason.)
     /// Pass B 折叠判定第二级用它兜住「成员历史被 dock 重启清零」的缺口；每轮从活信号重建，
     /// 不依赖持久化。判定用上一轮的池（最小化爆发瞬间所有标签涌进 AX，本轮现算会是空的）。
-    var shadowTabCgIDs: Set<CGWindowID> = []
+    var shadowTabCgIDs: Set<CGWindowID>
     /// 这个 app 的窗口最后在哪块屏（display UUID）。窗口全关后「在运行但没窗口」的兜底卡落在这儿
     ///（多屏 ④：有圆点的图标只在一条上，owner 2026-09-02）；把那张卡拖到另一块屏的条上也写这里
     ///（`noteNoWindowHome`）。会话内记忆，不持久化；nil → 投影层落主屏。
-    var lastWindowDisplayUUID: String? = nil
+    var lastWindowDisplayUUID: String?
+
+    init(
+        pid: pid_t, bundleIdentifier: String?, appName: String,
+        activationPolicy: NSApplication.ActivationPolicy, executablePath: String?,
+        windowsByID: [CGWindowID: WindowEntry], windowOrder: [CGWindowID], isHidden: Bool,
+        shadowTabCgIDs: Set<CGWindowID> = [], lastWindowDisplayUUID: String? = nil
+    ) {
+        self.pid = pid
+        self.eligibilityApplication = .init(
+            bundleIdentifier: bundleIdentifier,
+            appName: appName,
+            activationPolicy: activationPolicy,
+            executablePath: executablePath
+        )
+        self.windowsByID = windowsByID
+        self.windowOrder = windowOrder
+        self.isHidden = isHidden
+        self.shadowTabCgIDs = shadowTabCgIDs
+        self.lastWindowDisplayUUID = lastWindowDisplayUUID
+    }
 }
 
 /// 一个**物理窗口座位**（单座位模型）。`cgWindowID` 是它**当前**的可见标签（= 动作落点），会随
@@ -476,7 +496,7 @@ final class AppTracker: ObservableObject {
                 eligible = windows.filter {
                     isEligible(
                         $0,
-                        application: eligibilityApplication(for: app),
+                        application: app.eligibilityApplication,
                         cgSnapshot: cgSnapshot
                     )
                 }
@@ -1868,15 +1888,6 @@ final class AppTracker: ObservableObject {
         )
     }
 
-    private func eligibilityApplication(for app: AppEntry) -> AppTrackerWindowEligibility.Application {
-        AppTrackerWindowEligibility.Application(
-            bundleIdentifier: app.bundleIdentifier,
-            appName: app.appName,
-            activationPolicy: app.activationPolicy,
-            executablePath: app.executablePath
-        )
-    }
-
     private func eligibilityApplication(for app: NSRunningApplication) -> AppTrackerWindowEligibility.Application {
         #if DEBUG
         if admissionAppsForTesting?.contains(where: { $0.processIdentifier == app.processIdentifier }) == true {
@@ -2227,9 +2238,8 @@ final class AppTracker: ObservableObject {
         case .success(let windows):
             readOutcome = .success(count: windows.count)
             rawAXCgIDs = Set(windows.compactMap(\.cgWindowID))
-            let application = eligibilityApplication(for: app)
             eligible = windows.filter {
-                isEligible($0, application: application, cgSnapshot: cgSnapshot)
+                isEligible($0, application: app.eligibilityApplication, cgSnapshot: cgSnapshot)
             }
         case .unread(let error):
             readOutcome = .unread(errorCode: error.rawValue)
