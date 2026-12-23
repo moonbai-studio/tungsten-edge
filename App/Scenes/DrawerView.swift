@@ -52,7 +52,9 @@ struct DrawerView: View {
     /// an app that appears a beat later somewhere else.
     let onDropApplicationIDs: ([String], DrawerAppDrop.Placement) -> Void
 
-    @EnvironmentObject var runtime: AppRuntime
+    let runtime: AppRuntime
+    @ObservedObject var presentation: DrawerRuntimePresentation
+    @ObservedObject var launches: LaunchPresentation
     @EnvironmentObject var drawerStore: DrawerStore
     @EnvironmentObject var messagingStore: MessagingAppStore
     @EnvironmentObject var drawerOrderStore: DrawerOrderStore
@@ -99,22 +101,14 @@ struct DrawerView: View {
         )
     }
 
-    /// 有真窗口的 app（用于启动门控判定）。
-    private var windowBackedIDs: Set<String> {
-        Set(StripItem.items(from: runtime.snapshot).filter { !$0.isAppLevelFallback }.compactMap(\.bundleIdentifier))
-    }
-
     /// Window gate: launched from here, process up but no real window yet → still launching, so the
     /// cell keeps its not-running look and bounces.
     private func isLaunchingWithoutWindow(_ id: String) -> Bool {
-        runtime.launchingBundleIDs.contains(id) && !windowBackedIDs.contains(id)
+        launches.bundleIDs.contains(id) && !presentation.windowBacked.contains(id)
     }
 
-    /// 只有访达格子读得到真值——`windowBackedIDs` 每次都要重扫一遍快照，而这个值只有
-    /// `performDefaultTap` 的访达分支会用，没必要为每一格都付这笔钱。非访达恒 `false` 是有意的。
     private func finderHasRealWindow(_ id: String) -> Bool {
-        guard FinderTaskbarPolicy.isFinder(id) else { return false }
-        return windowBackedIDs.contains(id)
+        FinderTaskbarPolicy.isFinder(id) && runtime.finderHasRealWindow
     }
 
     /// 运行判定走 RunningApplicationStore（NSWorkspace 进程投影），与任务条 pinned dot 同口径。
@@ -370,8 +364,8 @@ struct DrawerView: View {
         LauncherChip(bundleID: id,
                      isRunning: running,
                      isHidden: running ? isHiddenInSnapshot(id) : false,
-                     finderHasRealWindow: finderHasRealWindow(id),
-                     isLaunching: runtime.launchingBundleIDs.contains(id),
+                     finderHasRealWindow: { finderHasRealWindow(id) },
+                     isLaunching: launches.bundleIDs.contains(id),
                      // 76pt icon = 1.9 × the bar's 40pt slot (`StackCellMetrics.drawer.iconSize`).
                      scale: 1.9,
                      layout: .stackCell,
@@ -680,8 +674,11 @@ struct DrawerRootView: View {
                    onPrimaryAction: onPrimaryAction,
                    onExternalDragHover: onExternalDragHover,
                    onDropApplications: onDropApplications,
-                   onDropApplicationIDs: onDropApplicationIDs)
-            .environmentObject(runtime).environmentObject(drawerStore).environmentObject(messagingStore)
+                   onDropApplicationIDs: onDropApplicationIDs,
+                   runtime: runtime,
+                   presentation: runtime.windowTitleSnapshots.drawerPresentation,
+                   launches: runtime.windowTitleSnapshots.drawerPresentation.launches)
+            .environmentObject(drawerStore).environmentObject(messagingStore)
             .environmentObject(drawerOrderStore).environmentObject(dragController)
             .environmentObject(keptAppStore).environmentObject(runningApplicationStore)
             .environmentObject(appMembershipController)

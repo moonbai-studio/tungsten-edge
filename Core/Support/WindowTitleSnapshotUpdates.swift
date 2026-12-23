@@ -2,7 +2,42 @@ import Combine
 import Foundation
 
 @MainActor
+final class LaunchPresentation: ObservableObject {
+    @Published fileprivate(set) var bundleIDs: Set<String> = []
+}
+
+@MainActor
+final class DrawerRuntimePresentation: ObservableObject {
+    let launches = LaunchPresentation()
+    @Published private(set) var windowBacked: Set<String> = []
+    private var realWindowBundleIDs: Set<String> = []
+
+    func updateLaunching(_ ids: Set<String>) {
+        guard ids != launches.bundleIDs else { return }
+        launches.bundleIDs = ids
+        refreshWindowGate()
+    }
+
+    fileprivate func updateWindows(_ items: [StripItem]) {
+        let next = Set(items.lazy.filter { !$0.isAppLevelFallback }.compactMap(\.bundleIdentifier))
+        guard next != realWindowBundleIDs else { return }
+        realWindowBundleIDs = next
+        refreshWindowGate()
+    }
+
+    private func refreshWindowGate() {
+        var next = realWindowBundleIDs.intersection(launches.bundleIDs)
+        if realWindowBundleIDs.contains(FinderTaskbarPolicy.bundleID) {
+            next.insert(FinderTaskbarPolicy.bundleID)
+        }
+        guard next != windowBacked else { return }
+        windowBacked = next
+    }
+}
+
+@MainActor
 final class WindowTitleSnapshotUpdates: ObservableObject {
+    let drawerPresentation = DrawerRuntimePresentation()
     @Published private(set) var snapshot: DockSnapshot = .empty
     private(set) var heldTitles: [String: String] = [:]
     private(set) var suppressedSnapshotCount = 0
@@ -24,9 +59,10 @@ final class WindowTitleSnapshotUpdates: ObservableObject {
     ) {
         let rawChanged = snapshot != next
         var nextHeld: [String: String] = [:]
+        let items = settleEnabled || rawChanged ? StripItem.items(from: next) : []
         if settleEnabled {
             var titles: [String: String] = [:]
-            for item in StripItem.items(from: next) where !item.isAppLevelFallback {
+            for item in items where !item.isAppLevelFallback {
                 titles[item.id] = item.title
             }
             nextHeld = settle.observe(rawTitles: titles, now: now)
@@ -41,7 +77,10 @@ final class WindowTitleSnapshotUpdates: ObservableObject {
 
         if presentationChanged { willChangePresentation() }
         if heldChanged { heldTitles = nextHeld }
-        if rawChanged { snapshot = next }
+        if rawChanged {
+            snapshot = next
+            drawerPresentation.updateWindows(items)
+        }
         if presentationChanged { lastPresentedSnapshot = next }
         if rawChanged && presentationChanged { layoutUpdates.send(next.orderedWindowIDs) }
         if let suppressed {

@@ -4,6 +4,96 @@ import XCTest
 
 final class WindowTitleSnapshotUpdatesTests: XCTestCase {
     @MainActor
+    func testDrawerIgnoresWindowTitleAndFocusChanges() {
+        for settleEnabled in [true, false] {
+            let driver = Driver()
+            driver.settleEnabled = settleEnabled
+            let drawer = driver.updates.drawerPresentation
+            drawer.updateLaunching(["com.example.terminal"])
+            var windowGateChanges = 0
+            var launchChanges = 0
+            let windows = drawer.objectWillChange.sink { windowGateChanges += 1 }
+            let launches = drawer.launches.objectWillChange.sink { launchChanges += 1 }
+            defer { windows.cancel(); launches.cancel() }
+
+            driver.update(at: 1) { $0.windows[driver.windowID]?.title = "Renamed" }
+            driver.update(at: 2) { $0.windows[driver.siblingID]?.status = .active }
+
+            XCTAssertEqual(driver.rawSnapshots.count, 3)
+            XCTAssertEqual(windowGateChanges, 0)
+            XCTAssertEqual(launchChanges, 0)
+        }
+    }
+
+    @MainActor
+    func testDrawerPublishesLaunchAndFirstRealWindowSeparately() {
+        for settleEnabled in [true, false] {
+            let bundleID = "com.example.terminal"
+            let driver = Driver(bundleID: bundleID)
+            driver.settleEnabled = settleEnabled
+            let realWindow = driver.updates.snapshot.windows[driver.windowID]!
+            let drawer = driver.updates.drawerPresentation
+            var windowGates: [Set<String>] = []
+            var launchSets: [Set<String>] = []
+            let windows = drawer.$windowBacked.dropFirst().sink { windowGates.append($0) }
+            let launches = drawer.launches.$bundleIDs.dropFirst().sink { launchSets.append($0) }
+            defer { windows.cancel(); launches.cancel() }
+
+            driver.update(at: 1) { $0 = .empty }
+            drawer.updateLaunching([bundleID])
+            drawer.updateLaunching([bundleID])
+            XCTAssertEqual(drawer.launches.bundleIDs, [bundleID])
+            XCTAssertTrue(drawer.windowBacked.isEmpty)
+
+            driver.update(at: 2) { snapshot in
+                var fallback = realWindow
+                fallback.cgWindowID = nil
+                fallback.groupID = "app-\(bundleID)"
+                snapshot.orderedWindowIDs = [driver.windowID]
+                snapshot.windows[driver.windowID] = fallback
+            }
+            XCTAssertTrue(drawer.windowBacked.isEmpty)
+
+            driver.update(at: 3) { $0.windows[driver.windowID] = realWindow }
+            XCTAssertEqual(drawer.windowBacked, [bundleID])
+            XCTAssertEqual(drawer.launches.bundleIDs, [bundleID])
+
+            drawer.updateLaunching([])
+            XCTAssertTrue(drawer.windowBacked.isEmpty)
+            XCTAssertTrue(drawer.launches.bundleIDs.isEmpty)
+            XCTAssertEqual(windowGates, [[bundleID], []])
+            XCTAssertEqual(launchSets, [[bundleID], []])
+        }
+    }
+
+    @MainActor
+    func testFinderTracksZeroToOneRealWindowWithoutPublishingLaunchChanges() {
+        for settleEnabled in [true, false] {
+            let finder = FinderTaskbarPolicy.bundleID
+            let driver = Driver(bundleID: finder)
+            driver.settleEnabled = settleEnabled
+            let drawer = driver.updates.drawerPresentation
+            let realWindow = driver.updates.snapshot.windows[driver.windowID]!
+            var fallback = realWindow
+            fallback.cgWindowID = nil
+            fallback.groupID = "app-\(finder)"
+            var windowGates: [Set<String>] = []
+            var launchChanges = 0
+            let windows = drawer.$windowBacked.sink { windowGates.append($0) }
+            let launches = drawer.launches.objectWillChange.sink { launchChanges += 1 }
+            defer { windows.cancel(); launches.cancel() }
+
+            driver.update(at: 1) { $0.orderedWindowIDs = [driver.windowID] }
+            driver.update(at: 2) { $0.windows[driver.windowID] = fallback }
+            driver.update(at: 3) { $0.windows[driver.windowID] = realWindow }
+
+            XCTAssertEqual(windowGates, [[finder], [], [finder]])
+            XCTAssertEqual(drawer.windowBacked, [finder])
+            XCTAssertEqual(launchChanges, 0)
+        }
+    }
+
+    @MainActor
     func testRawTitlesKeepPublishingAfterFreezeWithoutPresentationOrLayoutUpdates() {
         let driver = Driver()
         driver.freeze()
