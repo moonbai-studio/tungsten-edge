@@ -8,7 +8,7 @@ import Foundation
 /// （胶囊 + 打开的抽屉体），任务条其余区域不是它的落点。
 /// 定义放本文件（而非 DragController.swift）：测试 target 按"本地编译源文件"工作，纯决策层
 /// 必须不带 DragController 的 AppKit 依赖就能编译。
-enum DragSource { case strip, drawer, folder, messaging }
+enum DragSource { case strip, drawer, folder, messaging, capsule }
 
 /// 抽屉图标拖到任务条时的行为模式（纯决策，DockStripView 喂事实）。
 enum DrawerDragOutMode: Equatable {
@@ -67,7 +67,7 @@ enum DragConversionPlan {
                           isOverDropZone: Bool,
                           isMessagingMember: Bool) -> EndAction {
         switch source {
-        case .strip, .folder:
+        case .strip, .folder, .capsule:
             return .none
         case .messaging:
             return isOverDropZone ? .stashMessagingChip : .none

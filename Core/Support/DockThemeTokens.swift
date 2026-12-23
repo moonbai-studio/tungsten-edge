@@ -294,6 +294,8 @@ struct DockThemeTokens: Equatable {
     let capsuleGlyph: DockTint
     /// 拖卡悬到胶囊上的「微微发光」（去掉过生硬白圈后的替代反馈，owner 2026-06-21）。
     let capsuleStashGlow: DockTint
+    /// The well behind the mini grid while it takes a dragged capsule icon.
+    let capsuleCatchWell: DockTint
 
     // MARK: 固定文件夹 chip
 
@@ -426,6 +428,7 @@ extension DockThemeTokens {
 
         capsuleGlyph: .black(0.55),
         capsuleStashGlow: .black(0.1),
+        capsuleCatchWell: .black(0.16),
 
         folderDropRing: .black(0.45),
         folderThumbHairline: .black(0.15),
@@ -511,6 +514,7 @@ extension DockThemeTokens {
 
         capsuleGlyph: .white(0.6),
         capsuleStashGlow: .white(0.18),
+        capsuleCatchWell: .white(0.2),
 
         folderDropRing: .white(0.9),
         folderThumbHairline: .white(0.3),

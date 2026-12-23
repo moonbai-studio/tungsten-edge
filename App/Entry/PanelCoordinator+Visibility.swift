@@ -325,6 +325,7 @@ extension PanelCoordinator {
             // （issue #19）。健康时这里只是一次 SkyLight 读，不做任何事。
             repairAllSpacesMembershipIfNeeded()
         } else {
+            dragController.capsuleSurfaceWillHide("capsule-" + stripSurfaceID)
             lastHideWasForFullscreen = visibilityState.hideReasons.contains(.fullscreen)
             if lastHideWasForFullscreen { closeDrawer() }
             closeFolderPopup()

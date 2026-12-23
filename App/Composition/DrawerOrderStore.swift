@@ -54,6 +54,12 @@ final class DrawerOrderStore: ObservableObject {
         if next != order { order = next; persist() }
     }
 
+    func applyCapsuleDrop(_ result: DragCapsuleDrop.Result) {
+        guard result.changesOrder, result.order != order else { return }
+        order = result.order
+        persist()
+    }
+
     private func persist() {
         defaults.set(order, forKey: key)
     }

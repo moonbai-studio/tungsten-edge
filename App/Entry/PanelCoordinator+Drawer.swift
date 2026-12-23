@@ -363,7 +363,7 @@ extension PanelCoordinator {
         case .drawer:
             guard let d = target(lastDockTargetFrame, dockPanel?.frame) else { return [] }
             return [d.insetBy(dx: Self.shadowPadding, dy: Self.shadowPadding)]
-        case .folder:
+        case .folder, .capsule:
             // 文件夹 chip 无投放区（canExternalDrop=false 本就不会查;区内重排/拖出移除/拖回打开
             // 全在 DockStripView 用 FolderChipDropZone 判定）。与 strip/drawer 收纳语义隔离（评审拍板）。
             return []
@@ -408,6 +408,10 @@ extension PanelCoordinator {
     }
 
     private func updateSpringLoad(location: CGPoint, payload: DragPayload?) {
+        if payload?.source == .capsule {
+            cancelSpringTimers()
+            return
+        }
         // 整段拖动只要从任务条发起就享受弹簧（转正成 .drawer 后仍认这个标记）。消息区 chip 同享：
         // 悬胶囊自动弹开抽屉才有精确收纳落点。
         if let p = payload, p.source == .strip || p.source == .messaging {

@@ -236,6 +236,8 @@ extension PanelCoordinator {
                     self?.onRequestTaskbarMenu?(event, view)
                 },
                 usesLiquidGlass: usesLiquidGlass,
+                capsuleSurfaceID: "capsule-" + stripSurfaceID,
+                isDrawerOpen: { [weak self] in self?.drawerPanel?.isVisible == true },
                 action: { [weak self] in self?.toggleDrawer() },
                 onPrimaryAction: { [weak self] in self?.closeDrawerAfterAction() },
                 onDropApplications: { [weak self] urls in self?.stashDroppedApplications(urls, placement: nil) },

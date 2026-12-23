@@ -7,6 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		DDC100000000000000000001 /* DragCapsuleDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDC000000000000000000001 /* DragCapsuleDrop.swift */; };
+		DDC100000000000000000002 /* DragCapsuleDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDC000000000000000000001 /* DragCapsuleDrop.swift */; };
+		DDC100000000000000000003 /* DrawerCapsulePager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDC000000000000000000002 /* DrawerCapsulePager.swift */; };
+		DDC100000000000000000004 /* DrawerCapsulePager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDC000000000000000000002 /* DrawerCapsulePager.swift */; };
+		DDC100000000000000000005 /* DragCapsuleDropTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDC000000000000000000003 /* DragCapsuleDropTests.swift */; };
 		F0ABE1000000000000000002 /* WindowInitialText.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0ABE1000000000000000001 /* WindowInitialText.swift */; };
 		F0ABE1000000000000000003 /* WindowInitialText.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0ABE1000000000000000001 /* WindowInitialText.swift */; };
 		F0ABE1000000000000000005 /* WindowInitialTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0ABE1000000000000000004 /* WindowInitialTextTests.swift */; };
@@ -593,6 +598,9 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		DDC000000000000000000001 /* DragCapsuleDrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DragCapsuleDrop.swift; sourceTree = "<group>"; };
+		DDC000000000000000000002 /* DrawerCapsulePager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawerCapsulePager.swift; sourceTree = "<group>"; };
+		DDC000000000000000000003 /* DragCapsuleDropTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DragCapsuleDropTests.swift; sourceTree = "<group>"; };
 		F0ABE1000000000000000001 /* WindowInitialText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowInitialText.swift; sourceTree = "<group>"; };
 		F0ABE1000000000000000004 /* WindowInitialTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowInitialTextTests.swift; sourceTree = "<group>"; };
 		D7A0000000000000000000B0 /* DrawerAppDropTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawerAppDropTests.swift; sourceTree = "<group>"; };
@@ -1083,6 +1091,7 @@
 				A00000000000000000006010 /* DragController.swift */,
 				D10000000000000000000008 /* ChipSnapshotter.swift */,
 				A00000000000000000007010 /* DrawerOrderStore.swift */,
+				DDC000000000000000000002 /* DrawerCapsulePager.swift */,
 				A00000000000000000008010 /* AppSettingsStore.swift */,
 				E1C01C000000000000000000 /* MenuBarIconStore.swift */,
 				E9D000000000000000000036 /* SystemCursorHider.swift */,
@@ -1282,6 +1291,7 @@
 				D10000000000000000000067 /* StripWheelScroll.swift */,
 				D10000000000000000000061 /* StripHoverResolution.swift */,
 				D10000000000000000000063 /* DragLandingPlan.swift */,
+				DDC000000000000000000001 /* DragCapsuleDrop.swift */,
 				D10000000000000000000000 /* CarrierSnapshot.swift */,
 				D10000000000000000000005 /* DragCarrierGeometry.swift */,
 				D10000000000000000000065 /* StripBlockLanding.swift */,
@@ -1536,6 +1546,7 @@
 				D10000000000000000000068 /* StripWheelScrollTests.swift */,
 				D10000000000000000000062 /* StripHoverResolutionTests.swift */,
 				D10000000000000000000064 /* DragLandingPlanTests.swift */,
+				DDC000000000000000000003 /* DragCapsuleDropTests.swift */,
 				D1000000000000000000000A /* DragCarrierGeometryTests.swift */,
 				D10000000000000000000066 /* StripBlockLandingTests.swift */,
 				A00000000000000000009F10 /* GlobalHotKeyMonitorTests.swift */,
@@ -1863,6 +1874,8 @@
 					D2000000000000000000006B /* StripWheelScroll.swift in Sources */,
 					D20000000000000000000061 /* StripHoverResolution.swift in Sources */,
 					D20000000000000000000064 /* DragLandingPlan.swift in Sources */,
+				DDC100000000000000000001 /* DragCapsuleDrop.swift in Sources */,
+				DDC100000000000000000003 /* DrawerCapsulePager.swift in Sources */,
 					D20000000000000000000000 /* CarrierSnapshot.swift in Sources */,
 					D20000000000000000000007 /* DragCarrierGeometry.swift in Sources */,
 					D20000000000000000000009 /* ChipSnapshotter.swift in Sources */,
@@ -2135,6 +2148,9 @@
 				D2000000000000000000006C /* StripWheelScroll.swift in Sources */,
 				D20000000000000000000062 /* StripHoverResolution.swift in Sources */,
 				D20000000000000000000065 /* DragLandingPlan.swift in Sources */,
+				DDC100000000000000000002 /* DragCapsuleDrop.swift in Sources */,
+				DDC100000000000000000004 /* DrawerCapsulePager.swift in Sources */,
+				DDC100000000000000000005 /* DragCapsuleDropTests.swift in Sources */,
 				D20000000000000000000005 /* CarrierSnapshot.swift in Sources */,
 				D20000000000000000000008 /* DragCarrierGeometry.swift in Sources */,
 				D2000000000000000000000A /* DragCarrierGeometryTests.swift in Sources */,

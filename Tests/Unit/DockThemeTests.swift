@@ -450,7 +450,7 @@ private extension DockThemeTokens {
          labelActive, labelInactive, labelSubtitle,
          runningDot, zoneDivider,
          shelfDropGlow,
-         capsuleGlyph, capsuleStashGlow,
+         capsuleGlyph, capsuleStashGlow, capsuleCatchWell,
          folderDropRing, folderThumbHairline,
          stackPopupText, stackPopupNote, stackPopupGlyph, stackPopupBackFill,
          stackPopupHairline, stackPopupSeparator, stackPopupShadow.tint,

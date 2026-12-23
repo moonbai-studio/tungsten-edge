@@ -547,7 +547,7 @@ struct DrawerView: View {
             switch p.source {
             case .strip:     dc.convertStripToDrawer()      // 进抽屉体 → 临时转正(挤开别人=预览)
             case .messaging: dc.convertMessagingToDrawer()  // 消息 chip 同一套收纳预览手感
-            case .drawer, .folder: break
+            case .drawer, .folder, .capsule: break
             }
             syncConvertedCarrier()
         } else if clearlyOut {

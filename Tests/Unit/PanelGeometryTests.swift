@@ -392,6 +392,48 @@ final class PanelGeometryTests: XCTestCase {
         }
     }
 
+    func testCapsuleCatchStaysInsideThePlateAndShowsAroundTheCarriedIcon() {
+        typealias M = DrawerCapsulePreviewMetrics
+        // App icon assets carry ~9% transparent margin per side, and the artwork's own corners.
+        let artwork: CGFloat = 0.82
+        /// Farthest point of a rounded square's outer corner along the diagonal, per axis.
+        func corner(center: CGFloat, side: CGFloat, radius: CGFloat) -> CGFloat {
+            center + side / 2 - radius * (1 - 1 / 2.squareRoot())
+        }
+        func isInside(_ point: CGFloat, half: CGFloat, radius: CGFloat, margin: CGFloat) -> Bool {
+            (point - (half - radius)) * CGFloat(2).squareRoot() <= radius - margin
+        }
+        let plateHalf = DockPanelHeight.native.metrics.capsuleWidth / 2
+        let wellEdge = M.catchCenter + M.catchWellSize / 2
+        XCTAssertGreaterThanOrEqual(M.catchCenter - M.catchWellSize / 2, 0, "well reaches under the app cells")
+        XCTAssertLessThanOrEqual(wellEdge, plateHalf - 2)
+        XCTAssertTrue(isInside(corner(center: M.catchCenter, side: M.catchWellSize, radius: M.catchWellCornerRadius),
+                               half: plateHalf, radius: DockShape.panelCornerRadius, margin: 1))
+        let last = DrawerCapsulePaging.restPose(slot: M.limit - 1)
+        let shift = DrawerCapsulePaging.catchOffset(slot: M.limit - 1)
+        let side = M.miniIconSize * M.catchScale * artwork
+        XCTAssertTrue(isInside(corner(center: last.x + shift.width, side: side, radius: side * 0.225),
+                               half: wellEdge, radius: M.catchWellCornerRadius, margin: 0))
+        XCTAssertGreaterThan(M.catchScale, M.hoverScale)
+        XCTAssertGreaterThan(M.catchPitch, M.miniIconSize * M.catchScale)
+        XCTAssertGreaterThanOrEqual((M.catchWellSize - M.iconSize * artwork) / 2, 3)
+    }
+
+    func testCapsuleCatchAnswersOnlyOverAPopulatedMiniGrid() {
+        func catching(page: CGFloat, cell: Int?, count: Int) -> [Int] {
+            (0..<count).filter {
+                DrawerCapsulePaging.isCatching(index: $0, position: page, dropCell: cell, memberCount: count)
+            }
+        }
+        XCTAssertEqual(catching(page: 0, cell: 3, count: 8), [3, 4, 5, 6])
+        XCTAssertEqual(catching(page: 1, cell: 3, count: 8), [6, 7])
+        XCTAssertEqual(catching(page: 0, cell: 3, count: 4), [3])
+        XCTAssertEqual(catching(page: 2, cell: 3, count: 8), [])
+        XCTAssertEqual(catching(page: 0, cell: 3, count: 3), [])
+        for cell in [nil, 0, 1, 2] as [Int?] { XCTAssertEqual(catching(page: 0, cell: cell, count: 8), []) }
+        for slot in [0, 1, 2, 7] { XCTAssertEqual(DrawerCapsulePaging.catchOffset(slot: slot), .zero) }
+    }
+
     func testCapsulePagingSplitsMembersIntoThreesWithTheNextFourAsPreview() {
         let members = (0..<8).map { "app\($0)" }
         XCTAssertEqual(DrawerCapsulePaging.pageCount(memberCount: 0), 1)

@@ -25,6 +25,8 @@ struct DrawerCapsuleButton: View {
     /// 胶囊是另一棵长期存活的 hosting 根视图，漏传就会出现「条是玻璃、紧挨着的胶囊还是
     /// 毛玻璃」这种一眼可见的不一致。
     let usesLiquidGlass: Bool
+    let capsuleSurfaceID: String
+    let isDrawerOpen: () -> Bool
     /// Toggles the full drawer: the bottom-trailing cell, any cell that holds no app, and every
     /// cell in drawer-button mode (`DrawerCapsuleInteraction`).
     let action: () -> Void
@@ -47,6 +49,12 @@ struct DrawerCapsuleButton: View {
     @State private var isAppDropTargeted = false
     /// Which page of the drawer the capsule shows; per capsule, so per screen.
     @StateObject private var pager = DrawerCapsulePager()
+    @State private var capsuleScreenRect: CGRect = .zero
+    @State private var pressCycle = DragCapsulePress()
+    /// The cell a release would act on: an app cell's icon lifts like a hovered one, the mini grid
+    /// (3) spreads over its well (`catchWell`). Never painted on the hit cell, which reaches past
+    /// the visible plate.
+    @State private var dropCell: Int?
 
     private var iconSize: CGFloat { DrawerCapsulePreviewMetrics.iconSize * dockScale }
 
@@ -79,7 +87,11 @@ struct DrawerCapsuleButton: View {
     private var showsDropFeedback: Bool { dragController.isOverStashZone || isAppDropTargeted }
 
     /// While a card is dragged, hover gives way to the drop feedback (the drag wins).
-    private var hoverEnabled: Bool { !isTaskbarLayoutChanging && dragController.draggingPayload == nil }
+    private var hoverEnabled: Bool {
+        let ownFlight = dragController.landing?.payload.capsuleSurfaceID == capsuleSurfaceID
+        return !isTaskbarLayoutChanging && !ownFlight && pager.reflowFrom.isEmpty
+            && (dragController.draggingPayload == nil || dragController.hoverFrozen)
+    }
 
     private var interaction: DrawerCapsuleInteraction {
         DrawerCapsuleInteraction(alwaysOpensDrawer: settingsStore.drawerCapsuleAlwaysOpensDrawer)
@@ -164,11 +176,19 @@ struct DrawerCapsuleButton: View {
             }
         ).padding(-DrawerAppDrop.capsuleTolerance))
         .padding(PanelCoordinator.shadowPadding)
+        .background(ScreenRectReader { rect in
+            capsuleScreenRect = rect
+            dragController.capsuleGeometryChanged(surfaceID: capsuleSurfaceID)
+        })
         // The hit cells split the whole padded frame into quadrants, so each target is as large
         // as the capsule allows and reaches the screen edge.
         .overlay(hitGrid(apps: apps))
+        .coordinateSpace(name: "capsule")
         // Takes scroll events only (see `DrawerCapsuleScrollView.hitTest`); clicks fall through.
-        .overlay(DrawerCapsuleScrollReceiver(enabled: hoverEnabled && pageCount > 1 && interaction.pagesByScroll) { event in
+        .overlay(DrawerCapsuleScrollReceiver(enabled: !isTaskbarLayoutChanging && dragController.draggingPayload == nil
+                                            && pageCount > 1 && interaction.pagesByScroll) { event in
+            dragController.completeCapsuleLanding(surfaceID: capsuleSurfaceID)
+            pager.finishReflow()
             // Turning paging off ends a live gesture through this handler (`finishTracking`), and
             // its release must not settle on a later page.
             guard interaction.pagesByScroll else {
@@ -190,6 +210,40 @@ struct DrawerCapsuleButton: View {
         .onChange(of: interaction.pagesByScroll) { pages in
             if !pages { pager.showFirstPage(pageCount: pageCount) }
         }
+        .onChange(of: ids) { current in
+            guard let payload = dragController.draggingPayload, payload.source == .capsule,
+                  payload.capsuleSurfaceID == capsuleSurfaceID, !current.contains(payload.id) else { return }
+            DispatchQueue.main.async {
+                guard let active = dragController.draggingPayload, active.source == .capsule,
+                      active.id == payload.id, active.capsuleSurfaceID == capsuleSurfaceID,
+                      !memberIDs.contains(active.id) else { return }
+                dragController.cancelDrag()
+            }
+        }
+        .onChange(of: dragController.carrierArmed) { armed in
+            if armed && pressCycle.hasDragged { pressedCell = nil }
+        }
+        .onReceive(dragController.pointerMoves) { point in
+            guard dragController.activeCapsuleSurfaceID == capsuleSurfaceID,
+                  let payload = dragController.draggingPayload, payload.source == .capsule else { return }
+            guard let input = capsuleInput() else {
+                dropCell = nil
+                return
+            }
+            let result = DragCapsuleDrop.resolve(id: payload.id, point: point, input: input)
+            let next: Int?
+            switch result.action {
+            case .swap: next = result.targetSlot
+            case .endVisible, .endHidden: next = 3
+            case .cancel, .returnToSource: next = nil
+            }
+            if dropCell != next { dropCell = next }
+        }
+        .onReceive(dragController.carrierClicks) { payload in
+            guard payload.source == .capsule, payload.capsuleSurfaceID == capsuleSurfaceID else { return }
+            activate(payload.bundleID)
+        }
+        .onDisappear { dragController.capsuleSurfaceWillHide(capsuleSurfaceID) }
         // MenuHostNSView takes only right / Control-clicks and lets left clicks through to the
         // cells above, so a right click anywhere on the capsule is the Tungsten menu — the
         // settings fallback entry keeps the whole capsule.
@@ -227,6 +281,9 @@ struct DrawerCapsuleButton: View {
         let cellsLive = interaction.hasAppCells
         // Past the last app the expand cell stays empty (no glyph) and still opens the drawer.
         return ZStack {
+            catchWell(active: ids.indices.contains {
+                DrawerCapsulePaging.isCatching(index: $0, position: position, dropCell: dropCell, memberCount: ids.count)
+            })
             ForEach(Array(ids.enumerated()), id: \.element) { index, id in
                 // Press goes to the icons the click page holds: an app cell dips its own app, the
                 // expand cell (or an app-less cell) the whole mini grid. Hover follows the same
@@ -234,14 +291,14 @@ struct DrawerCapsuleButton: View {
                 let slot = index - hitPage * appSlots
                 let isApp = (0..<appSlots).contains(slot)
                 let isMini = (appSlots..<DrawerCapsulePreviewMetrics.limit).contains(slot)
-                DrawerCapsuleAppIcon(bundleID: id,
-                                     size: iconSize,
-                                     bounceHeight: DrawerCapsulePreviewMetrics.bounceHeight * dockScale,
-                                     isLaunching: isApp && runtime.launchingBundleIDs.contains(id))
+                capsuleIcon(id, launching: isApp && runtime.launchingBundleIDs.contains(id))
                     .chipPressScale(cellsLive && (isApp ? pressedCell == slot : isMini && expandActive(pressedCell)))
+                    .opacity(isHidden(id) ? 0 : 1)
                     .modifier(DrawerCapsuleFlow(index: index, position: position, side: side, unit: dockScale,
-                                                hoveredCell: hoverEnabled && cellsLive ? hoveredCell : nil,
-                                                memberCount: ids.count))
+                                                hoveredCell: dropCell ?? (hoverEnabled && cellsLive && !isHoverHeld(id) ? hoveredCell : nil),
+                                                dropCell: dropCell,
+                                                memberCount: ids.count, oldPose: pager.reflowFrom[id],
+                                                reflowProgress: pager.reflowProgress))
             }
         }
         .frame(width: side, height: side)
@@ -250,6 +307,23 @@ struct DrawerCapsuleButton: View {
                       pressed: !cellsLive && pressedCell != nil,
                       hoverScale: DrawerCapsuleInteraction.wholeGridHoverScale,
                       pressScale: DrawerCapsuleInteraction.wholeGridPressScale)
+    }
+
+    /// The plate behind the spread mini icons. Always in the tree and faded, like `dropGlow`.
+    private func catchWell(active: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: DrawerCapsulePreviewMetrics.catchWellCornerRadius * dockScale,
+                                     style: .continuous)
+        let size = DrawerCapsulePreviewMetrics.catchWellSize * dockScale
+        let center = capsuleSide / 2 + DrawerCapsulePreviewMetrics.catchCenter * dockScale
+        return shape
+            .fill(theme.capsuleCatchWell.color)
+            .frame(width: size, height: size)
+            .scaleEffect(active ? 1 : 0.7)
+            .opacity(active ? 1 : 0)
+            .animation(DrawerCapsuleCatchAnimation.curve(active: active), value: active)
+            .position(x: center, y: center)
+            .zIndex(-1)
+            .allowsHitTesting(false)
     }
 
     // MARK: Hit cells
@@ -278,9 +352,11 @@ struct DrawerCapsuleButton: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
             .onHover { hovering in
+                guard !dragController.hoverFrozen else { return }
                 if hovering { hoveredCell = index } else if hoveredCell == index { hoveredCell = nil }
             }
             .onTapGesture {
+                guard !pressCycle.hasDragged else { return }
                 switch interaction.tap(bundleID: bundleID, isMidTurn: isMidTurn) {
                 case .openApp(let id): activate(id)
                 case .toggleDrawer: action()
@@ -293,11 +369,114 @@ struct DrawerCapsuleButton: View {
                 isPressed: Binding(
                     get: { pressedCell == index },
                     set: { pressed in
+                        guard !dragController.hoverFrozen else { return }
+                        guard !pressed || !pressCycle.hasDragged else { return }
                         if pressed { pressedCell = index } else if pressedCell == index { pressedCell = nil }
                     }),
                 isEnabled: interaction.pressEnabled(isLaunching: isLaunching, isMidTurn: isMidTurn)
             )
+            .modifier(DrawerCapsuleContact(onDown: {
+                pressCycle.begin()
+                guard let id = bundleID, canBegin(index, id: id), let input = capsuleInput() else { return }
+                let rect = input.geometry.iconRect(slot: index)
+                dragController.prepareCandidate(payloadID: id, source: .capsule, capsuleSurfaceID: capsuleSurfaceID,
+                                                sourceScreenRect: rect,
+                                                snapshot: capsuleSnapshot(id))
+            }, onUp: {
+                if let id = bundleID { dragController.clearCandidate(payloadID: id) }
+            }))
+            .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("capsule"))
+                .onChanged { value in
+                    guard !pressCycle.hasDragged, let id = bundleID, canBegin(index, id: id),
+                          let input = capsuleInput(), dragController.draggingPayload == nil else { return }
+                    pressCycle.consume()
+                    let rect = input.geometry.iconRect(slot: index)
+                    let start = CGPoint(x: capsuleScreenRect.minX + value.startLocation.x,
+                                        y: capsuleScreenRect.maxY - value.startLocation.y)
+                    let pose = DragCarrierGeometry.PickUpPose(
+                        scale: (hoveredCell == index ? DrawerCapsulePreviewMetrics.hoverScale : 1)
+                            * (pressedCell == index ? ChipPressDecision.pressedScale : 1), dy: 0)
+                    dragController.beginDrag(
+                        payload: DragPayload(source: .capsule, id: id, bundleID: id, item: nil,
+                                             visualKind: .drawerIcon, canExternalDrop: false,
+                                             capsuleSurfaceID: capsuleSurfaceID),
+                        capsuleSession: DragController.CapsuleSession(
+                            surfaceID: capsuleSurfaceID, input: { capsuleInput() },
+                            began: { pager.returnPaused = true },
+                            commit: { result in
+                                if result.changesOrder { pager.reflow(from: result.oldVisible) }
+                                drawerOrderStore.applyCapsuleDrop(result)
+                                dropCell = nil
+                            },
+                            ended: {
+                                pager.finishReflow()
+                                dropCell = nil
+                                pressedCell = nil
+                                // Hover events are not reliable while the button is down.
+                                hoveredCell = cellUnderPointer()
+                                pager.pointerAway = hoveredCell == nil
+                                pager.returnPaused = false
+                            }),
+                        startScreenLocation: NSEvent.mouseLocation,
+                        grabOffset: CGSize(width: rect.midX - start.x, height: start.y - rect.midY),
+                        sourceScreenRect: rect, pose: pose, snapshot: capsuleSnapshot(id))
+                    if dragController.carrierArmed { pressedCell = nil }
+                }
+                .onEnded { _ in
+                    guard dragController.draggingPayload?.capsuleSurfaceID == capsuleSurfaceID else { return }
+                    dragController.endDrag(at: NSEvent.mouseLocation)
+                })
             .help(interaction.hasAppCells ? bundleID.map { AppDisplayNameResolver.displayName(for: $0) } ?? "" : "")
+    }
+
+    private func cellUnderPointer() -> Int? {
+        let point = NSEvent.mouseLocation
+        guard capsuleScreenRect.contains(point) else { return nil }
+        return (point.y < capsuleScreenRect.midY ? 2 : 0) + (point.x >= capsuleScreenRect.midX ? 1 : 0)
+    }
+
+    private func canBegin(_ cell: Int, id: String) -> Bool {
+        let visible = memberIDs
+        let page = DrawerCapsulePaging.clampedPage(pager.page, pageCount: DrawerCapsulePaging.pageCount(memberCount: visible.count))
+        let index = page * 3 + cell
+        return DragCapsuleDrop.canBegin(cell: cell, hasApp: visible.indices.contains(index) && visible[index] == id,
+                                 alwaysOpensDrawer: !interaction.hasAppCells,
+                                 drawerOpen: isDrawerOpen(), launching: runtime.launchingBundleIDs.contains(id),
+                                 resting: pager.isResting && !isTaskbarLayoutChanging)
+    }
+
+    private func capsuleInput() -> DragCapsuleDrop.Input? {
+        guard capsuleScreenRect.width > 0 else { return nil }
+        let visible = memberIDs
+        let page = DrawerCapsulePaging.clampedPage(pager.page, pageCount: DrawerCapsulePaging.pageCount(memberCount: visible.count))
+        let rect = capsuleScreenRect.insetBy(dx: PanelCoordinator.shadowPadding, dy: PanelCoordinator.shadowPadding)
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) }) else { return nil }
+        return DragCapsuleDrop.Input(members: drawerOrderStore.reconciled(members: drawerStore.bundleIDs),
+                                     visible: visible, page: page,
+                                     geometry: .init(visibleRect: rect, hitRect: rect,
+                                                     screenRect: screen.frame, scale: dockScale))
+    }
+
+    private func capsuleIcon(_ id: String, launching: Bool = false) -> some View {
+        DrawerCapsuleAppIcon(bundleID: id, size: iconSize,
+                             bounceHeight: DrawerCapsulePreviewMetrics.bounceHeight * dockScale,
+                             isLaunching: launching)
+    }
+
+    private func capsuleSnapshot(_ id: String) -> CarrierSnapshot? {
+        ChipSnapshotter.snapshot(of: capsuleIcon(id).environment(\.colorScheme, colorScheme),
+                                screenPoint: CGPoint(x: capsuleScreenRect.midX, y: capsuleScreenRect.midY))
+    }
+
+    private func isHidden(_ id: String) -> Bool {
+        guard dragController.activeCapsuleSurfaceID == capsuleSurfaceID,
+              let payload = dragController.hiddenSlotPayload else { return false }
+        return payload.source == .capsule && payload.capsuleSurfaceID == capsuleSurfaceID && payload.id == id
+    }
+
+    private func isHoverHeld(_ id: String) -> Bool {
+        guard let payload = dragController.hoverExemptPayload else { return false }
+        return payload.source == .capsule && payload.capsuleSurfaceID == capsuleSurfaceID && payload.id == id
     }
 
     /// Same default tap as a drawer icon: launch / bring forward / hide when frontmost.
@@ -314,6 +493,27 @@ struct DrawerCapsuleButton: View {
             launch: { if runtime.beginLaunch(bundleID) { onPrimaryAction() } },
             onOpen: onPrimaryAction
         )
+    }
+}
+
+private struct DrawerCapsuleContact: ViewModifier {
+    let onDown: () -> Void
+    let onUp: () -> Void
+    @GestureState private var contact = false
+    @State private var tracking = false
+
+    func body(content: Content) -> some View {
+        content.simultaneousGesture(DragGesture(minimumDistance: 0)
+            .updating($contact) { _, active, _ in active = true }
+            .onChanged { _ in
+                guard !tracking else { return }
+                tracking = true
+                onDown()
+            }
+            .onEnded { _ in tracking = false; onUp() })
+            .onChange(of: contact) { active in
+                if !active { tracking = false }
+            }
     }
 }
 
@@ -344,6 +544,12 @@ private struct DrawerCapsuleGlowMask: Shape {
     }
 }
 
+private enum DrawerCapsuleCatchAnimation {
+    static func curve(active: Bool) -> Animation {
+        active ? .spring(response: 0.24, dampingFraction: 0.7) : .easeOut(duration: 0.14)
+    }
+}
+
 /// Places one app's icon by the capsule's position. The position is the animatable value, so a
 /// spring between two pages moves the icon along its blend frame by frame.
 private struct DrawerCapsuleFlow: ViewModifier, Animatable {
@@ -353,27 +559,48 @@ private struct DrawerCapsuleFlow: ViewModifier, Animatable {
     let unit: CGFloat
     /// Nil while hover is disabled.
     let hoveredCell: Int?
+    /// The cell a dragged capsule icon would land on (`DrawerCapsuleButton.dropCell`).
+    let dropCell: Int?
     let memberCount: Int
+    let oldPose: DrawerCapsulePaging.IconPose?
+    var reflowProgress: CGFloat
 
-    var animatableData: CGFloat {
-        get { position }
-        set { position = newValue }
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(position, reflowProgress) }
+        set { position = newValue.first; reflowProgress = newValue.second }
     }
 
     func body(content: Content) -> some View {
-        let pose = DrawerCapsulePaging.endPullPose(index: index, position: position, memberCount: memberCount)
+        let pagePose = DrawerCapsulePaging.endPullPose(index: index, position: position, memberCount: memberCount)
             ?? DrawerCapsulePaging.pose(index: index, position: position)
+        let pose = oldPose.map { old in
+            DrawerCapsulePaging.IconPose(x: old.x + (pagePose.x - old.x) * reflowProgress,
+                                        y: old.y + (pagePose.y - old.y) * reflowProgress,
+                                        size: old.size + (pagePose.size - old.size) * reflowProgress)
+        } ?? pagePose
         // Hover is judged and scaled by the position on screen, so a turn hands it from one icon
         // to the next while neither is lifted. The timed animation only runs when the pointer
         // moves between cells; mid-turn the flag flips where the lift is already zero.
-        let hovered = DrawerCapsulePaging.isHovered(index: index, position: position,
-                                                    hoveredCell: hoveredCell, memberCount: memberCount)
+        let catching = DrawerCapsulePaging.isCatching(index: index, position: position,
+                                                      dropCell: dropCell, memberCount: memberCount)
+        let hovered = !catching && DrawerCapsulePaging.isHovered(index: index, position: position,
+                                                                 hoveredCell: hoveredCell, memberCount: memberCount)
         let lift = hovered
             ? 1 + (DrawerCapsulePreviewMetrics.hoverScale - 1) * DrawerCapsulePaging.hoverCalm(position: position)
             : 1
+        let page = DrawerCapsulePaging.clampedPage(Int(position.rounded()),
+                                                   pageCount: DrawerCapsulePaging.pageCount(memberCount: memberCount))
+        let spread = catching
+            ? DrawerCapsulePaging.catchOffset(slot: index - page * DrawerCapsulePreviewMetrics.appSlots) : .zero
+        // The spread sits inside the pose scale (hence the division), so its timed animation never
+        // reaches the pose, which the reflow drives frame by frame.
+        let spreadUnit = unit * DrawerCapsulePreviewMetrics.iconSize / DrawerCapsulePreviewMetrics.miniIconSize
         content
             .scaleEffect(lift)
             .animation(.easeOut(duration: 0.12), value: hovered)
+            .scaleEffect(catching ? DrawerCapsulePreviewMetrics.catchScale : 1)
+            .offset(x: spread.width * spreadUnit, y: spread.height * spreadUnit)
+            .animation(DrawerCapsuleCatchAnimation.curve(active: catching), value: catching)
             .scaleEffect(pose.size / DrawerCapsulePreviewMetrics.iconSize)
             .position(x: side / 2 + pose.x * unit, y: side / 2 + pose.y * unit)
             // The later app is always on top: turning forward the arriving icon covers the app it
@@ -383,118 +610,7 @@ private struct DrawerCapsuleFlow: ViewModifier, Animatable {
     }
 }
 
-// MARK: - Capsule Paging
-
-/// Where the capsule rests (`page`) and how far a live trackpad gesture has pulled it (`drag`).
-/// The page is not clamped here — the member list changes underneath it — the view clamps on read.
-@MainActor
-final class DrawerCapsulePager: ObservableObject {
-    @Published private(set) var page = 0
-    @Published private(set) var drag: CGFloat = 0
-    /// True from the moment a turn is committed until its spring has visibly settled. App cells
-    /// ignore clicks meanwhile: the click page has already moved on while the old icons are
-    /// still the larger ones on screen.
-    @Published private(set) var isTurning = false
-    private var turnTimer: Timer?
-    private var returnTimer: Timer?
-    /// Whether the pointer is off the capsule. Kept here, not only reacted to, because a turn can
-    /// settle after the pointer has already left — the return must be armed at that point too.
-    var pointerAway = true {
-        didSet {
-            guard pointerAway != oldValue else { return }
-            if pointerAway { scheduleReturn() } else { cancelReturn() }
-        }
-    }
-
-    /// Turn springs are critically damped: any overshoot past a page plays the start of the next
-    /// turn, which reads as the capsule moving again just after it landed. A wheel notch plays the
-    /// whole handover on its own; a trackpad release has the fingers' travel behind it.
-    private static let wheelTurn = Animation.spring(response: 0.38, dampingFraction: 1)
-    private static let releaseTurn = Animation.spring(response: 0.32, dampingFraction: 1)
-    private static let returnHome = Animation.spring(response: 0.5, dampingFraction: 0.9)
-    private static let returnDelay: TimeInterval = 3
-    /// By now the arriving icons are within about a point of rest for the turn springs, and the
-    /// apps they replace have shrunk to nothing.
-    private static let turnSettle: TimeInterval = 0.3
-
-    deinit {
-        returnTimer?.invalidate()
-        turnTimer?.invalidate()
-    }
-
-    /// Commits a turn to `target`; gates app clicks only when the page really changes.
-    private func turn(to target: Int, from shown: Int, animation: Animation) {
-        if target != shown {
-            isTurning = true
-            turnTimer?.invalidate()
-            let timer = Timer(timeInterval: Self.turnSettle, repeats: false) { [weak self] _ in
-                DispatchQueue.main.async {
-                    self?.turnTimer = nil
-                    self?.isTurning = false
-                }
-            }
-            turnTimer = timer
-            RunLoop.main.add(timer, forMode: .common)
-        }
-        withAnimation(animation) {
-            page = target
-            drag = 0
-        }
-    }
-
-    /// A wheel notch: one page, animated.
-    func step(_ direction: Int, pageCount: Int) {
-        let shown = DrawerCapsulePaging.clampedPage(page, pageCount: pageCount)
-        turn(to: DrawerCapsulePaging.clampedPage(shown + direction, pageCount: pageCount),
-             from: shown, animation: Self.wheelTurn)
-        if pointerAway { scheduleReturn() }
-    }
-
-    /// Trackpad travel follows the fingers frame by frame, so it is never animated.
-    func drag(points: CGFloat, side: CGFloat) {
-        guard side > 0, points.isFinite else { return }
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            drag = min(max(drag - points / side, -1), 1)
-        }
-    }
-
-    func endDrag(pageCount: Int) {
-        // The click page before release is the one nearest to what is shown; only a release that
-        // lands elsewhere changes what a click would hit.
-        let shown = DrawerCapsulePaging.hitPage(page: page, drag: drag, pageCount: pageCount)
-        turn(to: DrawerCapsulePaging.settledPage(page: page, drag: drag, pageCount: pageCount),
-             from: shown, animation: Self.releaseTurn)
-        if pointerAway { scheduleReturn() }
-    }
-
-    /// Back to the first page at once (paging was switched off).
-    func showFirstPage(pageCount: Int) {
-        cancelReturn()
-        turn(to: 0, from: DrawerCapsulePaging.hitPage(page: page, drag: drag, pageCount: pageCount),
-             animation: Self.returnHome)
-    }
-
-    private func scheduleReturn() {
-        returnTimer?.invalidate()
-        guard page != 0 else { return }
-        let timer = Timer(timeInterval: Self.returnDelay, repeats: false) { [weak self] _ in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.returnTimer = nil
-                self.turn(to: 0, from: self.page, animation: Self.returnHome)
-            }
-        }
-        returnTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
-    }
-
-    private func cancelReturn() {
-        returnTimer?.invalidate()
-        returnTimer = nil
-    }
-}
+// MARK: - Capsule Scrolling
 
 enum DrawerCapsuleScrollEvent {
     /// A wheel notch: -1 = previous page, 1 = next.

@@ -729,7 +729,7 @@ struct DockStripView: View {
         switch payload.source {
         case .strip: return payload.id                       // 窗口卡 = chip token；保留占位 = "app-<bid>"
         case .messaging: return "msg-app-\(payload.bundleID)"
-        case .drawer, .folder: return nil
+        case .drawer, .folder, .capsule: return nil
         }
     }
 
@@ -769,7 +769,7 @@ struct DockStripView: View {
             case .strip:  return chipFrames[p.id].map(stripFrameToScreen)
             case .folder: return folderChipFrames[p.id].map(stripFrameToScreen)
             case .messaging: return messagingChipFrames[p.bundleID].map(stripFrameToScreen)
-            case .drawer: return nil   // 还没转正 → 落点在抽屉里，抽屉侧自己写
+            case .drawer, .capsule: return nil
             }
         }()
         dragController.setLandingAnchor(anchor, owner: .strip)
@@ -858,7 +858,7 @@ struct DockStripView: View {
     /// （`StripPointerBox`）。跑在 owner 门控之前：换手和「离开」都得由不认领的那条也能判。
     private func updateStripPresence() {
         let dc = dragController
-        guard let p = dc.draggingPayload, p.source != .drawer, dc.conversion == nil,
+        guard let p = dc.draggingPayload, [.strip, .messaging, .folder].contains(p.source), dc.conversion == nil,
               stripRootScreenRect != .zero else { return }
         // 跨屏拖窗（③④）的认领按**指针所在的屏**，不看条的判定框（owner 2026-09-03：「拖到 B 屏幕就落到
         // B 条，拖到 A 屏幕就落到 A 条」；之前要压进另一条的框才换手，B 屏空处松手会飞回 A）。

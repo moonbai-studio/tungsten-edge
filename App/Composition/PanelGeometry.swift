@@ -148,6 +148,17 @@ enum DrawerCapsulePreviewMetrics {
     static let hoverScale: CGFloat = 1.1
     static let bounceHeight: CGFloat = 3
 
+    // The mini grid while a dragged app icon is over it and a release would take it. The carried
+    // icon is as large as the whole cell and hides the mini icons under it, so the well has to
+    // reach past its artwork; both stay inside the plate's rounded corner
+    // (`PanelGeometryTests.testCapsuleCatchStaysInsideThePlateAndShowsAroundTheCarriedIcon`).
+    static let catchScale: CGFloat = 1.2
+    static let catchPitch: CGFloat = 10.8
+    static let catchWellSize: CGFloat = 24
+    static let catchWellCornerRadius: CGFloat = 10
+    /// Centre of the well and of the spread icons, from the capsule's centre on both axes.
+    static let catchCenter: CGFloat = 12
+
     /// The mini grid sits centred in one app cell and must not outgrow it.
     static var miniGridWidth: CGFloat {
         CGFloat(miniColumns) * miniIconSize + CGFloat(miniColumns - 1) * miniSpacing
@@ -334,6 +345,26 @@ enum DrawerCapsulePaging {
         let appsOnPage = min(M.appSlots, max(0, memberCount - page * M.appSlots))
         if (0..<M.appSlots).contains(slot) { return hoveredCell == slot }
         return (M.appSlots..<M.limit).contains(slot) && hoveredCell >= appsOnPage
+    }
+
+    /// Whether app `index` is one of the mini icons that spread to take a dragged icon. False past
+    /// the last mini icon, so a page without any never answers.
+    static func isCatching(index: Int, position: CGFloat, dropCell: Int?, memberCount: Int) -> Bool {
+        typealias M = DrawerCapsulePreviewMetrics
+        guard dropCell == M.appSlots, index < memberCount else { return false }
+        let page = clampedPage(Int(position.rounded()), pageCount: pageCount(memberCount: memberCount))
+        return (M.appSlots..<M.limit).contains(index - page * M.appSlots)
+    }
+
+    /// How far a mini icon moves from its resting pose while the grid is catching.
+    static func catchOffset(slot: Int) -> CGSize {
+        typealias M = DrawerCapsulePreviewMetrics
+        guard (M.appSlots..<M.limit).contains(slot) else { return .zero }
+        let rest = restPose(slot: slot)
+        let cell = slot - M.appSlots
+        return CGSize(
+            width: M.catchCenter + (CGFloat(cell % M.miniColumns) - 0.5) * M.catchPitch - rest.x,
+            height: M.catchCenter + (CGFloat(cell / M.miniColumns) - 0.5) * M.catchPitch - rest.y)
     }
 
     private static func smoothstep(_ x: CGFloat) -> CGFloat {
