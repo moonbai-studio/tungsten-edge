@@ -116,12 +116,17 @@ final class AppSettingsStore: ObservableObject {
     @Published private(set) var windowLabelWidth: WindowLabelWidth
     @Published private(set) var windowLabelMode: WindowLabelMode
     var fixedWindowLabelWidth: Bool { windowLabelMode == .fixedWidth }
+    /// True whenever titled window cards render in the icon-only style: either Icon only mode is
+    /// chosen, or Fixed width is dragged all the way to 0.
+    var usesIconOnlyWindowLabels: Bool {
+        windowLabelMode == .iconOnly || (windowLabelMode == .fixedWidth && windowLabelWidth.isIconOnly)
+    }
     /// The saved width drives only Fixed width. Automatic keeps the default ceiling: the slider is
     /// hidden there, so a narrow saved width would otherwise squeeze every title with no visible cause.
     var chipLabelSizing: ChipLabelSizing {
         ChipLabelSizing(width: windowLabelMode == .fixedWidth ? windowLabelWidth : .automatic,
                         isFixed: windowLabelMode == .fixedWidth,
-                        isIconOnly: windowLabelMode == .iconOnly)
+                        isIconOnly: usesIconOnlyWindowLabels)
     }
     // The host brackets publication, not a later Combine delivery, so local animations cannot start.
     var layoutChangeHandler: ((TaskbarLayoutKind, () -> Void) -> Void)?

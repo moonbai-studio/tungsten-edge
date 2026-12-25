@@ -62,6 +62,34 @@ final class ManualPanelHostTests: XCTestCase {
         XCTAssertTrue(updates.allSatisfy { $0.1 == nil })
     }
 
+    func testNativeSliderDragSnapsToIconOnlyAndDebouncesNearBoundary() {
+        let slider = WindowLabelWidthSliderView()
+        var widths: [WindowLabelWidth] = []
+        slider.change = { width, _ in widths.append(width) }
+
+        // Drag from 75 down to 28, hold through 20..13, snap to 0 at 12, ignore 14 jitter.
+        slider.sync(width: .default)
+        for raw: CGFloat in [40, 28, 20, 13, 12, 14, 15] {
+            slider.applyTrackValue(raw, isDragging: true)
+        }
+        XCTAssertEqual(widths.map(\.points), [40, 28, 28, 28, 0, 0, 0])
+        XCTAssertEqual(slider.doubleValue, 0)
+
+        // Drag right across exit threshold (16) to recover 28pt, ignore 13 jitter, then grow.
+        widths = []
+        for raw: CGFloat in [15, 16, 13, 29] {
+            slider.applyTrackValue(raw, isDragging: true)
+        }
+        XCTAssertEqual(widths.map(\.points), [0, 28, 28, 29])
+        XCTAssertEqual(slider.doubleValue, 29)
+
+        // Track click near left edge snaps directly to icon-only without hysteresis delay.
+        widths = []
+        slider.applyTrackValue(10, isDragging: false)
+        XCTAssertEqual(widths, [.iconOnly])
+        XCTAssertEqual(slider.doubleValue, 0)
+    }
+
     func testLabelWidthCommitsMeasureTheActualLabelSynchronously() {
         let defaultsName = "label-layout-tests.\(UUID())"
         let defaults = UserDefaults(suiteName: defaultsName)!

@@ -81,4 +81,37 @@ final class WindowInitialTextTests: XCTestCase {
         XCTAssertFalse(store.chipLabelSizing.isFixed)
         XCTAssertEqual(AppSettingsStore(defaults: defaults).windowLabelMode, .iconOnly)
     }
+
+    @MainActor func testFixedWidthCollapsedToZeroMatchesIconOnlyPresentation() {
+        let suite = "WindowInitialTextTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        let store = AppSettingsStore(defaults: defaults)
+        store.setWindowLabelMode(.fixedWidth)
+        store.setWindowLabelWidth(.iconOnly)
+
+        XCTAssertEqual(store.windowLabelMode, .fixedWidth)
+        XCTAssertTrue(store.usesIconOnlyWindowLabels)
+        XCTAssertTrue(store.chipLabelSizing.isIconOnly)
+        XCTAssertTrue(WindowLabelPresentation.rendersInitialBadge(
+            isIconOnly: store.usesIconOnlyWindowLabels, wouldShowTitle: true))
+        XCTAssertEqual(WindowLabelPresentation.bubbleTitle(
+            isIconOnly: store.usesIconOnlyWindowLabels, wouldShowTitle: true,
+            windowTitle: "Report.docx", appName: "Pages"), "Report.docx")
+
+        // Persists across relaunch while keeping Fixed width selected.
+        let reloaded = AppSettingsStore(defaults: defaults)
+        XCTAssertEqual(reloaded.windowLabelMode, .fixedWidth)
+        XCTAssertEqual(reloaded.windowLabelWidth, .iconOnly)
+        XCTAssertTrue(reloaded.usesIconOnlyWindowLabels)
+
+        // Dragging right restores titled presentation.
+        store.setWindowLabelWidth(WindowLabelWidth(clamping: WindowLabelWidth.minimumReadable))
+        XCTAssertFalse(store.usesIconOnlyWindowLabels)
+        XCTAssertFalse(WindowLabelPresentation.rendersInitialBadge(
+            isIconOnly: store.usesIconOnlyWindowLabels, wouldShowTitle: true))
+        XCTAssertEqual(WindowLabelPresentation.bubbleTitle(
+            isIconOnly: store.usesIconOnlyWindowLabels, wouldShowTitle: true,
+            windowTitle: "Report.docx", appName: "Pages"), "Pages")
+    }
 }

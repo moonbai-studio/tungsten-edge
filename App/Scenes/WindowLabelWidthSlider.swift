@@ -15,7 +15,7 @@ struct WindowLabelWidthSlider: NSViewRepresentable {
     }
 
     func updateNSView(_ slider: WindowLabelWidthSliderView, context: Context) {
-        slider.doubleValue = Double(width.points)
+        slider.sync(width: width)
     }
 
     static func dismantleNSView(_ slider: WindowLabelWidthSliderView, coordinator: ()) {
@@ -32,6 +32,7 @@ final class WindowLabelWidthSliderView: NSSlider {
     var change: ((WindowLabelWidth, UInt64?) -> Void)?
     private var sessionToken: UInt64?
     private var trackingMouse = false
+    private var currentWidth: WindowLabelWidth = .default
 
     init() {
         super.init(frame: .zero)
@@ -47,6 +48,11 @@ final class WindowLabelWidthSliderView: NSSlider {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    func sync(width: WindowLabelWidth) {
+        currentWidth = width
+        doubleValue = Double(width.points)
+    }
+
     override func mouseDown(with event: NSEvent) {
         trackingMouse = true
         let point = convert(event.locationInWindow, from: nil)
@@ -58,12 +64,17 @@ final class WindowLabelWidthSliderView: NSSlider {
     }
 
     override func keyDown(with event: NSEvent) {
+        let delta: Int
         switch event.keyCode {
-        case 123, 125: doubleValue -= 1
-        case 124, 126: doubleValue += 1
+        case 123, 125: delta = -1
+        case 124, 126: delta = 1
         default: super.keyDown(with: event); return
         }
-        valueChanged()
+        let base = WindowLabelWidth(clamping: CGFloat(doubleValue))
+        let width = WindowLabelWidthSliderMapping.stepped(from: base, delta: delta)
+        currentWidth = width
+        doubleValue = Double(width.points)
+        change?(width, nil)
     }
 
     @objc private func valueChanged() {
@@ -71,7 +82,17 @@ final class WindowLabelWidthSliderView: NSSlider {
         if trackingMouse, sessionToken == nil, NSApp.currentEvent?.type == .leftMouseDragged {
             sessionToken = beginEditing?()
         }
-        let width = WindowLabelWidth(clamping: CGFloat(doubleValue))
+        let isDragging = sessionToken != nil || NSApp.currentEvent?.type == .leftMouseDragged
+        applyTrackValue(CGFloat(doubleValue), isDragging: isDragging)
+    }
+
+    func applyTrackValue(_ raw: CGFloat, isDragging: Bool) {
+        let width = WindowLabelWidthSliderMapping.resolve(
+            trackValue: raw,
+            current: currentWidth,
+            isDragging: isDragging
+        )
+        currentWidth = width
         doubleValue = Double(width.points)
         change?(width, sessionToken)
     }

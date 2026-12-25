@@ -307,7 +307,7 @@ extension DockStripView {
             appKeyByChipID: appKeys,
             labelTitleByChipID: labelTitleByChipID,
             entries: entries,
-            layoutKeys: entries.map { StripLayoutKey($0, iconOnlyLabels: settingsStore.windowLabelMode == .iconOnly) },
+            layoutKeys: entries.map { StripLayoutKey($0, iconOnlyLabels: settingsStore.usesIconOnlyWindowLabels) },
             messagingIDs: messagingIDs,
             draggingID: draggingID,
             badgeEntryIDByBundle: badgeEntryIDByBundle,

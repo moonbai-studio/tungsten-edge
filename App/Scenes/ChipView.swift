@@ -80,7 +80,7 @@ struct ChipView: View, Equatable {
         hoverStyle.showsQuietHoverFeedback(isHovering: isHovered)
     }
     private var animationTraceKind: String {
-        !iconOnly && (item.showsTitle || isMessagingAppWindow) ? "window" : "icon"
+        wouldShowTitle && !labelSizing.isIconOnly ? "window" : "icon"
     }
 
     /// 按压状态的诊断出口。状态机本身在 `ChipPressFeedback` 里，这里只补 trace。
@@ -124,7 +124,7 @@ struct ChipView: View, Equatable {
     /// The initial for the corner disc: from the same trimmed string the title card would render.
     private var initialBadgeText: String? {
         guard WindowLabelPresentation.rendersInitialBadge(
-            mode: labelSizing.isIconOnly ? .iconOnly : .automatic, wouldShowTitle: wouldShowTitle) else { return nil }
+            isIconOnly: labelSizing.isIconOnly, wouldShowTitle: wouldShowTitle) else { return nil }
         return WindowInitialText.resolve(title: labelTitle)
     }
 

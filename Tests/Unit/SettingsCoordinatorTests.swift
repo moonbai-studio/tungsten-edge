@@ -53,9 +53,22 @@ final class SettingsCoordinatorTests: XCTestCase {
         let left = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
             windowNumber: 0, context: nil, characters: "\u{f702}", charactersIgnoringModifiers: "\u{f702}",
             isARepeat: false, keyCode: 123)!
+        let right = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, characters: "\u{f703}", charactersIgnoringModifiers: "\u{f703}",
+            isARepeat: false, keyCode: 124)!
         slider.keyDown(with: left)
         XCTAssertEqual(store.windowLabelWidth.points, 129)
         XCTAssertEqual(host.fittingSize.width, store.windowLabelWidth.points)
+
+        // Stepping across the icon-only boundary jumps directly between minimumReadable and 0.
+        slider.sync(width: WindowLabelWidth(clamping: WindowLabelWidth.minimumReadable))
+        slider.keyDown(with: left)
+        XCTAssertEqual(store.windowLabelWidth, .iconOnly)
+        XCTAssertEqual(store.windowLabelMode, .fixedWidth)
+        XCTAssertTrue(store.usesIconOnlyWindowLabels)
+        slider.keyDown(with: right)
+        XCTAssertEqual(store.windowLabelWidth.points, WindowLabelWidth.minimumReadable)
+        XCTAssertFalse(store.usesIconOnlyWindowLabels)
 
         coordinator.setWindowLabelMode(.fixedWidth)
         XCTAssertTrue(store.fixedWindowLabelWidth)

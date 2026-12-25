@@ -73,7 +73,7 @@ extension DockStripView {
             let appName = appBubbleName(bundleID: item.bundleIdentifier, fallback: item.appID)
             let isMessagingWindow = item.bundleIdentifier.map { !item.isAppLevelFallback && messagingStore.contains($0) } ?? false
             return WindowLabelPresentation.bubbleTitle(
-                mode: settingsStore.windowLabelMode,
+                isIconOnly: settingsStore.usesIconOnlyWindowLabels,
                 wouldShowTitle: item.showsTitle || isMessagingWindow,
                 windowTitle: item.title,
                 appName: appName)

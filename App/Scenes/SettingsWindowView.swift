@@ -1564,11 +1564,12 @@ private struct WindowLabelModePreview: View {
     private static let minimumLabelWidth: CGFloat = 25
 
     var body: some View {
+        let showsIconOnly = WindowLabelModePreviewLayout.showsIconOnly(mode: mode, width: width, selected: selected)
         GeometryReader { geometry in
             let available = max(0, geometry.size.width - 2 * Self.gap)
-            HStack(spacing: mode == .iconOnly ? 10 : Self.gap) {
+            HStack(spacing: showsIconOnly ? 10 : Self.gap) {
                 ForEach(0..<3) { index in
-                    if mode == .iconOnly {
+                    if showsIconOnly {
                         glyph(size: 16, cornerRadius: 4.5)
                             .overlay(alignment: .bottomTrailing) {
                                 badge.offset(x: 3, y: 3)
@@ -1591,8 +1592,7 @@ private struct WindowLabelModePreview: View {
         }
         let widest = available / 3
         let narrowest = min(widest, max(Self.minimumLabelWidth, widest * 0.62))
-        let progress = (width.points - WindowLabelWidth.minimum)
-            / (WindowLabelWidth.maximum - WindowLabelWidth.minimum)
+        let progress = WindowLabelModePreviewLayout.fixedCapsuleProgress(for: width)
         return narrowest + (widest - narrowest) * progress
     }
 

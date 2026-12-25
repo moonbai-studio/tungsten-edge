@@ -1,7 +1,12 @@
 import CoreGraphics
 
 struct WindowLabelWidth: Equatable {
-    static let minimum: CGFloat = 30
+    static let minimum: CGFloat = 0
+    /// Dragging Fixed width all the way left collapses titled cards into the icon-only presentation.
+    static let iconOnly = WindowLabelWidth(points: 0)
+    /// Narrowest readable title width at native 54pt height: below 28pt, emoji-leading titles
+    /// truncate to a bare ellipsis (`…`). Values in `1..<minimumReadable` never occur.
+    static let minimumReadable: CGFloat = 28
     /// Upper bound of the fixed-width slider; a stored value above it reads back clamped.
     static let maximum: CGFloat = 150
     static let `default` = WindowLabelWidth(points: 75)
@@ -9,13 +14,88 @@ struct WindowLabelWidth: Equatable {
     static let automatic = WindowLabelWidth(points: 140)
     let points: CGFloat
 
+    var isIconOnly: Bool { points == Self.minimum }
+
     init(clamping raw: CGFloat) {
-        points = raw.isFinite ? min(max(raw.rounded(), Self.minimum), Self.maximum) : Self.default.points
+        guard raw.isFinite else {
+            points = Self.default.points
+            return
+        }
+        let clamped = min(max(raw, Self.minimum), Self.maximum)
+        if clamped < Self.minimumReadable {
+            points = clamped < Self.minimumReadable / 2 ? Self.minimum : Self.minimumReadable
+        } else {
+            points = clamped.rounded()
+        }
     }
 
     private init(points: CGFloat) { self.points = points }
 
     func scaled(by scale: CGFloat) -> CGFloat { points * scale }
+}
+
+/// Maps the fixed-width slider's continuous track (`0...150`) to valid `WindowLabelWidth` values
+/// (`0` for icon-only, or `minimumReadable...maximum`) with hysteresis so pointer jitter near the
+/// boundary never bounces between icon-only cards and titled pills.
+enum WindowLabelWidthSliderMapping {
+    static let enterIconOnlyTrackValue: CGFloat = 12
+    static let exitIconOnlyTrackValue: CGFloat = 16
+    static let snapMidpointTrackValue: CGFloat = WindowLabelWidth.minimumReadable / 2
+
+    static func resolve(trackValue raw: CGFloat, current: WindowLabelWidth, isDragging: Bool) -> WindowLabelWidth {
+        guard raw.isFinite else { return current }
+        let clamped = min(max(raw, WindowLabelWidth.minimum), WindowLabelWidth.maximum)
+        if clamped >= WindowLabelWidth.minimumReadable {
+            return WindowLabelWidth(clamping: clamped)
+        }
+        if !isDragging {
+            return clamped < snapMidpointTrackValue
+                ? .iconOnly
+                : WindowLabelWidth(clamping: WindowLabelWidth.minimumReadable)
+        }
+        if current.isIconOnly {
+            return clamped >= exitIconOnlyTrackValue
+                ? WindowLabelWidth(clamping: WindowLabelWidth.minimumReadable)
+                : .iconOnly
+        } else {
+            return clamped <= enterIconOnlyTrackValue
+                ? .iconOnly
+                : WindowLabelWidth(clamping: WindowLabelWidth.minimumReadable)
+        }
+    }
+
+    static func stepped(from current: WindowLabelWidth, delta: Int) -> WindowLabelWidth {
+        if delta < 0 {
+            if current.isIconOnly || current.points <= WindowLabelWidth.minimumReadable {
+                return .iconOnly
+            }
+            return WindowLabelWidth(clamping: current.points - 1)
+        }
+        if delta > 0 {
+            if current.isIconOnly {
+                return WindowLabelWidth(clamping: WindowLabelWidth.minimumReadable)
+            }
+            return WindowLabelWidth(clamping: current.points + 1)
+        }
+        return current
+    }
+}
+
+/// Pure rules for the three Settings → Taskbar → Window Labels preview diagrams.
+enum WindowLabelModePreviewLayout {
+    /// Icon-only mode always shows icon previews; Fixed width shows the same icon preview when
+    /// selected and dragged to 0, while an unselected 0pt Fixed width card keeps narrow pills so
+    /// the three mode cards stay visually distinct.
+    static func showsIconOnly(mode: WindowLabelMode, width: WindowLabelWidth, selected: Bool) -> Bool {
+        mode == .iconOnly || (mode == .fixedWidth && selected && width.isIconOnly)
+    }
+
+    /// Normalised `0...1` capsule width for Fixed width across its readable range (`28...150`).
+    static func fixedCapsuleProgress(for width: WindowLabelWidth) -> CGFloat {
+        let span = WindowLabelWidth.maximum - WindowLabelWidth.minimumReadable
+        guard span > 0 else { return 0 }
+        return min(max((width.points - WindowLabelWidth.minimumReadable) / span, 0), 1)
+    }
 }
 
 /// Settings → Advanced → Window Labels. `iconOnly` draws every card that would carry a title as a

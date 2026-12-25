@@ -61,13 +61,21 @@ final class AppSettingsStoreTests: XCTestCase {
     func testAutomaticLabelsIgnoreTheSavedFixedWidth() {
         let store = AppSettingsStore(defaults: makeDefaults())
         store.setWindowLabelMode(.fixedWidth)
-        store.setWindowLabelWidth(WindowLabelWidth(clamping: WindowLabelWidth.minimum))
-        XCTAssertEqual(store.chipLabelSizing.width.points, WindowLabelWidth.minimum)
+        store.setWindowLabelWidth(.iconOnly)
+        XCTAssertEqual(store.chipLabelSizing.width, .iconOnly)
+        XCTAssertTrue(store.chipLabelSizing.isFixed)
+        XCTAssertTrue(store.chipLabelSizing.isIconOnly)
+        XCTAssertTrue(store.usesIconOnlyWindowLabels)
         store.setWindowLabelMode(.automatic)
         XCTAssertEqual(store.chipLabelSizing, .default)
-        XCTAssertEqual(store.windowLabelWidth.points, WindowLabelWidth.minimum)
+        XCTAssertFalse(store.usesIconOnlyWindowLabels)
+        XCTAssertEqual(store.windowLabelWidth, .iconOnly)
         store.setWindowLabelMode(.iconOnly)
         XCTAssertEqual(store.chipLabelSizing.width, .automatic)
+        XCTAssertTrue(store.usesIconOnlyWindowLabels)
+        store.setWindowLabelMode(.fixedWidth)
+        XCTAssertEqual(store.windowLabelWidth, .iconOnly)
+        XCTAssertTrue(store.usesIconOnlyWindowLabels)
     }
 
     func testStoredWindowLabelWidthRejectsInvalidTypesAndClampsNumericValues() {
@@ -77,7 +85,10 @@ final class AppSettingsStoreTests: XCTestCase {
             defaults.set(invalid, forKey: key)
             XCTAssertEqual(AppSettingsStore(defaults: defaults).windowLabelWidth, .default)
         }
-        for (raw, expected) in [(-10.0, 30.0), (80.5, 81), (500, 150), (240, 150)] {
+        for (raw, expected) in [
+            (-10.0, 0.0), (0.0, 0.0), (10.0, 0.0), (20.0, 28.0),
+            (28.0, 28.0), (30.0, 30.0), (80.5, 81.0), (500.0, 150.0), (240.0, 150.0)
+        ] {
             let defaults = makeDefaults()
             defaults.set(raw, forKey: key)
             XCTAssertEqual(AppSettingsStore(defaults: defaults).windowLabelWidth.points, expected)

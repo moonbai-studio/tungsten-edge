@@ -59,20 +59,31 @@ enum WindowInitialText {
     }
 }
 
-/// What the icon-only label mode changes on the strip, as pure decisions.
+/// What the icon-only label presentation changes on the strip, as pure decisions.
 enum WindowLabelPresentation {
     /// `wouldShowTitle`: the card is one that renders a title in the other modes
     /// (`showsTitle` or a messaging app's window card), and is not a forced-icon-only chip.
-    static func rendersInitialBadge(mode: WindowLabelMode, wouldShowTitle: Bool) -> Bool {
-        mode == .iconOnly && wouldShowTitle
+    static func rendersInitialBadge(isIconOnly: Bool, wouldShowTitle: Bool) -> Bool {
+        isIconOnly && wouldShowTitle
     }
 
-    /// Text of the hover bubble for a window card. Auto / fixed width: always the app name.
-    /// Icon-only: the window title for cards that would otherwise carry one.
-    static func bubbleTitle(mode: WindowLabelMode, wouldShowTitle: Bool,
+    static func rendersInitialBadge(mode: WindowLabelMode, wouldShowTitle: Bool) -> Bool {
+        rendersInitialBadge(isIconOnly: mode == .iconOnly, wouldShowTitle: wouldShowTitle)
+    }
+
+    /// Text of the hover bubble for a window card. Titled modes: always the app name.
+    /// Icon-only presentation (Icon only mode, or Fixed width collapsed to 0): the window title
+    /// for cards that would otherwise carry one.
+    static func bubbleTitle(isIconOnly: Bool, wouldShowTitle: Bool,
                             windowTitle: String, appName: String) -> String {
-        guard mode == .iconOnly, wouldShowTitle,
+        guard isIconOnly, wouldShowTitle,
               !windowTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return appName }
         return windowTitle
+    }
+
+    static func bubbleTitle(mode: WindowLabelMode, wouldShowTitle: Bool,
+                            windowTitle: String, appName: String) -> String {
+        bubbleTitle(isIconOnly: mode == .iconOnly, wouldShowTitle: wouldShowTitle,
+                    windowTitle: windowTitle, appName: appName)
     }
 }
