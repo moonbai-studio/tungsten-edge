@@ -71,8 +71,8 @@ struct FixedLabelLayout: Equatable {
     var tighten: CGFloat { progress(from: Self.standard, to: Self.single) }
     var collapse: CGFloat { progress(from: Self.single, to: Self.minimum) }
     var disc: CGFloat { progress(from: Self.single, to: 51) }
-    // Start fading the plate 8 pt before the initial's disc appears.
-    var plate: CGFloat { 1 - progress(from: Self.single + 8, to: 41) }
+    // Fade the plate from an 80 pt card down to the icon-only endpoint.
+    var plate: CGFloat { 1 - progress(from: 80, to: 41) }
     var iconSize: CGFloat {
         ChipPillMetrics.iconSlot + (ChipPillMetrics.bareIconSlot - ChipPillMetrics.iconSlot) * collapse
     }
