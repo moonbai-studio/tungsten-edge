@@ -1564,18 +1564,17 @@ private struct WindowLabelModePreview: View {
     private static let minimumLabelWidth: CGFloat = 25
 
     var body: some View {
-        let showsIconOnly = WindowLabelModePreviewLayout.showsIconOnly(mode: mode, width: width, selected: selected)
+        let layout = FixedLabelLayout(mode == .iconOnly ? .iconOnly : width,
+                                      selected: selected || mode == .iconOnly)
         GeometryReader { geometry in
             let available = max(0, geometry.size.width - 2 * Self.gap)
-            HStack(spacing: showsIconOnly ? 10 : Self.gap) {
+            let gap = mode == .automatic ? Self.gap : Self.gap + 7 * layout.collapse
+            HStack(spacing: gap) {
                 ForEach(0..<3) { index in
-                    if showsIconOnly {
-                        glyph(size: 16, cornerRadius: 4.5)
-                            .overlay(alignment: .bottomTrailing) {
-                                badge.offset(x: 3, y: 3)
-                            }
+                    if mode == .automatic {
+                        label(width: max(Self.minimumLabelWidth, available * [0.2, 0.5, 0.3][index]))
                     } else {
-                        label(width: labelWidth(at: index, available: available))
+                        fixedLabel(layout, widest: available / 3, gap: gap)
                     }
                 }
             }
@@ -1586,14 +1585,34 @@ private struct WindowLabelModePreview: View {
         .transaction { $0.disablesAnimations = true }
     }
 
-    private func labelWidth(at index: Int, available: CGFloat) -> CGFloat {
-        if mode == .automatic {
-            return max(Self.minimumLabelWidth, available * [0.2, 0.5, 0.3][index])
-        }
-        let widest = available / 3
-        let narrowest = min(widest, max(Self.minimumLabelWidth, widest * 0.62))
-        let progress = WindowLabelModePreviewLayout.fixedCapsuleProgress(for: width)
-        return narrowest + (widest - narrowest) * progress
+    private func fixedLabel(_ layout: FixedLabelLayout, widest: CGFloat, gap: CGFloat) -> some View {
+        let t = layout.collapse
+        let fraction = (layout.card - FixedLabelLayout.minimum) / (FixedLabelLayout.maximum - FixedLabelLayout.minimum)
+        let width = 26 + (widest + Self.gap - 26) * fraction - gap
+        let size = 8 + 8 * t
+        let start = 4 * (1 - t)
+        let lineWidth = max(0, width - 19)
+        return Color.clear.frame(width: width, height: 16)
+            .background(
+                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                    .fill(selected ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.08))
+                    .opacity(Double(layout.plate))
+            )
+            .overlay(alignment: .leading) {
+                glyph(size: size, cornerRadius: 2 + 2.5 * t)
+                    .offset(x: start)
+            }
+            .overlay(alignment: .leading) {
+                Capsule()
+                    .fill(ink.opacity(selected ? 0.8 : 0.4))
+                    .frame(width: lineWidth, height: 2)
+                    .opacity(Double(1 - layout.disc))
+                    .offset(x: 15)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                badge.opacity(Double(layout.disc))
+                    .offset(x: -3 + 6 * t, y: -4 + 7 * t)
+            }
     }
 
     private func label(width: CGFloat) -> some View {

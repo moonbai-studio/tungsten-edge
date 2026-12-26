@@ -2,17 +2,17 @@ import CoreGraphics
 import XCTest
 
 final class PanelGeometryTests: XCTestCase {
-    func testWindowLabelWidthClampsRoundsAndRejectsNonFiniteValues() {
+    func testWindowLabelWidthClampsAndRejectsNonFiniteValues() {
         for (raw, expected): (CGFloat, CGFloat) in [
-            (-1, 0), (0, 0), (0.4, 0), (13.9, 0),
-            (14, 28), (27.9, 28), (28, 28), (30, 30),
-            (74.49, 74), (74.5, 75), (150, 150), (150.8, 150), (999, 150),
+            (-1, 0), (0, 0), (0.4, 0.4), (13.9, 13.9),
+            (14, 14), (27.9, 27.9), (28, 28), (30, 30),
+            (74.49, 74.49), (74.5, 74.5), (150, 150), (150.8, 150), (999, 150),
             (.nan, 75), (.infinity, 75), (-.infinity, 75)
         ] {
             XCTAssertEqual(WindowLabelWidth(clamping: raw).points, expected, "raw=\(raw)")
         }
         XCTAssertTrue(WindowLabelWidth.iconOnly.isIconOnly)
-        XCTAssertFalse(WindowLabelWidth(clamping: WindowLabelWidth.minimumReadable).isIconOnly)
+        XCTAssertFalse(WindowLabelWidth(clamping: WindowLabelWidth.standardMinimum).isIconOnly)
         XCTAssertEqual(ChipLabelSizing.default.width.points, 140)
         XCTAssertEqual(WindowLabelWidth.default.points, 75)
         XCTAssertFalse(ChipLabelSizing.default.isFixed)
@@ -27,69 +27,23 @@ final class PanelGeometryTests: XCTestCase {
         }
     }
 
-    func testWindowLabelWidthSliderMappingHysteresisAndStepping() {
-        let minReadable = WindowLabelWidth(clamping: WindowLabelWidth.minimumReadable)
-        // Dragging left from readable widths holds at minimumReadable until enterIconOnlyTrackValue.
-        for track: CGFloat in [27, 20, 16, 14, 13] {
-            XCTAssertEqual(
-                WindowLabelWidthSliderMapping.resolve(trackValue: track, current: minReadable, isDragging: true),
-                minReadable
-            )
+    func testCardTravelIsLinearAndReversibleAcrossAllPhases() {
+        XCTAssertEqual(FixedLabelLayout(.default).card, 131)
+        XCTAssertEqual(FixedLabelLayout(.iconOnly).card, 40)
+        XCTAssertEqual(FixedLabelLayout(.iconOnly, selected: false).card, 84)
+        XCTAssertEqual(FixedLabelLayout.maximum, 206)
+        var previous = FixedLabelLayout(.iconOnly)
+        for step in 1...1660 {
+            let card = 40 + CGFloat(step) / 10
+            let layout = FixedLabelLayout(FixedLabelLayout.width(forCard: card))
+            XCTAssertEqual(layout.card, card, accuracy: 0.00001)
+            XCTAssertGreaterThanOrEqual(layout.plate, previous.plate)
+            XCTAssertLessThanOrEqual(layout.iconSize, previous.iconSize)
+            XCTAssertLessThan(abs(previous.iconSize - layout.iconSize), 0.13)
+            XCTAssertGreaterThanOrEqual(layout.iconCenter, layout.iconSize / 2)
+            XCTAssertLessThanOrEqual(layout.iconCenter + layout.iconSize / 2, layout.card)
+            previous = layout
         }
-        XCTAssertEqual(
-            WindowLabelWidthSliderMapping.resolve(trackValue: 12, current: minReadable, isDragging: true),
-            .iconOnly
-        )
-        // Small rightward jitter from icon-only stays icon-only until exitIconOnlyTrackValue.
-        for track: CGFloat in [0, 8, 12, 14, 15] {
-            XCTAssertEqual(
-                WindowLabelWidthSliderMapping.resolve(trackValue: track, current: .iconOnly, isDragging: true),
-                .iconOnly
-            )
-        }
-        XCTAssertEqual(
-            WindowLabelWidthSliderMapping.resolve(trackValue: 16, current: .iconOnly, isDragging: true),
-            minReadable
-        )
-        // Small leftward jitter right after recovering titles stays at minimumReadable.
-        for track: CGFloat in [15, 14, 13] {
-            XCTAssertEqual(
-                WindowLabelWidthSliderMapping.resolve(trackValue: track, current: minReadable, isDragging: true),
-                minReadable
-            )
-        }
-        // Track clicks (non-dragging) snap cleanly around the midpoint.
-        XCTAssertEqual(
-            WindowLabelWidthSliderMapping.resolve(trackValue: 13.9, current: minReadable, isDragging: false),
-            .iconOnly
-        )
-        XCTAssertEqual(
-            WindowLabelWidthSliderMapping.resolve(trackValue: 14, current: .iconOnly, isDragging: false),
-            minReadable
-        )
-        // Keyboard stepping crosses 28 <-> 0 in a single press without getting stuck.
-        XCTAssertEqual(WindowLabelWidthSliderMapping.stepped(from: WindowLabelWidth(clamping: 29), delta: -1), minReadable)
-        XCTAssertEqual(WindowLabelWidthSliderMapping.stepped(from: minReadable, delta: -1), .iconOnly)
-        XCTAssertEqual(WindowLabelWidthSliderMapping.stepped(from: .iconOnly, delta: -1), .iconOnly)
-        XCTAssertEqual(WindowLabelWidthSliderMapping.stepped(from: .iconOnly, delta: 1), minReadable)
-        XCTAssertEqual(WindowLabelWidthSliderMapping.stepped(from: minReadable, delta: 1).points, 29)
-        XCTAssertEqual(WindowLabelWidthSliderMapping.stepped(from: WindowLabelWidth(clamping: 150), delta: 1).points, 150)
-    }
-
-    func testWindowLabelModePreviewLayoutDistinguishesUnselectedZeroFixedWidth() {
-        let minReadable = WindowLabelWidth(clamping: WindowLabelWidth.minimumReadable)
-        XCTAssertTrue(WindowLabelModePreviewLayout.showsIconOnly(mode: .iconOnly, width: .default, selected: false))
-        XCTAssertTrue(WindowLabelModePreviewLayout.showsIconOnly(mode: .iconOnly, width: .default, selected: true))
-        XCTAssertFalse(WindowLabelModePreviewLayout.showsIconOnly(mode: .automatic, width: .iconOnly, selected: true))
-        XCTAssertTrue(WindowLabelModePreviewLayout.showsIconOnly(mode: .fixedWidth, width: .iconOnly, selected: true))
-        XCTAssertFalse(WindowLabelModePreviewLayout.showsIconOnly(mode: .fixedWidth, width: .iconOnly, selected: false))
-        XCTAssertFalse(WindowLabelModePreviewLayout.showsIconOnly(mode: .fixedWidth, width: minReadable, selected: true))
-
-        XCTAssertEqual(WindowLabelModePreviewLayout.fixedCapsuleProgress(for: .iconOnly), 0)
-        XCTAssertEqual(WindowLabelModePreviewLayout.fixedCapsuleProgress(for: minReadable), 0)
-        XCTAssertEqual(WindowLabelModePreviewLayout.fixedCapsuleProgress(for: WindowLabelWidth(clamping: 150)), 1)
-        XCTAssertGreaterThan(WindowLabelModePreviewLayout.fixedCapsuleProgress(for: .default), 0)
-        XCTAssertLessThan(WindowLabelModePreviewLayout.fixedCapsuleProgress(for: .default), 1)
     }
 
     private let metrics = PanelLayoutMetrics.tungstenEdge

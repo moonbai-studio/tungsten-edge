@@ -62,32 +62,46 @@ final class ManualPanelHostTests: XCTestCase {
         XCTAssertTrue(updates.allSatisfy { $0.1 == nil })
     }
 
-    func testNativeSliderDragSnapsToIconOnlyAndDebouncesNearBoundary() {
+    func testNativeSliderCanReverseAtAnyFractionalWidth() {
         let slider = WindowLabelWidthSliderView()
-        var widths: [WindowLabelWidth] = []
-        slider.change = { width, _ in widths.append(width) }
-
-        // Drag from 75 down to 28, hold through 20..13, snap to 0 at 12, ignore 14 jitter.
-        slider.sync(width: .default)
-        for raw: CGFloat in [40, 28, 20, 13, 12, 14, 15] {
-            slider.applyTrackValue(raw, isDragging: true)
+        var widths: [CGFloat] = []
+        slider.change = { width, _ in widths.append(FixedLabelLayout(width).card) }
+        let cards: [CGFloat] = [84, 75.5, 62, 50, 40.25, 40, 40.5, 52.25, 83, 40, 82]
+        for card in cards {
+            slider.doubleValue = Double(card)
+            XCTAssertTrue(slider.sendAction(slider.action, to: slider.target))
+            XCTAssertEqual(slider.doubleValue, Double(card))
         }
-        XCTAssertEqual(widths.map(\.points), [40, 28, 28, 28, 0, 0, 0])
-        XCTAssertEqual(slider.doubleValue, 0)
-
-        // Drag right across exit threshold (16) to recover 28pt, ignore 13 jitter, then grow.
-        widths = []
-        for raw: CGFloat in [15, 16, 13, 29] {
-            slider.applyTrackValue(raw, isDragging: true)
+        XCTAssertEqual(widths.count, cards.count)
+        for (actual, expected) in zip(widths, cards) {
+            XCTAssertEqual(actual, expected, accuracy: 0.00001)
         }
-        XCTAssertEqual(widths.map(\.points), [0, 28, 28, 29])
-        XCTAssertEqual(slider.doubleValue, 29)
+    }
 
-        // Track click near left edge snaps directly to icon-only without hysteresis delay.
-        widths = []
-        slider.applyTrackValue(10, isDragging: false)
-        XCTAssertEqual(widths, [.iconOnly])
-        XCTAssertEqual(slider.doubleValue, 0)
+    func testSixFixedLabelsMeasureTheWholeRowAcrossReversals() {
+        let titles = ["窗口测试", "Wide World", "👩🏽‍💻 Demo", "", "e\u{301}", "A"]
+        for height: CGFloat in [32, 40, 54, 120] {
+            let scale = DockPanelHeight(clamping: height).scale
+            func row(_ card: CGFloat) -> some View {
+                let sizing = ChipLabelSizing(width: FixedLabelLayout.width(forCard: card), isFixed: true)
+                return HStack(spacing: ChipPillMetrics.chipSpacing * scale) {
+                    ForEach(titles, id: \.self) { title in
+                        FixedWindowTitle(title: title, color: .primary, scale: scale,
+                                         sizing: sizing, chipID: title)
+                    }
+                }
+                .fixedSize()
+                .transaction { $0.disablesAnimations = true }
+            }
+            let host = NSHostingView(rootView: row(131))
+            for card: CGFloat in [131, 84, 78, 62, 54.25, 44.5, 40, 41, 63, 45, 40, 84] {
+                host.rootView = row(card)
+                host.layoutSubtreeIfNeeded()
+                let expected = (6 * card + 5 * ChipPillMetrics.chipSpacing) * scale
+                XCTAssertEqual(host.fittingSize.width, expected, accuracy: 1,
+                               "height=\(height), card=\(card)")
+            }
+        }
     }
 
     func testLabelWidthCommitsMeasureTheActualLabelSynchronously() {

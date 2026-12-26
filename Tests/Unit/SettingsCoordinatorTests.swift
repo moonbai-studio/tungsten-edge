@@ -8,8 +8,8 @@ final class SettingsCoordinatorTests: XCTestCase {
     private struct WidthProbe: View {
         @ObservedObject var store: AppSettingsStore
         var body: some View {
-            WindowChipTitleLabel(title: String(repeating: "window title ", count: 20), color: .primary,
-                                 scale: 1, sizing: store.chipLabelSizing, chipID: "input-probe")
+            FixedWindowTitle(title: String(repeating: "window title ", count: 20), color: .primary,
+                             scale: 1, sizing: store.chipLabelSizing, chipID: "input-probe")
         }
     }
 
@@ -29,7 +29,7 @@ final class SettingsCoordinatorTests: XCTestCase {
         session.prepare = { presentation.kind = $0; host.layoutContent() }
         session.commit = {
             host.layoutContent()
-            XCTAssertEqual(host.fittingSize.width, store.windowLabelWidth.points)
+            XCTAssertEqual(host.fittingSize.width, FixedLabelLayout(store.windowLabelWidth).card)
         }
         session.release = { _ in presentation.kind = nil }
         store.layoutChangeHandler = { session.change($0, mutation: $1) }
@@ -40,15 +40,15 @@ final class SettingsCoordinatorTests: XCTestCase {
         let token = coordinator.beginWindowLabelWidthEditing()
         for width: CGFloat in [30, 100, 150] {
             coordinator.setWindowLabelWidth(WindowLabelWidth(clamping: width), token: token)
-            XCTAssertEqual(host.fittingSize.width, width)
+            XCTAssertEqual(host.fittingSize.width, width + 56)
         }
         coordinator.endWindowLabelWidthEditing(token: token)
 
         let slider = WindowLabelWidthSliderView()
         slider.change = { coordinator.setWindowLabelWidth($0, token: $1) }
-        slider.doubleValue = 130
+        slider.doubleValue = 186
         XCTAssertTrue(slider.sendAction(slider.action, to: slider.target))
-        XCTAssertEqual(host.fittingSize.width, 130)
+        XCTAssertEqual(host.fittingSize.width, 186)
 
         let left = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
             windowNumber: 0, context: nil, characters: "\u{f702}", charactersIgnoringModifiers: "\u{f702}",
@@ -58,23 +58,22 @@ final class SettingsCoordinatorTests: XCTestCase {
             isARepeat: false, keyCode: 124)!
         slider.keyDown(with: left)
         XCTAssertEqual(store.windowLabelWidth.points, 129)
-        XCTAssertEqual(host.fittingSize.width, store.windowLabelWidth.points)
+        XCTAssertEqual(host.fittingSize.width, 185)
 
-        // Stepping across the icon-only boundary jumps directly between minimumReadable and 0.
-        slider.sync(width: WindowLabelWidth(clamping: WindowLabelWidth.minimumReadable))
+        slider.sync(width: FixedLabelLayout.width(forCard: 41))
         slider.keyDown(with: left)
         XCTAssertEqual(store.windowLabelWidth, .iconOnly)
         XCTAssertEqual(store.windowLabelMode, .fixedWidth)
         XCTAssertTrue(store.usesIconOnlyWindowLabels)
         slider.keyDown(with: right)
-        XCTAssertEqual(store.windowLabelWidth.points, WindowLabelWidth.minimumReadable)
+        XCTAssertEqual(FixedLabelLayout(store.windowLabelWidth).card, 41)
         XCTAssertFalse(store.usesIconOnlyWindowLabels)
 
         coordinator.setWindowLabelMode(.fixedWidth)
         XCTAssertTrue(store.fixedWindowLabelWidth)
-        XCTAssertEqual(host.fittingSize.width, store.windowLabelWidth.points)
+        XCTAssertEqual(host.fittingSize.width, 41)
         coordinator.setWindowLabelWidth(.default)
-        XCTAssertEqual(host.fittingSize.width, 75)
+        XCTAssertEqual(host.fittingSize.width, 131)
         XCTAssertTrue(store.fixedWindowLabelWidth)
         XCTAssertNil(session.active)
     }

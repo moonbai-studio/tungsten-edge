@@ -106,7 +106,7 @@ final class WindowInitialTextTests: XCTestCase {
         XCTAssertTrue(reloaded.usesIconOnlyWindowLabels)
 
         // Dragging right restores titled presentation.
-        store.setWindowLabelWidth(WindowLabelWidth(clamping: WindowLabelWidth.minimumReadable))
+        store.setWindowLabelWidth(WindowLabelWidth(clamping: WindowLabelWidth.standardMinimum))
         XCTAssertFalse(store.usesIconOnlyWindowLabels)
         XCTAssertFalse(WindowLabelPresentation.rendersInitialBadge(
             isIconOnly: store.usesIconOnlyWindowLabels, wouldShowTitle: true))

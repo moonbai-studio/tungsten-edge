@@ -4,9 +4,7 @@ struct WindowLabelWidth: Equatable {
     static let minimum: CGFloat = 0
     /// Dragging Fixed width all the way left collapses titled cards into the icon-only presentation.
     static let iconOnly = WindowLabelWidth(points: 0)
-    /// Narrowest readable title width at native 54pt height: below 28pt, emoji-leading titles
-    /// truncate to a bare ellipsis (`…`). Values in `1..<minimumReadable` never occur.
-    static let minimumReadable: CGFloat = 28
+    static let standardMinimum: CGFloat = 28
     /// Upper bound of the fixed-width slider; a stored value above it reads back clamped.
     static let maximum: CGFloat = 150
     static let `default` = WindowLabelWidth(points: 75)
@@ -21,12 +19,7 @@ struct WindowLabelWidth: Equatable {
             points = Self.default.points
             return
         }
-        let clamped = min(max(raw, Self.minimum), Self.maximum)
-        if clamped < Self.minimumReadable {
-            points = clamped < Self.minimumReadable / 2 ? Self.minimum : Self.minimumReadable
-        } else {
-            points = clamped.rounded()
-        }
+        points = min(max(raw, Self.minimum), Self.maximum)
     }
 
     private init(points: CGFloat) { self.points = points }
@@ -34,72 +27,61 @@ struct WindowLabelWidth: Equatable {
     func scaled(by scale: CGFloat) -> CGFloat { points * scale }
 }
 
-/// Maps the fixed-width slider's continuous track (`0...150`) to valid `WindowLabelWidth` values
-/// (`0` for icon-only, or `minimumReadable...maximum`) with hysteresis so pointer jitter near the
-/// boundary never bounces between icon-only cards and titled pills.
-enum WindowLabelWidthSliderMapping {
-    static let enterIconOnlyTrackValue: CGFloat = 12
-    static let exitIconOnlyTrackValue: CGFloat = 16
-    static let snapMidpointTrackValue: CGFloat = WindowLabelWidth.minimumReadable / 2
+/// The slider measures the entire card. Only the formerly unused interval below
+/// 28 needs a conversion to preserve existing preferences.
+struct FixedLabelLayout: Equatable {
+    static let minimum = ChipPillMetrics.cardWidth
+    static let chrome = 2 * (ChipPillMetrics.horizontalPadding + ChipPillMetrics.titledCardInset)
+        + ChipPillMetrics.iconSlot + ChipPillMetrics.iconSpacing
+    static let standard = chrome + WindowLabelWidth.standardMinimum
+    static let maximum = chrome + WindowLabelWidth.maximum
+    static let single: CGFloat = 62
+    let card: CGFloat
 
-    static func resolve(trackValue raw: CGFloat, current: WindowLabelWidth, isDragging: Bool) -> WindowLabelWidth {
-        guard raw.isFinite else { return current }
-        let clamped = min(max(raw, WindowLabelWidth.minimum), WindowLabelWidth.maximum)
-        if clamped >= WindowLabelWidth.minimumReadable {
-            return WindowLabelWidth(clamping: clamped)
-        }
-        if !isDragging {
-            return clamped < snapMidpointTrackValue
-                ? .iconOnly
-                : WindowLabelWidth(clamping: WindowLabelWidth.minimumReadable)
-        }
-        if current.isIconOnly {
-            return clamped >= exitIconOnlyTrackValue
-                ? WindowLabelWidth(clamping: WindowLabelWidth.minimumReadable)
-                : .iconOnly
-        } else {
-            return clamped <= enterIconOnlyTrackValue
-                ? .iconOnly
-                : WindowLabelWidth(clamping: WindowLabelWidth.minimumReadable)
-        }
+    init(_ width: WindowLabelWidth, selected: Bool = true) {
+        let points = selected ? width.points : max(WindowLabelWidth.standardMinimum, width.points)
+        card = points >= WindowLabelWidth.standardMinimum
+            ? Self.chrome + points
+            : Self.minimum + points * (Self.standard - Self.minimum) / WindowLabelWidth.standardMinimum
     }
 
-    static func stepped(from current: WindowLabelWidth, delta: Int) -> WindowLabelWidth {
-        if delta < 0 {
-            if current.isIconOnly || current.points <= WindowLabelWidth.minimumReadable {
-                return .iconOnly
-            }
-            return WindowLabelWidth(clamping: current.points - 1)
-        }
-        if delta > 0 {
-            if current.isIconOnly {
-                return WindowLabelWidth(clamping: WindowLabelWidth.minimumReadable)
-            }
-            return WindowLabelWidth(clamping: current.points + 1)
-        }
-        return current
-    }
-}
-
-/// Pure rules for the three Settings → Taskbar → Window Labels preview diagrams.
-enum WindowLabelModePreviewLayout {
-    /// Icon-only mode always shows icon previews; Fixed width shows the same icon preview when
-    /// selected and dragged to 0, while an unselected 0pt Fixed width card keeps narrow pills so
-    /// the three mode cards stay visually distinct.
-    static func showsIconOnly(mode: WindowLabelMode, width: WindowLabelWidth, selected: Bool) -> Bool {
-        mode == .iconOnly || (mode == .fixedWidth && selected && width.isIconOnly)
+    static func width(forCard card: CGFloat) -> WindowLabelWidth {
+        WindowLabelWidth(clamping: card >= standard ? card - chrome
+            : (card - minimum) * WindowLabelWidth.standardMinimum / (standard - minimum))
     }
 
-    /// Normalised `0...1` capsule width for Fixed width across its readable range (`28...150`).
-    static func fixedCapsuleProgress(for width: WindowLabelWidth) -> CGFloat {
-        let span = WindowLabelWidth.maximum - WindowLabelWidth.minimumReadable
-        guard span > 0 else { return 0 }
-        return min(max((width.points - WindowLabelWidth.minimumReadable) / span, 0), 1)
+    private func progress(from start: CGFloat, to end: CGFloat) -> CGFloat {
+        let t = min(max((start - card) / (start - end), 0), 1)
+        return t * t * (3 - 2 * t)
+    }
+
+    static let titleStart = ChipPillMetrics.titledCardInset + ChipPillMetrics.horizontalPadding
+        + ChipPillMetrics.iconSlot + ChipPillMetrics.iconSpacing
+
+    // The 10pt font floor makes the minimum title run wider on short bars.
+    func titleFloor(scale: CGFloat) -> CGFloat {
+        WindowLabelWidth.standardMinimum * max(1, 10 / (12 * scale))
+    }
+
+    func initialProgress(scale: CGFloat) -> CGFloat {
+        let start = Self.chrome + titleFloor(scale: scale)
+        return progress(from: start, to: start - 12)
+    }
+
+    var tighten: CGFloat { progress(from: Self.standard, to: Self.single) }
+    var collapse: CGFloat { progress(from: Self.single, to: Self.minimum) }
+    var disc: CGFloat { progress(from: Self.single, to: 51) }
+    var plate: CGFloat { 1 - progress(from: 53, to: 41) }
+    var iconSize: CGFloat {
+        ChipPillMetrics.iconSlot + (ChipPillMetrics.bareIconSlot - ChipPillMetrics.iconSlot) * collapse
+    }
+    var iconCenter: CGFloat {
+        let start = ChipPillMetrics.titledCardInset + ChipPillMetrics.horizontalPadding
+            + ChipPillMetrics.iconSlot / 2
+        return start - 4 * tighten - collapse
     }
 }
 
-/// Settings → Advanced → Window Labels. `iconOnly` draws every card that would carry a title as a
-/// plain icon card with an initial badge.
 enum WindowLabelMode: String, Equatable, CaseIterable {
     case automatic, fixedWidth, iconOnly
 }

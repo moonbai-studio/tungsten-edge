@@ -27,14 +27,14 @@ final class WindowTitleTooltipTests: XCTestCase {
                     let sizing = ChipLabelSizing(width: WindowLabelWidth(clamping: width), isFixed: fixed)
                     for title in ["", "A", "Projects", String(repeating: "long title ", count: 20)] {
                         let intrinsic = WindowTitleTextMetrics.intrinsicWidth(of: title, scale: scale)
-                        let expectedLabel = ceil(fixed ? width * scale : min(intrinsic, width * scale))
+                        let expectedLabel = fixed ? width * scale : ceil(min(intrinsic, width * scale))
                         XCTAssertEqual(ChipPillMetrics.labelWidth(title: title, scale: scale, sizing: sizing), expectedLabel)
                         XCTAssertEqual(ChipPillMetrics.labelTruncates(title: title, scale: scale, sizing: sizing), intrinsic > width * scale)
                         let pillWidth = 48 * scale + expectedLabel
-                        XCTAssertEqual(ChipPillMetrics.width(title: title, scale: scale, sizing: sizing), pillWidth)
+                        XCTAssertEqual(ChipPillMetrics.width(title: title, scale: scale, sizing: sizing), pillWidth, accuracy: 0.00001)
                         let card = CGRect(x: 10, y: 20, width: pillWidth + 8 * scale, height: 54 * scale)
                         let pill = ChipPillMetrics.pillRect(inCard: card, title: title, scale: scale, sizing: sizing)
-                        XCTAssertEqual(pill.width, pillWidth)
+                        XCTAssertEqual(pill.width, pillWidth, accuracy: 0.00001)
                         XCTAssertEqual(pill.midX, card.midX, accuracy: 0.00001)
                         XCTAssertEqual(pill.minY, card.minY + 10 * scale, accuracy: 0.00001)
                         XCTAssertEqual(pill.height, 34 * scale)

@@ -31,6 +31,87 @@ extension EnvironmentValues {
     }
 }
 
+struct FixedWindowTitle: View {
+    let title: String
+    let color: Color
+    let scale: CGFloat
+    let sizing: ChipLabelSizing
+    let chipID: String
+
+    var body: some View {
+        let layout = FixedLabelLayout(sizing.width)
+        let initial = layout.initialProgress(scale: scale)
+        let shift = layout.collapse
+        let leading = (FixedLabelLayout.titleStart - 6 * layout.tighten) * scale
+        let width = layout.card * scale
+        let bottom = (ChipPillMetrics.chipHeight / 2 - ChipPillMetrics.badgeTopOffset - 5) * scale
+
+        Color.clear.frame(width: width, height: ChipPillMetrics.chipHeight * scale)
+            .overlay(alignment: .leading) {
+                if initial < 1 {
+                    // Keep a complete leading glyph while the ellipsis fades.
+                    let limit = max(sizing.width.points, layout.titleFloor(scale: scale))
+                    WindowChipTitleLabel(title: title, color: color, scale: scale,
+                                         sizing: ChipLabelSizing(width: .init(clamping: limit), isFixed: true),
+                                         chipID: chipID)
+                        .opacity(Double(1 - initial))
+                        .offset(x: leading)
+                }
+            }
+            .overlay(alignment: .leading) {
+                if initial > 0, let text = WindowInitialText.resolve(title: title) {
+                    WindowInitialBadge(text: text, scale: scale, progress: layout.disc, titleColor: color)
+                        .alignmentGuide(.leading) { d in
+                            let start = leading - 4 * scale
+                            return -(start + (width - d.width - start) * shift)
+                        }
+                        .alignmentGuide(VerticalAlignment.center) { d in
+                            d.height / 2 - (bottom - d.height / 2) * shift
+                        }
+                        .opacity(Double(initial))
+                }
+            }
+    }
+}
+
+struct WindowInitialBadge: View {
+    let text: String
+    let scale: CGFloat
+
+    var progress: CGFloat = 1
+    var titleColor: Color = .black.opacity(0.8)
+
+    var body: some View {
+        let normal = max(10, 12 * scale)
+        let size = normal + (ChipPillMetrics.badgeFontSize * scale - normal) * progress
+        let shape = Capsule()
+        let head = String(text.prefix(1))
+        let tail = String(text.dropFirst())
+        let ink = Color.black.opacity(0.8)
+        let font = Font.system(size: size, weight: .medium, design: .rounded)
+        // Expanding the second initial inside the disc keeps the first on its original baseline.
+        let suffix = tail.isEmpty ? 0 : WindowTitleTextMetrics.intrinsicWidth(of: tail, scale: 1) * size / 12
+        let second = max(0, 2 * progress - 1)
+        let headColor = progress == 0 ? titleColor : Color(
+            nsColor: NSColor(titleColor).blended(withFraction: progress, of: NSColor(ink)) ?? NSColor(ink))
+        let glyph = Text(head) + Text(tail).foregroundColor(ink.opacity(Double(second)))
+        glyph
+            .font(font)
+            .foregroundColor(progress == 1 ? ink : headColor)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.trailing, -suffix * (1 - progress))
+            .padding(.horizontal, 4 * scale)
+            .frame(minWidth: ChipPillMetrics.badgeMinimumSize * scale,
+                   minHeight: ChipPillMetrics.badgeMinimumSize * scale)
+            .background {
+                shape.fill(Color(white: 0.97))
+                    .overlay(shape.strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5))
+                    .opacity(Double(progress))
+            }
+    }
+}
+
 struct WindowChipTitleLabel: View {
     let title: String
     let color: Color
@@ -317,7 +398,7 @@ enum ChipPillMetrics {
     /// 也因此渲染出来的药丸宽度与下面 `width(title:scale:)` 逐 pt 一致。
     static func labelWidth(title: String, scale: CGFloat, sizing: ChipLabelSizing = .default) -> CGFloat {
         let limit = sizing.width.scaled(by: scale)
-        if sizing.isFixed { return ceil(limit) }
+        if sizing.isFixed { return limit }
         return ceil(min(
             WindowTitleTextMetrics.intrinsicWidth(of: title, scale: scale),
             limit
@@ -334,7 +415,10 @@ enum ChipPillMetrics {
 
     /// 药丸宽度 = 左右内边距 + 图标槽 + 间距 + 标签盒宽度。
     static func width(title: String, scale: CGFloat, sizing: ChipLabelSizing = .default) -> CGFloat {
-        (2 * horizontalPadding + iconSlot + iconSpacing) * scale + labelWidth(title: title, scale: scale, sizing: sizing)
+        if sizing.isFixed {
+            return (FixedLabelLayout(sizing.width).card - 2 * titledCardInset) * scale
+        }
+        return (2 * horizontalPadding + iconSlot + iconSpacing) * scale + labelWidth(title: title, scale: scale, sizing: sizing)
     }
 
     /// 由稳定的卡片屏幕矩形推出药丸屏幕矩形（macOS 屏幕坐标 y 向上）。

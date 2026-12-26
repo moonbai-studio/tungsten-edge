@@ -52,7 +52,7 @@ struct ChipView: View, Equatable {
     @Environment(\.chipPillUsesGlass) private var pillUsesGlass
     @Environment(\.displayScale) private var displayScale
     /// A height drag is a new icon size every tick: reuse the rendered bitmap until it ends.
-    @Environment(\.isPanelHeightResizing) private var isPanelHeightResizing
+    @Environment(\.isTaskbarLayoutChanging) private var isTaskbarLayoutChanging
     /// 外部手势（重击/中键预览）触发的脉冲信号：nonce 变化即触发一次 fireTapPulse，
     /// 给活访达窗口预览那 ~200ms 反查延迟一个"点到了"的即时确认。默认 0 = 不脉冲。
     var pulseNonce: Int = 0
@@ -299,16 +299,35 @@ struct ChipView: View, Equatable {
         let titleColor: Color = effectiveIsOnDesktop ? theme.labelActive.color : theme.effectiveLabelInactive.color
         let capturedDisplayTitle = displayTitle
         let capturedFullTitle = fullTitle
-        // **可动画标量只包住药丸的底和描边，不包整张卡。**
-        //
-        // `ChipHoverProgress` 是 `Animatable` 视图：它的 `animatableData` 每变一次就重跑一次
-        // 内容闭包。以前它裹着整张卡，于是 0.18s 动画的**每一帧**都要把图标、文字、
-        // 内边距、布局整套重算，而真正在动的只有药丸底色和描边——`ChipHoverVisual` 的
-        // 其余字段（图标尺寸、药丸高度）在 2026-08-16 冻结悬停几何之后全是常量。
-        // 横扫一排标题卡时这笔开销是乘以卡数的。
-        //
-        // 缩进 `.background` 之后逐帧重算的只剩两个 shape，插值函数和数值一模一样，
-        // 所以观感逐像素不变（那是签收过的观感）。
+        let cardWidth = ChipPillMetrics.width(title: capturedDisplayTitle, scale: scale, sizing: labelSizing)
+            + 2 * ChipPillMetrics.titledCardInset * scale
+        return Group {
+            if labelSizing.isFixed {
+                fixedChip(title: capturedDisplayTitle, color: titleColor, cardWidth: cardWidth)
+            } else {
+                automaticChip(capturedDisplayTitle, titleColor: titleColor)
+            }
+        }
+        .chipQuietHoverScale(quietHoverFeedback, cardWidth: cardWidth, scale: scale)
+        .chipPressScale(isTapPressed)
+        // 同 bareIconChip：悬停与气泡都归任务条那块整条跟踪区，这里只照着 `isHovered` 画。
+        .contentShape(Rectangle())
+        .onChange(of: isHovered) { recordHoverEvent($0) }
+        .onTapGesture {
+            runtime.toggle(windowID: item.actionWindowID)
+        }
+        .chipPressGesture(
+            isPressed: $isTapPressed,
+            pulseNonce: pulseNonce,
+            onEvent: recordPressEvent
+        )
+        .nativeContextMenu { buildChipMenu() }
+        // 标签在 140pt 处截断，而这张卡上的标题还去掉了应用名后缀——完整标题只剩这一个出口。
+        // （悬停气泡不算：它显示的是应用名，而且新装用户默认是 `.quiet`、根本没有气泡。）
+        .help(capturedFullTitle)
+    }
+
+    private func automaticChip(_ capturedDisplayTitle: String, titleColor: Color) -> some View {
         let metrics = ChipHoverVisual.resolve(progress: 0, scale: scale)
         let pill = HStack(spacing: ChipPillMetrics.iconSpacing * scale) {
             appIcon(size: metrics.pillIconSize)
@@ -350,33 +369,51 @@ struct ChipView: View, Equatable {
             }
         }
         .padding(.horizontal, ChipPillMetrics.titledCardInset * scale)
-        // 安静档的悬停反馈：整块轻微放大（标准档那一档的反馈是名字气泡 + 药丸提亮）。
-        //
-        // **卡宽必须传这张卡自己的**：等比放大在宽卡上外扩得多得多（实测 168.5pt 的卡
-        // 每侧外扩 8.4pt，把 10pt 的卡间缝挤到只剩 3.5pt，owner 2026-08-17 报）。
-        // 宽度用渲染药丸的同一个 `ChipPillMetrics.width`，不另写一份。
-        .chipQuietHoverScale(
-            quietHoverFeedback,
-            cardWidth: ChipPillMetrics.width(title: capturedDisplayTitle, scale: scale, sizing: labelSizing)
-                + 2 * ChipPillMetrics.titledCardInset * scale,
-            scale: scale
-        )
-        .chipPressScale(isTapPressed)
-        // 同 bareIconChip：悬停与气泡都归任务条那块整条跟踪区，这里只照着 `isHovered` 画。
-        .contentShape(Rectangle())
-        .onChange(of: isHovered) { recordHoverEvent($0) }
-        .onTapGesture {
-            runtime.toggle(windowID: item.actionWindowID)
-        }
-        .chipPressGesture(
-            isPressed: $isTapPressed,
-            pulseNonce: pulseNonce,
-            onEvent: recordPressEvent
-        )
-        .nativeContextMenu { buildChipMenu() }
-        // 标签在 140pt 处截断，而这张卡上的标题还去掉了应用名后缀——完整标题只剩这一个出口。
-        // （悬停气泡不算：它显示的是应用名，而且新装用户默认是 `.quiet`、根本没有气泡。）
-        .help(capturedFullTitle)
+    }
+
+    private func fixedChip(title: String, color: Color, cardWidth: CGFloat) -> some View {
+        let fixed = FixedLabelLayout(labelSizing.width)
+        let progress = fixed.collapse
+        let iconSize = fixed.iconSize * scale
+        let iconCenter = fixed.iconCenter
+        let plate = fixed.plate
+        let badgeScale = ChipPillMetrics.titledCardBadgeScale
+
+        return Color.clear
+            .frame(width: cardWidth, height: ChipPillMetrics.chipHeight * scale)
+            .overlay {
+                if plate > 0 {
+                    pillEmphasisBackground
+                        .frame(width: cardWidth - 2 * ChipPillMetrics.titledCardInset * scale,
+                               height: ChipPillMetrics.boxHeight * scale)
+                        .opacity(Double(plate))
+                }
+            }
+            .overlay(alignment: .leading) {
+                appIcon(size: iconSize)
+                    .overlay(alignment: .topTrailing) {
+                        if let badgeText {
+                            ChipBadgeView(text: badgeText, scale: scale * (badgeScale + (1 - badgeScale) * progress))
+                                .offset(y: -((ChipPillMetrics.chipHeight - ChipPillMetrics.bareIconSlot) / 2) * progress * scale)
+                        }
+                    }
+                    .offset(x: iconCenter * scale - iconSize / 2)
+            }
+            .overlay(alignment: .leading) {
+                FixedWindowTitle(title: title, color: color, scale: scale,
+                                 sizing: labelSizing, chipID: item.id)
+            }
+            .overlay(alignment: .bottom) {
+                if !isDragCarrierSnapshot {
+                    Capsule()
+                        .fill(theme.runningDot.color)
+                        .frame(width: (isFrontWindow ? ChipPillMetrics.frontWindowBarWidth : ChipPillMetrics.runningDotSize * progress) * scale,
+                               height: (isFrontWindow ? ChipPillMetrics.frontWindowBarHeight : ChipPillMetrics.runningDotSize) * scale)
+                        .opacity(isFrontWindow ? 1 : (showRunningDot ? Double(progress) : 0))
+                        .padding(.bottom, ChipPillMetrics.runningDotBottomPadding * scale)
+                        .animation(.easeInOut(duration: ChipPillMetrics.frontWindowBarAnimation), value: isFrontWindow)
+                }
+            }
     }
 
     private func titleLabel(_ title: String, color: Color) -> some View {
@@ -388,7 +425,7 @@ struct ChipView: View, Equatable {
     private func appIcon(size: CGFloat) -> some View {
         Image(nsImage: AppIconResolver.icon(for: item.bundleIdentifier ?? item.appID, points: size,
                                              displayScale: displayScale, colorScheme: colorScheme,
-                                             allowsRendering: !isPanelHeightResizing))
+                                             allowsRendering: !isTaskbarLayoutChanging))
             .resizable()
             .aspectRatio(contentMode: .fit)
             .frame(width: size, height: size)
@@ -511,26 +548,5 @@ struct ChipView: View, Equatable {
     private var appName: String {
         let name = item.bundleIdentifier.map(AppDisplayNameResolver.displayName(for:)) ?? item.appID
         return WindowDisplayTitle.resolve(rawTitle: nil, fallbackName: name)
-    }
-}
-
-/// White disc with the window title's initial, drawn on an icon-only window card. Opaque and
-/// self-coloured on purpose: nothing behind it (glass, wallpaper, a dark window) changes its contrast.
-struct WindowInitialBadge: View {
-    let text: String
-    let scale: CGFloat
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: ChipPillMetrics.badgeFontSize * scale, weight: .medium, design: .rounded))
-            .foregroundStyle(.black.opacity(0.8))
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, 4 * scale)
-            .frame(minWidth: ChipPillMetrics.badgeMinimumSize * scale,
-                   minHeight: ChipPillMetrics.badgeMinimumSize * scale)
-            .background(Capsule().fill(Color(white: 0.97)))
-            // 0.5pt is a hairline and does not scale with the tier.
-            .overlay(Capsule().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5))
     }
 }
