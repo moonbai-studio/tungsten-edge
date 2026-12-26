@@ -31,6 +31,24 @@ extension EnvironmentValues {
     }
 }
 
+// Keep the translation local to the badge. An explicit alignment guide can
+// propagate through an overlay and change its parent's alignment as well.
+private struct InitialPlacement: GeometryEffect {
+    let layout: FixedLabelLayout
+    let titleLeading: CGFloat
+    let scale: CGFloat
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let t = layout.collapse
+        let start = titleLeading - WindowInitialBadge.horizontalPadding * scale
+        let reference = max(layout.card, FixedLabelLayout.single) * scale
+        let gap = max(0, reference - start - size.width)
+        let x = layout.card * scale - size.width - gap * (1 - t)
+        let y = ((ChipPillMetrics.chipHeight / 2 - WindowInitialBadge.bottomInset) * scale - size.height / 2) * t
+        return ProjectionTransform(CGAffineTransform(translationX: x, y: y))
+    }
+}
+
 struct FixedWindowTitle: View {
     let title: String
     let color: Color
@@ -41,10 +59,8 @@ struct FixedWindowTitle: View {
     var body: some View {
         let layout = FixedLabelLayout(sizing.width)
         let initial = layout.initialProgress(scale: scale)
-        let shift = layout.collapse
         let leading = (FixedLabelLayout.titleStart - 6 * layout.tighten) * scale
         let width = layout.card * scale
-        let bottom = (ChipPillMetrics.chipHeight / 2 - ChipPillMetrics.badgeTopOffset - 5) * scale
 
         Color.clear.frame(width: width, height: ChipPillMetrics.chipHeight * scale)
             .overlay(alignment: .leading) {
@@ -61,13 +77,7 @@ struct FixedWindowTitle: View {
             .overlay(alignment: .leading) {
                 if initial > 0, let text = WindowInitialText.resolve(title: title) {
                     WindowInitialBadge(text: text, scale: scale, progress: layout.disc, titleColor: color)
-                        .alignmentGuide(.leading) { d in
-                            let start = leading - 4 * scale
-                            return -(start + (width - d.width - start) * shift)
-                        }
-                        .alignmentGuide(VerticalAlignment.center) { d in
-                            d.height / 2 - (bottom - d.height / 2) * shift
-                        }
+                        .modifier(InitialPlacement(layout: layout, titleLeading: leading, scale: scale))
                         .opacity(Double(initial))
                 }
             }
@@ -75,6 +85,9 @@ struct FixedWindowTitle: View {
 }
 
 struct WindowInitialBadge: View {
+    static let horizontalPadding: CGFloat = 4
+    static let bottomInset = ChipPillMetrics.badgeTopOffset + 5
+
     let text: String
     let scale: CGFloat
 
@@ -101,8 +114,8 @@ struct WindowInitialBadge: View {
             .lineLimit(1)
             .fixedSize()
             .padding(.trailing, -suffix * (1 - progress))
-            .padding(.horizontal, 4 * scale)
-            .frame(minWidth: ChipPillMetrics.badgeMinimumSize * scale,
+            .padding(.horizontal, Self.horizontalPadding * scale)
+            .frame(minWidth: ChipPillMetrics.badgeMinimumSize * scale * progress,
                    minHeight: ChipPillMetrics.badgeMinimumSize * scale)
             .background {
                 shape.fill(Color(white: 0.97))

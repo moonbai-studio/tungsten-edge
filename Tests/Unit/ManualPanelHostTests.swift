@@ -5,6 +5,322 @@ import XCTest
 
 @MainActor
 final class ManualPanelHostTests: XCTestCase {
+    func testFixedInitialPixelsSurviveNestedOverlay() throws {
+        guard #available(macOS 13.0, *) else { throw XCTSkip("ImageRenderer requires macOS 13") }
+        func bounds<V: View>(_ view: V) throws -> CGRect {
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            let image = try XCTUnwrap(renderer.cgImage)
+            let w = image.width, h = image.height
+            var pixels = [UInt8](repeating: 0, count: w * h * 4)
+            try pixels.withUnsafeMutableBytes { bytes in
+                let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: w, height: h,
+                    bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+            var result = CGRect.null
+            for i in 0..<(w * h) where pixels[4 * i + 3] > 32 {
+                result = result.union(CGRect(x: i % w, y: i / w, width: 1, height: 1))
+            }
+            XCTAssertFalse(result.isNull)
+            return result.applying(.init(scaleX: 0.5, y: 0.5))
+        }
+
+        for title in ["预览", "Safari", "Studio View", "System Settings", "My Document", "字典"] {
+            let initial = try XCTUnwrap(WindowInitialText.resolve(title: title))
+            let reference = try bounds(Color.clear.frame(width: 40, height: 54)
+                .overlay(alignment: .bottomTrailing) {
+                    WindowInitialBadge(text: initial, scale: 1).padding(.bottom, 10)
+                })
+            for card: CGFloat in [72, 62, 51, 40.25, 40] {
+                let sizing = ChipLabelSizing(width: FixedLabelLayout.width(forCard: card), isFixed: true)
+                let layer = FixedWindowTitle(title: title, color: .black, scale: 1, sizing: sizing, chipID: title)
+                let inner = try bounds(layer)
+                let nested = try bounds(Color.clear.frame(width: card, height: 54)
+                    .overlay(alignment: .leading) { layer })
+                XCTAssertEqual(nested.midX, inner.midX, accuracy: 0.5)
+                XCTAssertEqual(nested.midY, inner.midY, accuracy: 0.5)
+                if card >= 62 {
+                    let layout = FixedLabelLayout(sizing.width)
+                    XCTAssertGreaterThan(nested.minX, layout.iconCenter + layout.iconSize / 2)
+                    XCTAssertEqual(nested.midY, 27, accuracy: 2)
+                } else if card == 51 {
+                    XCTAssertGreaterThan(nested.midX, card / 2)
+                    XCTAssertGreaterThan(nested.midY, 27)
+                } else {
+                    XCTAssertEqual(nested.maxX, reference.maxX, accuracy: 0.5)
+                    XCTAssertEqual(nested.maxY, reference.maxY, accuracy: 0.5)
+                    XCTAssertEqual(nested.minX, reference.minX, accuracy: 0.5)
+                    XCTAssertEqual(nested.minY, reference.minY, accuracy: 0.5)
+                }
+            }
+        }
+    }
+
+    private func makeOffscreenHostWindow(size: CGSize, appearance: NSAppearance.Name = .aqua) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: appearance)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.alphaValue = 0
+        window.contentView = NSView(frame: NSRect(origin: .zero, size: size))
+        return window
+    }
+
+    private func renderHostedBitmap<V: View>(_ view: V, size: CGSize, in window: NSWindow? = nil,
+                                             appearance: NSAppearance.Name = .aqua) throws -> NSBitmapImageRep {
+        let scale: CGFloat = 2
+        let ownedWindow = window == nil
+        let targetWindow = window ?? makeOffscreenHostWindow(size: size, appearance: appearance)
+        targetWindow.appearance = NSAppearance(named: appearance)
+        let current = targetWindow.contentView?.bounds.size ?? .zero
+        if size.width > current.width || size.height > current.height {
+            let grown = CGSize(width: max(size.width, current.width), height: max(size.height, current.height))
+            targetWindow.setContentSize(grown)
+            targetWindow.contentView?.frame = NSRect(origin: .zero, size: grown)
+        }
+        let host = NSHostingView(rootView: view)
+        host.appearance = targetWindow.appearance
+        host.frame = NSRect(origin: .zero, size: size)
+        targetWindow.contentView?.addSubview(host)
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
+        defer {
+            host.removeFromSuperview()
+            if ownedWindow { targetWindow.close() }
+        }
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: Int((size.width * scale).rounded()),
+            pixelsHigh: Int((size.height * scale).rounded()),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        rep.size = size
+        host.cacheDisplay(in: NSRect(origin: .zero, size: size), to: rep)
+        return rep
+    }
+
+    private func alphaBounds(of rep: NSBitmapImageRep, threshold: UInt8 = 32) throws -> CGRect {
+        let image = try XCTUnwrap(rep.cgImage)
+        let w = image.width, h = image.height
+        let scaleX = rep.size.width / CGFloat(w)
+        let scaleY = rep.size.height / CGFloat(h)
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        try pixels.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: w, height: h,
+                bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        var result = CGRect.null
+        for i in 0..<(w * h) where pixels[4 * i + 3] > threshold {
+            result = result.union(CGRect(x: i % w, y: i / w, width: 1, height: 1))
+        }
+        XCTAssertFalse(result.isNull)
+        return result.applying(.init(scaleX: scaleX, y: scaleY))
+    }
+
+    func testRealHostedFixedInitialTrajectoryMatchesBareIconAcrossScalesAndReversals() throws {
+        let titles = ["预览", "Safari", "Studio View", "System Settings", "My Document", "字典", "Inbox", "👩🏽‍💻 Demo"]
+        let heights: [CGFloat] = [32, 40, 54, 120]
+        let sharedWindow = makeOffscreenHostWindow(size: CGSize(width: 400, height: 200))
+        defer { sharedWindow.close() }
+
+        for height in heights {
+            let scale = DockPanelHeight(clamping: height).scale
+            let cardHeight = ChipPillMetrics.chipHeight * scale
+            for title in titles {
+                let initial = try XCTUnwrap(WindowInitialText.resolve(title: title))
+                // Exact bareIconChip overlay structure from ChipView.swift
+                let bareView = VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    Color.clear
+                        .frame(width: ChipPillMetrics.cardWidth * scale,
+                               height: ChipPillMetrics.bareIconSlot * scale,
+                               alignment: .top)
+                        .overlay(alignment: .bottomTrailing) {
+                            WindowInitialBadge(text: initial, scale: scale)
+                                .offset(y: ((ChipPillMetrics.chipHeight - ChipPillMetrics.bareIconSlot) / 2
+                                            - WindowInitialBadge.bottomInset) * scale)
+                        }
+                    Spacer(minLength: 0)
+                }
+                .frame(width: ChipPillMetrics.cardWidth * scale, height: cardHeight)
+                let bareBounds = try alphaBounds(of: try renderHostedBitmap(bareView, size: CGSize(width: ChipPillMetrics.cardWidth * scale, height: cardHeight), in: sharedWindow))
+
+                for card: CGFloat in [84, 72, 62, 51, 40.25, 40.01, 40] {
+                    let cardWidth = card * scale
+                    let sizing = ChipLabelSizing(width: FixedLabelLayout.width(forCard: card), isFixed: true)
+                    let layout = FixedLabelLayout(sizing.width)
+                    let hostedFixed = Color.clear
+                        .frame(width: cardWidth, height: cardHeight)
+                        .overlay(alignment: .leading) {
+                            FixedWindowTitle(title: title, color: .black.opacity(0.85), scale: scale, sizing: sizing, chipID: title)
+                        }
+                    let actual = try alphaBounds(of: try renderHostedBitmap(hostedFixed, size: CGSize(width: cardWidth, height: cardHeight), in: sharedWindow))
+
+                    // Never extends past left edge or right edge of card
+                    XCTAssertGreaterThanOrEqual(actual.minX, -0.5, "height=\(height) title=\(title) card=\(card) extended left: \(actual)")
+                    XCTAssertLessThanOrEqual(actual.maxX, cardWidth + 0.5, "height=\(height) title=\(title) card=\(card) extended right: \(actual)")
+
+                    if card >= 62 {
+                        let iconRight = (layout.iconCenter + layout.iconSize / 2) * scale
+                        XCTAssertGreaterThanOrEqual(actual.minX, iconRight - 0.5, "height=\(height) title=\(title) card=\(card) overlapped icon right=\(iconRight): \(actual)")
+                        XCTAssertEqual(actual.midY, cardHeight / 2, accuracy: 2.5 * max(1, scale), "height=\(height) title=\(title) card=\(card)")
+                    } else if card == 51 {
+                        // Halfway: badge is on the right side and moving downward below center
+                        XCTAssertGreaterThan(actual.midX, cardWidth / 2, "height=\(height) title=\(title) card=51")
+                        XCTAssertGreaterThan(actual.midY, cardHeight / 2, "height=\(height) title=\(title) card=51")
+                    } else if card <= 40.25 {
+                        // Near zero and exact zero must align with standalone bareIconChip bottom-right
+                        XCTAssertEqual(actual.minX, bareBounds.minX, accuracy: 1.0, "height=\(height) title=\(title) card=\(card)")
+                        XCTAssertEqual(actual.maxX, bareBounds.maxX, accuracy: 1.0, "height=\(height) title=\(title) card=\(card)")
+                        XCTAssertEqual(actual.minY, bareBounds.minY, accuracy: 1.0, "height=\(height) title=\(title) card=\(card)")
+                        XCTAssertEqual(actual.maxY, bareBounds.maxY, accuracy: 1.0, "height=\(height) title=\(title) card=\(card)")
+                    }
+                }
+            }
+        }
+
+        // Dark mode: white title text must blend into dark ink as the disc appears and match bare icon at 40.
+        for title in ["预览", "Studio View", "Inbox"] {
+            let initial = try XCTUnwrap(WindowInitialText.resolve(title: title))
+            let bareDark = VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                Color.clear
+                    .frame(width: ChipPillMetrics.cardWidth, height: ChipPillMetrics.bareIconSlot, alignment: .top)
+                    .overlay(alignment: .bottomTrailing) {
+                        WindowInitialBadge(text: initial, scale: 1)
+                            .offset(y: (ChipPillMetrics.chipHeight - ChipPillMetrics.bareIconSlot) / 2
+                                        - WindowInitialBadge.bottomInset)
+                    }
+                Spacer(minLength: 0)
+            }
+            .frame(width: ChipPillMetrics.cardWidth, height: ChipPillMetrics.chipHeight)
+            let bareDarkBounds = try alphaBounds(of: try renderHostedBitmap(
+                bareDark, size: CGSize(width: 40, height: 54), in: sharedWindow, appearance: .darkAqua))
+            for card: CGFloat in [62, 51, 40.25, 40] {
+                let sizing = ChipLabelSizing(width: FixedLabelLayout.width(forCard: card), isFixed: true)
+                let view = Color.clear.frame(width: card, height: 54).overlay(alignment: .leading) {
+                    FixedWindowTitle(title: title, color: .white.opacity(0.92), scale: 1, sizing: sizing, chipID: title)
+                }
+                let actual = try alphaBounds(of: try renderHostedBitmap(
+                    view, size: CGSize(width: card, height: 54), in: sharedWindow, appearance: .darkAqua))
+                if card <= 40.25 {
+                    XCTAssertEqual(actual.minX, bareDarkBounds.minX, accuracy: 1.0)
+                    XCTAssertEqual(actual.maxX, bareDarkBounds.maxX, accuracy: 1.0)
+                    XCTAssertEqual(actual.minY, bareDarkBounds.minY, accuracy: 1.0)
+                    XCTAssertEqual(actual.maxY, bareDarkBounds.maxY, accuracy: 1.0)
+                } else if card == 51 {
+                    XCTAssertGreaterThan(actual.midX, card / 2)
+                    XCTAssertGreaterThan(actual.midY, 27)
+                }
+            }
+        }
+
+        // Fast reversal on a single live NSHostingView inside ManualPanelHost + PanelHeightResizeModifier
+        let defaultsName = "fixed-reversal-pixel-tests.\(UUID())"
+        let defaults = UserDefaults(suiteName: defaultsName)!
+        defer { defaults.removePersistentDomain(forName: defaultsName) }
+        let store = AppSettingsStore(defaults: defaults)
+        store.setWindowLabelMode(.fixedWidth)
+        let presentation = PanelHeightResizePresentation()
+        let panel = makePanel(size: NSSize(width: 220, height: 54))
+        panel.alphaValue = 0
+
+        struct ReversalProbe: View {
+            @ObservedObject var store: AppSettingsStore
+            let title: String
+            var body: some View {
+                let sizing = store.chipLabelSizing
+                let cardWidth = sizing.isIconOnly ? ChipPillMetrics.cardWidth : FixedLabelLayout(sizing.width).card
+                Group {
+                    if sizing.isIconOnly {
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            Color.clear
+                                .frame(width: ChipPillMetrics.cardWidth, height: ChipPillMetrics.bareIconSlot, alignment: .top)
+                                .overlay(alignment: .bottomTrailing) {
+                                    if let initial = WindowInitialText.resolve(title: title) {
+                                        WindowInitialBadge(text: initial, scale: 1)
+                                            .offset(y: (ChipPillMetrics.chipHeight - ChipPillMetrics.bareIconSlot) / 2 - WindowInitialBadge.bottomInset)
+                                    }
+                                }
+                            Spacer(minLength: 0)
+                        }
+                        .frame(width: ChipPillMetrics.cardWidth, height: ChipPillMetrics.chipHeight)
+                    } else {
+                        Color.clear
+                            .frame(width: cardWidth, height: ChipPillMetrics.chipHeight)
+                            .overlay(alignment: .leading) {
+                                FixedWindowTitle(title: title, color: .black.opacity(0.85), scale: 1, sizing: sizing, chipID: title)
+                            }
+                    }
+                }
+            }
+        }
+
+        let probeTitle = "Studio View"
+        let content = NSHostingView(rootView: ReversalProbe(store: store, title: probeTitle)
+            .modifier(PanelHeightResizeModifier(presentation: presentation)))
+        let host = ManualPanelHost(contentView: content, in: panel)
+        defer { panel.close() }
+
+        let session = TaskbarLayoutSession()
+        session.prepare = { presentation.kind = $0; host.layoutContent() }
+        session.commit = { host.layoutContent() }
+        session.release = { _ in presentation.kind = nil }
+        store.layoutChangeHandler = { session.change($0, mutation: $1) }
+
+        let token = session.begin(.labelWidth)
+        let sequence: [CGFloat] = [131, 84, 72, 62, 51, 40.25, 40, 40.25, 51, 62, 72, 84, 131, 40, 62, 40.01, 40]
+        for card in sequence {
+            store.setWindowLabelWidth(FixedLabelLayout.width(forCard: card))
+            let expectedWidth = card
+            XCTAssertEqual(host.fittingSize.width, expectedWidth, accuracy: 0.5, "card=\(card)")
+            panel.setContentSize(NSSize(width: expectedWidth, height: 54))
+            panel.layoutIfNeeded()
+            host.layoutContent()
+            content.displayIfNeeded()
+
+            let rep = try XCTUnwrap(NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: Int((expectedWidth * 2).rounded()),
+                pixelsHigh: 108,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+            ))
+            rep.size = NSSize(width: expectedWidth, height: 54)
+            content.cacheDisplay(in: NSRect(origin: .zero, size: rep.size), to: rep)
+            let actual = try alphaBounds(of: rep)
+
+            let freshSizing = ChipLabelSizing(width: FixedLabelLayout.width(forCard: card), isFixed: true, isIconOnly: card == 40)
+            let freshView: AnyView = card == 40
+                ? AnyView(VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    Color.clear.frame(width: 40, height: 40, alignment: .top)
+                        .overlay(alignment: .bottomTrailing) {
+                            WindowInitialBadge(text: "SV", scale: 1)
+                                .offset(y: (54 - 40) / 2 - WindowInitialBadge.bottomInset)
+                        }
+                    Spacer(minLength: 0)
+                }.frame(width: 40, height: 54))
+                : AnyView(Color.clear.frame(width: card, height: 54).overlay(alignment: .leading) {
+                    FixedWindowTitle(title: probeTitle, color: .black.opacity(0.85), scale: 1, sizing: freshSizing, chipID: probeTitle)
+                })
+            let expected = try alphaBounds(of: try renderHostedBitmap(freshView, size: CGSize(width: expectedWidth, height: 54), in: sharedWindow))
+            XCTAssertEqual(actual.minX, expected.minX, accuracy: 1.0, "reversal card=\(card)")
+            XCTAssertEqual(actual.maxX, expected.maxX, accuracy: 1.0, "reversal card=\(card)")
+            XCTAssertEqual(actual.minY, expected.minY, accuracy: 1.0, "reversal card=\(card)")
+            XCTAssertEqual(actual.maxY, expected.maxY, accuracy: 1.0, "reversal card=\(card)")
+        }
+        session.end(token: token)
+    }
+
     private final class TitleModel: ObservableObject {
         @Published var title = "A"
     }

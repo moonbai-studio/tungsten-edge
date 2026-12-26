@@ -206,7 +206,7 @@ struct ChipView: View, Equatable {
                 if let initial = initialBadgeText {
                     WindowInitialBadge(text: initial, scale: scale)
                         .offset(y: ((ChipPillMetrics.chipHeight - ChipPillMetrics.bareIconSlot) / 2
-                                    - ChipPillMetrics.badgeTopOffset - 5) * scale)
+                                    - WindowInitialBadge.bottomInset) * scale)
                 }
             }
             Spacer(minLength: 0)
