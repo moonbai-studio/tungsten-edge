@@ -137,6 +137,11 @@ final class SettingsCoordinator: ObservableObject {
         store.setWindowLabelWidth(width)
     }
 
+    func setAutomaticWindowLabelWidth(_ width: AutomaticWindowLabelWidth, token: UInt64? = nil) {
+        if let token, layoutSessionAcceptsHandler?(token, .labelWidth) == false { return }
+        store.setAutomaticWindowLabelWidth(width)
+    }
+
     func setWindowLabelMode(_ mode: WindowLabelMode) { store.setWindowLabelMode(mode) }
 
     // MARK: 登录项

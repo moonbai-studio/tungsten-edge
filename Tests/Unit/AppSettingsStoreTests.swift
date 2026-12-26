@@ -109,6 +109,68 @@ final class AppSettingsStoreTests: XCTestCase {
         XCTAssertTrue(reloaded.fixedWindowLabelWidth)
     }
 
+    func testAutomaticWindowLabelWidthDefaultsPersistsClampsAndStaysIndependent() {
+        let key = "com.tungsten.edge.windowLabelWidth.automatic.points"
+        let defaults = makeDefaults()
+        let store = AppSettingsStore(defaults: defaults)
+        XCTAssertEqual(store.automaticWindowLabelWidth, .default)
+        XCTAssertEqual(store.automaticWindowLabelWidth.points, 140)
+        XCTAssertNil(defaults.object(forKey: key), "default automatic ceiling is not written on init")
+        XCTAssertEqual(store.chipLabelSizing, .default)
+
+        // Adjusting automatic max width updates automatic sizing without touching fixed width or icon-only state.
+        store.setAutomaticWindowLabelWidth(AutomaticWindowLabelWidth(clamping: 205.5))
+        XCTAssertEqual(store.automaticWindowLabelWidth.points, 205.5)
+        XCTAssertEqual(store.windowLabelWidth, .default)
+        XCTAssertEqual(store.chipLabelSizing.titleLimitPoints, 205.5)
+        XCTAssertFalse(store.chipLabelSizing.isFixed)
+        XCTAssertFalse(store.usesIconOnlyWindowLabels)
+
+        // Switching to fixed width, collapsing it to 0pt, switching to iconOnly, and relaunching keeps both widths intact.
+        store.setWindowLabelMode(.fixedWidth)
+        store.setWindowLabelWidth(.iconOnly)
+        XCTAssertEqual(store.automaticWindowLabelWidth.points, 205.5)
+        XCTAssertTrue(store.usesIconOnlyWindowLabels)
+
+        store.setWindowLabelMode(.iconOnly)
+        XCTAssertEqual(store.automaticWindowLabelWidth.points, 205.5)
+        XCTAssertEqual(store.windowLabelWidth, .iconOnly)
+
+        let reloaded = AppSettingsStore(defaults: defaults)
+        XCTAssertEqual(reloaded.windowLabelMode, .iconOnly)
+        XCTAssertEqual(reloaded.automaticWindowLabelWidth.points, 205.5)
+        XCTAssertEqual(reloaded.windowLabelWidth, .iconOnly)
+
+        reloaded.setWindowLabelMode(.automatic)
+        XCTAssertEqual(reloaded.chipLabelSizing.titleLimitPoints, 205.5)
+        XCTAssertFalse(reloaded.chipLabelSizing.isFixed)
+        XCTAssertFalse(reloaded.usesIconOnlyWindowLabels)
+
+        // Even at the automatic minimum, Fit to title never enters icon-only mode.
+        reloaded.setAutomaticWindowLabelWidth(AutomaticWindowLabelWidth(clamping: AutomaticWindowLabelWidth.minimum))
+        XCTAssertEqual(reloaded.automaticWindowLabelWidth.points, 60)
+        XCTAssertFalse(reloaded.usesIconOnlyWindowLabels)
+        XCTAssertFalse(reloaded.chipLabelSizing.isIconOnly)
+
+        // Resetting automatic width leaves fixed width and mode untouched.
+        reloaded.setAutomaticWindowLabelWidth(.default)
+        XCTAssertEqual(reloaded.automaticWindowLabelWidth, .default)
+        XCTAssertEqual(reloaded.windowLabelWidth, .iconOnly)
+        XCTAssertEqual(reloaded.windowLabelMode, .automatic)
+
+        // Stored validation: rejects invalid types and clamps out-of-range numbers.
+        for invalid: Any in [true, "180", Double.nan, Double.infinity, -Double.infinity] {
+            let bad = makeDefaults()
+            bad.set(invalid, forKey: key)
+            XCTAssertEqual(AppSettingsStore(defaults: bad).automaticWindowLabelWidth, .default)
+        }
+        for (raw, expected) in [(-10.0, 60.0), (0.0, 60.0), (59.0, 60.0), (60.0, 60.0), (140.0, 140.0), (220.0, 220.0), (400.0, 220.0)] {
+            let bounded = makeDefaults()
+            bounded.set(raw, forKey: key)
+            XCTAssertEqual(AppSettingsStore(defaults: bounded).automaticWindowLabelWidth.points, expected)
+        }
+    }
+
     func testLayoutHandlerBracketsPublicationAndUnchangedSizingIsSilent() {
         let store = AppSettingsStore(defaults: makeDefaults())
         var prepared = false
@@ -121,14 +183,17 @@ final class AppSettingsStoreTests: XCTestCase {
             prepared = false
         }
         let widthSubscription = store.$windowLabelWidth.dropFirst().sink { _ in XCTAssertTrue(prepared) }
+        let automaticSubscription = store.$automaticWindowLabelWidth.dropFirst().sink { _ in XCTAssertTrue(prepared) }
         let fixedSubscription = store.$windowLabelMode.dropFirst().sink { _ in XCTAssertTrue(prepared) }
-        defer { widthSubscription.cancel(); fixedSubscription.cancel() }
+        defer { widthSubscription.cancel(); automaticSubscription.cancel(); fixedSubscription.cancel() }
         store.setWindowLabelWidth(.default)
+        store.setAutomaticWindowLabelWidth(.default)
         store.setWindowLabelMode(.automatic)
         XCTAssertEqual(commits, 0)
         store.setWindowLabelWidth(WindowLabelWidth(clamping: 40))
+        store.setAutomaticWindowLabelWidth(AutomaticWindowLabelWidth(clamping: 180))
         store.setWindowLabelMode(.fixedWidth)
-        XCTAssertEqual(commits, 2)
+        XCTAssertEqual(commits, 3)
     }
 
     func testTrashDefaultsIgnoreLegacyKeyAndPersistIndependently() {

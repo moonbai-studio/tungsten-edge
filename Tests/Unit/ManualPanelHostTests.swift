@@ -589,8 +589,9 @@ final class ManualPanelHostTests: XCTestCase {
         let store = AppSettingsStore(defaults: defaults)
         let presentation = PanelHeightResizePresentation()
         var delivered = 0
-        let subscription = presentation.deferredChanges(from: Publishers.Merge(
+        let subscription = presentation.deferredChanges(from: Publishers.Merge3(
             store.$windowLabelWidth.removeDuplicates().dropFirst().map { _ in () },
+            store.$automaticWindowLabelWidth.removeDuplicates().dropFirst().map { _ in () },
             store.$windowLabelMode.removeDuplicates().dropFirst().map { _ in () }
         )).sink { delivered += 1 }
         defer { subscription.cancel() }
@@ -600,6 +601,7 @@ final class ManualPanelHostTests: XCTestCase {
         await drainMainQueue()
         XCTAssertEqual(delivered, 0)
         presentation.kind = .labelWidth
+        store.setAutomaticWindowLabelWidth(AutomaticWindowLabelWidth(clamping: 190))
         store.setWindowLabelMode(.fixedWidth)
         presentation.kind = nil
         await drainMainQueue()
@@ -607,6 +609,9 @@ final class ManualPanelHostTests: XCTestCase {
         store.setWindowLabelMode(.automatic)
         await drainMainQueue()
         XCTAssertEqual(delivered, 1)
+        store.setAutomaticWindowLabelWidth(AutomaticWindowLabelWidth(clamping: 95))
+        await drainMainQueue()
+        XCTAssertEqual(delivered, 2)
     }
 
     private final class ResizeModel: ObservableObject {

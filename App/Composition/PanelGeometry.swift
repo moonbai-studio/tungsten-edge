@@ -27,6 +27,49 @@ struct WindowLabelWidth: Equatable {
     func scaled(by scale: CGFloat) -> CGFloat { points * scale }
 }
 
+/// Title width ceiling for "Fit to title" mode (points at scale 1.0).
+/// Range 60…220 pt around the 140 pt default keeps short titles visibly narrower than capped
+/// ones and stays readable on 32–54 pt bars while letting long titles expand without dominating.
+struct AutomaticWindowLabelWidth: Equatable {
+    static let minimum: CGFloat = 60
+    static let maximum: CGFloat = 220
+    static let `default` = AutomaticWindowLabelWidth(points: 140)
+    let points: CGFloat
+
+    init(clamping raw: CGFloat) {
+        guard raw.isFinite else {
+            points = Self.default.points
+            return
+        }
+        points = min(max(raw, Self.minimum), Self.maximum)
+    }
+
+    private init(points: CGFloat) { self.points = points }
+
+    func scaled(by scale: CGFloat) -> CGFloat { points * scale }
+}
+
+/// Abstract three-pill widths for the "Fit to title" settings diagram: short stays naturally
+/// narrow while longer pills track the configured ceiling, never collapsing to icon-only.
+enum AutomaticLabelPreviewLayout {
+    static let naturalFractions: [CGFloat] = [0.19, 0.51, 0.30]
+    static let minimumCeilingFraction: CGFloat = 0.27
+    static let maximumCeilingFraction: CGFloat = 0.51
+    static let minimumPillWidth: CGFloat = 23
+
+    static func pillWidths(available: CGFloat, maxWidth: AutomaticWindowLabelWidth) -> [CGFloat] {
+        guard available > 0 else { return [0, 0, 0] }
+        let fraction = (maxWidth.points - AutomaticWindowLabelWidth.minimum)
+            / (AutomaticWindowLabelWidth.maximum - AutomaticWindowLabelWidth.minimum)
+        let ceilingFraction = minimumCeilingFraction
+            + (maximumCeilingFraction - minimumCeilingFraction) * fraction
+        let ceiling = max(minimumPillWidth, available * ceilingFraction)
+        return naturalFractions.map { natural in
+            min(max(minimumPillWidth, available * natural), ceiling)
+        }
+    }
+}
+
 /// The slider measures the entire card. Only the formerly unused interval below
 /// 28 needs a conversion to preserve existing preferences.
 struct FixedLabelLayout: Equatable {
@@ -89,10 +132,31 @@ enum WindowLabelMode: String, Equatable, CaseIterable {
 
 struct ChipLabelSizing: Equatable {
     let width: WindowLabelWidth
+    /// Effective title width limit at scale 1.0 (fixed width in `.fixedWidth`, max title width in `.automatic`).
+    let titleLimitPoints: CGFloat
     let isFixed: Bool
     /// Omitted = false, the correct meaning for every call site that predates the icon-only mode.
     var isIconOnly: Bool = false
-    static let `default` = ChipLabelSizing(width: .automatic, isFixed: false)
+
+    init(width: WindowLabelWidth, isFixed: Bool, isIconOnly: Bool = false) {
+        self.width = width
+        self.titleLimitPoints = width.points
+        self.isFixed = isFixed
+        self.isIconOnly = isIconOnly
+    }
+
+    init(automaticWidth: AutomaticWindowLabelWidth, isIconOnly: Bool = false) {
+        self.width = .automatic
+        self.titleLimitPoints = automaticWidth.points
+        self.isFixed = false
+        self.isIconOnly = isIconOnly
+    }
+
+    func scaledTitleLimit(by scale: CGFloat) -> CGFloat {
+        titleLimitPoints * scale
+    }
+
+    static let `default` = ChipLabelSizing(automaticWidth: .default)
 }
 
 enum TaskbarLayoutKind: Equatable {

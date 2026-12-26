@@ -144,7 +144,7 @@ struct WindowChipTitleLabel: View {
                 .font(.system(size: max(10, 12 * scale), weight: .medium, design: .rounded))
                 .foregroundStyle(color)
                 .lineLimit(1)
-                .frame(width: truncates ? sizing.width.scaled(by: scale) : nil,
+                .frame(width: truncates ? sizing.scaledTitleLimit(by: scale) : nil,
                        alignment: .leading)
                 .fixedSize(horizontal: !truncates, vertical: false)
                 .id(title)
@@ -410,7 +410,7 @@ enum ChipPillMetrics {
     /// 标签变长变短时这个宽度随任务条布局动画插值，文字本身按身份换、不在中间宽度上重排。
     /// 也因此渲染出来的药丸宽度与下面 `width(title:scale:)` 逐 pt 一致。
     static func labelWidth(title: String, scale: CGFloat, sizing: ChipLabelSizing = .default) -> CGFloat {
-        let limit = sizing.width.scaled(by: scale)
+        let limit = sizing.scaledTitleLimit(by: scale)
         if sizing.isFixed { return limit }
         return ceil(min(
             WindowTitleTextMetrics.intrinsicWidth(of: title, scale: scale),
@@ -423,7 +423,7 @@ enum ChipPillMetrics {
     /// 定宽会把最后一个字吞成省略号）。
     static func labelTruncates(title: String, scale: CGFloat, sizing: ChipLabelSizing = .default) -> Bool {
         WindowTitleTextMetrics.intrinsicWidth(of: title, scale: scale)
-            > sizing.width.scaled(by: scale)
+            > sizing.scaledTitleLimit(by: scale)
     }
 
     /// 药丸宽度 = 左右内边距 + 图标槽 + 间距 + 标签盒宽度。

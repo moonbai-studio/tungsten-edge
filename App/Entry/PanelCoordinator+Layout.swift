@@ -165,8 +165,9 @@ extension PanelCoordinator {
                 self?.beginPanelHeightChange()
             }
         labelSizingSubscription = heightResizePresentation.deferredChanges(from:
-            Publishers.Merge(
+            Publishers.Merge3(
                 settingsStore.$windowLabelWidth.removeDuplicates().dropFirst().map { _ in () },
+                settingsStore.$automaticWindowLabelWidth.removeDuplicates().dropFirst().map { _ in () },
                 settingsStore.$windowLabelMode.removeDuplicates().dropFirst().map { _ in () }
             ))
             .sink { [weak self] in

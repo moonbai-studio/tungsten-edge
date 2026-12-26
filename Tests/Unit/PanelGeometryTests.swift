@@ -27,6 +27,50 @@ final class PanelGeometryTests: XCTestCase {
         }
     }
 
+    func testAutomaticWindowLabelWidthClampsScalesAndKeepsDefaultCeiling() {
+        for (raw, expected): (CGFloat, CGFloat) in [
+            (-10, 60), (0, 60), (59.9, 60), (60, 60), (95.5, 95.5),
+            (140, 140), (220, 220), (220.5, 220), (500, 220),
+            (.nan, 140), (.infinity, 140), (-.infinity, 140)
+        ] {
+            XCTAssertEqual(AutomaticWindowLabelWidth(clamping: raw).points, expected, "raw=\(raw)")
+        }
+        XCTAssertEqual(AutomaticWindowLabelWidth.default.points, 140)
+        XCTAssertEqual(ChipLabelSizing.default.titleLimitPoints, 140)
+        for height in stride(from: 32, through: 120, by: 1) {
+            let scale = DockPanelHeight(clamping: CGFloat(height)).scale
+            for width: CGFloat in [60, 140, 220] {
+                let automatic = AutomaticWindowLabelWidth(clamping: width)
+                XCTAssertEqual(automatic.scaled(by: scale), width * scale)
+                XCTAssertEqual(ChipLabelSizing(automaticWidth: automatic).scaledTitleLimit(by: scale), width * scale)
+            }
+        }
+    }
+
+    func testAutomaticLabelPreviewStaysAdaptiveAndTracksCeiling() {
+        let available: CGFloat = 128
+        let atMin = AutomaticLabelPreviewLayout.pillWidths(available: available, maxWidth: AutomaticWindowLabelWidth(clamping: 60))
+        let atDefault = AutomaticLabelPreviewLayout.pillWidths(available: available, maxWidth: .default)
+        let atMax = AutomaticLabelPreviewLayout.pillWidths(available: available, maxWidth: AutomaticWindowLabelWidth(clamping: 220))
+
+        // Short pill stays naturally narrow across the full range and never shrinks into icon-only.
+        XCTAssertEqual(atMin[0], atDefault[0], accuracy: 0.0001)
+        XCTAssertEqual(atDefault[0], atMax[0], accuracy: 0.0001)
+        XCTAssertGreaterThanOrEqual(atMin[0], AutomaticLabelPreviewLayout.minimumPillWidth)
+
+        // Long pill grows monotonically with the slider and stays wider than the short pill even at minimum.
+        XCTAssertGreaterThan(atMin[1], atMin[0])
+        XCTAssertGreaterThan(atDefault[1], atMin[1])
+        XCTAssertGreaterThan(atMax[1], atDefault[1])
+
+        // At default and maximum, all three pills keep distinct adaptive widths and fit within the card.
+        XCTAssertLessThan(atDefault[0], atDefault[2])
+        XCTAssertLessThan(atDefault[2], atDefault[1])
+        XCTAssertLessThan(atMax[0], atMax[2])
+        XCTAssertLessThan(atMax[2], atMax[1])
+        XCTAssertLessThanOrEqual(atMax.reduce(0, +), available + 0.001)
+    }
+
     func testCardTravelIsLinearAndReversibleAcrossAllPhases() {
         XCTAssertEqual(FixedLabelLayout(.default).card, 131)
         XCTAssertEqual(FixedLabelLayout(.iconOnly).card, 40)

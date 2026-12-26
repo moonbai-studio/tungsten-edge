@@ -78,6 +78,94 @@ final class SettingsCoordinatorTests: XCTestCase {
         XCTAssertNil(session.active)
     }
 
+    func testAutomaticMaxWidthInputsCommitMeasuredGeometryAndKeepShortTitlesNatural() {
+        let store = makeStore()
+        XCTAssertEqual(store.windowLabelMode, .automatic)
+        let coordinator = makeCoordinator(store: store)
+        let session = TaskbarLayoutSession()
+        let presentation = PanelHeightResizePresentation()
+        let panel = NonConstrainingPanel(contentRect: NSRect(x: 0, y: 0, width: 500, height: 100),
+                                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let shortTitle = "访达"
+        let longTitle = String(repeating: "window title ", count: 25)
+        struct AutomaticProbe: View {
+            @ObservedObject var store: AppSettingsStore
+            let shortTitle: String
+            let longTitle: String
+            var body: some View {
+                HStack(spacing: 0) {
+                    WindowChipTitleLabel(title: shortTitle, color: .primary, scale: 1,
+                                         sizing: store.chipLabelSizing, chipID: "short-probe")
+                    WindowChipTitleLabel(title: longTitle, color: .primary, scale: 1,
+                                         sizing: store.chipLabelSizing, chipID: "long-probe")
+                }
+            }
+        }
+        let content = NSHostingView(rootView: AutomaticProbe(store: store, shortTitle: shortTitle, longTitle: longTitle)
+            .modifier(PanelHeightResizeModifier(presentation: presentation)))
+        let host = ManualPanelHost(contentView: content, in: panel)
+        defer { panel.close() }
+        let shortExpected = ChipPillMetrics.labelWidth(title: shortTitle, scale: 1, sizing: .default)
+        host.layoutContent()
+        session.prepare = { presentation.kind = $0; host.layoutContent() }
+        session.commit = {
+            host.layoutContent()
+            let expected = shortExpected + ceil(store.automaticWindowLabelWidth.points)
+            XCTAssertEqual(host.fittingSize.width, expected, accuracy: 0.5)
+        }
+        session.release = { _ in presentation.kind = nil }
+        store.layoutChangeHandler = { session.change($0, mutation: $1) }
+        coordinator.layoutSessionBeginHandler = { session.begin($0) }
+        coordinator.layoutSessionEndHandler = { session.end(token: $0) }
+        coordinator.layoutSessionAcceptsHandler = { session.accepts($0, kind: $1) }
+
+        let token = coordinator.beginWindowLabelWidthEditing()
+        for ceiling: CGFloat in [60, 140, 220] {
+            coordinator.setAutomaticWindowLabelWidth(AutomaticWindowLabelWidth(clamping: ceiling), token: token)
+            XCTAssertEqual(host.fittingSize.width, shortExpected + ceiling, accuracy: 0.5)
+        }
+        coordinator.endWindowLabelWidthEditing(token: token)
+
+        let slider = WindowLabelWidthSliderView()
+        slider.change = { coordinator.setWindowLabelWidth($0, token: $1) }
+        slider.automaticChange = { coordinator.setAutomaticWindowLabelWidth($0, token: $1) }
+        slider.sync(mode: .automatic(store.automaticWindowLabelWidth))
+        XCTAssertEqual(slider.minValue, Double(AutomaticWindowLabelWidth.minimum))
+        XCTAssertEqual(slider.maxValue, Double(AutomaticWindowLabelWidth.maximum))
+        XCTAssertEqual(slider.doubleValue, 220)
+
+        slider.doubleValue = 185
+        XCTAssertTrue(slider.sendAction(slider.action, to: slider.target))
+        XCTAssertEqual(store.automaticWindowLabelWidth.points, 185)
+        XCTAssertEqual(store.windowLabelWidth, .default)
+
+        let left = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, characters: "\u{f702}", charactersIgnoringModifiers: "\u{f702}",
+            isARepeat: false, keyCode: 123)!
+        let right = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, characters: "\u{f703}", charactersIgnoringModifiers: "\u{f703}",
+            isARepeat: false, keyCode: 124)!
+        slider.keyDown(with: left)
+        XCTAssertEqual(store.automaticWindowLabelWidth.points, 184)
+        slider.keyDown(with: right)
+        XCTAssertEqual(store.automaticWindowLabelWidth.points, 185)
+
+        // Switching the same slider instance to fixed mode updates bounds and routes only to fixed width.
+        slider.sync(mode: .fixed(store.windowLabelWidth))
+        XCTAssertEqual(slider.minValue, Double(FixedLabelLayout.minimum))
+        XCTAssertEqual(slider.maxValue, Double(FixedLabelLayout.maximum))
+        slider.doubleValue = 110
+        XCTAssertTrue(slider.sendAction(slider.action, to: slider.target))
+        XCTAssertEqual(store.automaticWindowLabelWidth.points, 185)
+        XCTAssertEqual(FixedLabelLayout(store.windowLabelWidth).card, 110, accuracy: 0.001)
+
+        // Reset automatic width leaves fixed width intact.
+        coordinator.setAutomaticWindowLabelWidth(.default)
+        XCTAssertEqual(store.automaticWindowLabelWidth, .default)
+        XCTAssertEqual(FixedLabelLayout(store.windowLabelWidth).card, 110, accuracy: 0.001)
+        XCTAssertNil(session.active)
+    }
+
     func testCancelledWidthAndHeightCallbacksCannotMutateSuccessorSessions() {
         let store = makeStore()
         let coordinator = makeCoordinator(store: store)

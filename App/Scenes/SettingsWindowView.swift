@@ -180,7 +180,7 @@ struct SettingsWindowContent: View {
                         VStack(alignment: .leading, spacing: 10) {
                             windowLabelsLabel
                             windowLabelModeCards
-                            if store.windowLabelMode == .fixedWidth {
+                            if store.windowLabelMode != .iconOnly {
                                 windowLabelWidthControls
                             }
                         }
@@ -264,7 +264,7 @@ struct SettingsWindowContent: View {
                         VStack(alignment: .leading, spacing: 10) {
                             windowLabelsLabel
                             windowLabelModeCards
-                            if store.windowLabelMode == .fixedWidth {
+                            if store.windowLabelMode != .iconOnly {
                                 windowLabelWidthControls
                             }
                         }
@@ -512,25 +512,47 @@ struct SettingsWindowContent: View {
     }
 
     private var windowLabelModeCards: some View {
-        WindowLabelModeCards(selection: store.windowLabelMode, width: store.windowLabelWidth,
+        WindowLabelModeCards(selection: store.windowLabelMode,
+                             width: store.windowLabelWidth,
+                             automaticWidth: store.automaticWindowLabelWidth,
                              onSelect: coordinator.setWindowLabelMode)
     }
 
     private var windowLabelWidthControls: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let isAutomatic = store.windowLabelMode == .automatic
+        return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Window label width")
+                Text(isAutomatic
+                    ? String(localized: "Maximum window label width")
+                    : String(localized: "Window label width"))
                 Spacer(minLength: 8)
-                Button("Reset") { coordinator.setWindowLabelWidth(.default) }
-                    .controlSize(.small)
-                    .disabled(store.windowLabelWidth == .default)
+                Button("Reset") {
+                    if isAutomatic {
+                        coordinator.setAutomaticWindowLabelWidth(.default)
+                    } else {
+                        coordinator.setWindowLabelWidth(.default)
+                    }
+                }
+                .controlSize(.small)
+                .disabled(isAutomatic
+                    ? store.automaticWindowLabelWidth == .default
+                    : store.windowLabelWidth == .default)
             }
             HStack(spacing: 8) {
-                Text("Narrow").font(.caption).fixedSize()
-                WindowLabelWidthSlider(width: store.windowLabelWidth, coordinator: coordinator)
-                    .frame(minWidth: 80, maxWidth: .infinity)
-                    .frame(height: 26)
-                Text("Wide").font(.caption).fixedSize()
+                Text(isAutomatic ? String(localized: "Short") : String(localized: "Narrow"))
+                    .font(.caption)
+                    .fixedSize()
+                WindowLabelWidthSlider(
+                    mode: isAutomatic
+                        ? .automatic(store.automaticWindowLabelWidth)
+                        : .fixed(store.windowLabelWidth),
+                    coordinator: coordinator
+                )
+                .frame(minWidth: 80, maxWidth: .infinity)
+                .frame(height: 26)
+                Text(isAutomatic ? String(localized: "Long") : String(localized: "Wide"))
+                    .font(.caption)
+                    .fixedSize()
             }
         }
     }
@@ -1524,6 +1546,7 @@ private struct AppearanceModeCards: View {
 struct WindowLabelModeCards: View {
     let selection: WindowLabelMode
     let width: WindowLabelWidth
+    let automaticWidth: AutomaticWindowLabelWidth
     let onSelect: (WindowLabelMode) -> Void
 
     var body: some View {
@@ -1531,7 +1554,9 @@ struct WindowLabelModeCards: View {
             ForEach(WindowLabelMode.allCases, id: \.self) { mode in
                 SettingsChoiceCard(selected: mode == selection, fillsWidth: true) { onSelect(mode) } label: {
                     VStack(spacing: 4) {
-                        WindowLabelModePreview(mode: mode, width: width, selected: mode == selection)
+                        WindowLabelModePreview(mode: mode, width: width,
+                                               automaticWidth: automaticWidth,
+                                               selected: mode == selection)
                             .accessibilityHidden(true)
                         Text(Self.title(for: mode))
                             .font(.caption)
@@ -1559,9 +1584,9 @@ struct WindowLabelModeCards: View {
 private struct WindowLabelModePreview: View {
     let mode: WindowLabelMode
     let width: WindowLabelWidth
+    let automaticWidth: AutomaticWindowLabelWidth
     let selected: Bool
     private static let gap: CGFloat = 3
-    private static let minimumLabelWidth: CGFloat = 25
 
     var body: some View {
         let layout = FixedLabelLayout(mode == .iconOnly ? .iconOnly : width,
@@ -1569,10 +1594,12 @@ private struct WindowLabelModePreview: View {
         GeometryReader { geometry in
             let available = max(0, geometry.size.width - 2 * Self.gap)
             let gap = mode == .automatic ? Self.gap : Self.gap + 7 * layout.collapse
+            let automaticWidths = AutomaticLabelPreviewLayout.pillWidths(
+                available: available, maxWidth: automaticWidth)
             HStack(spacing: gap) {
                 ForEach(0..<3) { index in
                     if mode == .automatic {
-                        label(width: max(Self.minimumLabelWidth, available * [0.2, 0.5, 0.3][index]))
+                        label(width: automaticWidths[index])
                     } else {
                         fixedLabel(layout, widest: available / 3, gap: gap)
                     }

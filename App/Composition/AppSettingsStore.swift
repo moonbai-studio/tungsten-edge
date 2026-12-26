@@ -114,6 +114,7 @@ final class AppSettingsStore: ObservableObject {
     /// 任务条尺寸档位。面板几何与条内所有 chip 尺寸都由它派生。
     @Published private(set) var dockPanelHeight: DockPanelHeight
     @Published private(set) var windowLabelWidth: WindowLabelWidth
+    @Published private(set) var automaticWindowLabelWidth: AutomaticWindowLabelWidth
     @Published private(set) var windowLabelMode: WindowLabelMode
     var fixedWindowLabelWidth: Bool { windowLabelMode == .fixedWidth }
     /// True whenever titled window cards render in the icon-only style: either Icon only mode is
@@ -121,12 +122,16 @@ final class AppSettingsStore: ObservableObject {
     var usesIconOnlyWindowLabels: Bool {
         windowLabelMode == .iconOnly || (windowLabelMode == .fixedWidth && windowLabelWidth.isIconOnly)
     }
-    /// The saved width drives only Fixed width. Automatic keeps the default ceiling: the slider is
-    /// hidden there, so a narrow saved width would otherwise squeeze every title with no visible cause.
+    /// Fixed width and Fit to title each store their own independent width preference.
     var chipLabelSizing: ChipLabelSizing {
-        ChipLabelSizing(width: windowLabelMode == .fixedWidth ? windowLabelWidth : .automatic,
-                        isFixed: windowLabelMode == .fixedWidth,
-                        isIconOnly: usesIconOnlyWindowLabels)
+        switch windowLabelMode {
+        case .automatic:
+            return ChipLabelSizing(automaticWidth: automaticWindowLabelWidth)
+        case .fixedWidth:
+            return ChipLabelSizing(width: windowLabelWidth, isFixed: true, isIconOnly: usesIconOnlyWindowLabels)
+        case .iconOnly:
+            return ChipLabelSizing(automaticWidth: automaticWindowLabelWidth, isIconOnly: true)
+        }
     }
     // The host brackets publication, not a later Combine delivery, so local animations cannot start.
     var layoutChangeHandler: ((TaskbarLayoutKind, () -> Void) -> Void)?
@@ -271,6 +276,9 @@ final class AppSettingsStore: ObservableObject {
         windowLabelWidth = WindowLabelWidth(clamping: CGFloat(
             DefaultsValueParsing.finiteNumericValue(defaults.object(forKey: Keys.windowLabelWidth))
                 ?? Double(WindowLabelWidth.default.points)))
+        automaticWindowLabelWidth = AutomaticWindowLabelWidth(clamping: CGFloat(
+            DefaultsValueParsing.finiteNumericValue(defaults.object(forKey: Keys.automaticWindowLabelWidth))
+                ?? Double(AutomaticWindowLabelWidth.default.points)))
         // The mode key wins; before it existed the choice was the legacy fixed-width bool, which is
         // read here without ever being rewritten on read.
         windowLabelMode = defaults.string(forKey: Keys.windowLabelMode).flatMap(WindowLabelMode.init(rawValue:))
@@ -325,6 +333,14 @@ final class AppSettingsStore: ObservableObject {
         changeLayout(.labelWidth) {
             windowLabelWidth = value
             defaults.set(Double(value.points), forKey: Keys.windowLabelWidth)
+        }
+    }
+
+    func setAutomaticWindowLabelWidth(_ value: AutomaticWindowLabelWidth) {
+        guard automaticWindowLabelWidth != value else { return }
+        changeLayout(.labelWidth) {
+            automaticWindowLabelWidth = value
+            defaults.set(Double(value.points), forKey: Keys.automaticWindowLabelWidth)
         }
     }
 
@@ -748,6 +764,7 @@ private enum Keys {
     /// Continuous bar height in points (since the drag-to-resize release).
     static let dockPanelHeight = "com.tungsten.edge.dockPanelHeight"
     static let windowLabelWidth = "com.tungsten.edge.windowLabelWidth.points"
+    static let automaticWindowLabelWidth = "com.tungsten.edge.windowLabelWidth.automatic.points"
     static let fixedWindowLabelWidth = "com.tungsten.edge.windowLabelWidth.fixed"
     static let windowLabelMode = "com.tungsten.edge.windowLabelMode"
     /// Legacy four-tier raw string. **Read once for migration, never written or removed.**
