@@ -22,12 +22,44 @@ extension PanelCoordinator {
                 let idsChanged = self.lastSnapshotWindowIDs != ids
                 self.lastSnapshotWindowIDs = ids
                 if idsChanged {
-                    self.relayout(animated: true)   // layoutPanels 内含抽屉重定位
+                    self.relayout(animated: true, reanchorLabelFollow: true)   // layoutPanels 内含抽屉重定位
                 } else if !self.isLabelFollowActive {
                     self.relayout(animated: true)
                 }
                 // 跟随窗开着且只是标签变了：什么都不做，面板由 `labelFollowTick` 按曲线推。
             }
+    }
+
+    func subscribeSelfSettingsWidth() {
+        lastSelfSettingsRenderedHere = currentSelfSettingsRenderedHere()
+        selfSettingsWidthSubscription = runtime.selfSettingsLayoutUpdates
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] signal in
+                guard let self else { return }
+                let renderedHere = self.currentSelfSettingsRenderedHere(signal: signal)
+                guard renderedHere != self.lastSelfSettingsRenderedHere else { return }
+                self.lastSelfSettingsRenderedHere = renderedHere
+                self.relayout(animated: true, reanchorLabelFollow: true)
+            }
+    }
+
+    func currentSelfSettingsRenderedHere(signal: SelfSettingsWindow.LayoutSignal? = nil) -> Bool {
+        let topology = SelfSettingsWindow.BarTopology(
+            connectedUUIDs: displayTopologyStore.table.connectedUUIDs,
+            activeUUIDs: displayTopologyStore.activeMultiDisplayUUIDs,
+            fallbackUUID: displayTopologyStore.fallbackMultiDisplayUUID ?? displayTopologyStore.table.primaryUUID
+        )
+        return SelfSettingsWindow.isRenderedOnBar(
+            signal: signal ?? runtime.selfSettingsLayoutUpdates.value,
+            placement: settingsStore.taskbarScreenPlacement,
+            displayUUID: fixedUnitDisplayUUID,
+            topology: topology
+        )
+    }
+
+    func syncSelfSettingsRenderedBaseline() {
+        lastSelfSettingsRenderedHere = currentSelfSettingsRenderedHere()
     }
 
     func subscribeDrawerStoreWidth() {
@@ -122,7 +154,10 @@ extension PanelCoordinator {
                 self.reconcilePanelVisibility()
                 // ③↔④ 不重建单元，只换投影层的过滤集合：SwiftUI 重画后没有别的路径回到这里量宽
                 //（owner 2026-09-02 首轮验收：切档后条长不变，要再点一下窗口才适应）。等这一轮布局跑完再量。
-                DispatchQueue.main.async { [weak self] in self?.relayout(animated: true) }
+                DispatchQueue.main.async { [weak self] in
+                    self?.syncSelfSettingsRenderedBaseline()
+                    self?.relayout(animated: true)
+                }
             }
         // 多屏勾选变化：存活单元在 ④ 下可能因 fallback 归属变更增减图标，必须等 SwiftUI 重画后重新量宽。
         multiDisplayExcludedSubscription = settingsStore.$multiDisplayExcludedDisplayUUIDs
@@ -130,7 +165,10 @@ extension PanelCoordinator {
             .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                DispatchQueue.main.async { [weak self] in self?.relayout(animated: true) }
+                DispatchQueue.main.async { [weak self] in
+                    self?.syncSelfSettingsRenderedBaseline()
+                    self?.relayout(animated: true)
+                }
             }
         // 屏表变了（拔插 / 换主屏）：④ 下渲染集合会变（别的屏的卡落回主屏），同样要重新量宽。
         displayTopologySubscription = displayTopologyStore.$table
@@ -138,7 +176,10 @@ extension PanelCoordinator {
             .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                DispatchQueue.main.async { [weak self] in self?.relayout(animated: true) }
+                DispatchQueue.main.async { [weak self] in
+                    self?.syncSelfSettingsRenderedBaseline()
+                    self?.relayout(animated: true)
+                }
             }
         // 中转格显隐会改变任务条内容宽度：只让 chip 消失不重排，面板会停在旧宽度，
         // 胶囊和打开着的抽屉也跟着停在旧位置。relayout 必须等 SwiftUI 这一轮布局跑完
@@ -379,7 +420,7 @@ extension PanelCoordinator {
     }
 
     /// 量当前内容宽度后布局（内容变化的统一入口）。
-    func relayout(animated: Bool, batched: Bool = false) {
+    func relayout(animated: Bool, batched: Bool = false, reanchorLabelFollow: Bool = false) {
         guard let panel = dockPanel, let hosting = dockContentHost else { return }
         let spanStart = HoverTrace.now(); defer { HoverTrace.span("relayout", since: spanStart) }
         if layoutChangeActive {
@@ -399,6 +440,13 @@ extension PanelCoordinator {
                             animated: animated,
                             timing: (isLabelFollowActive ? "follow" : "standard") + ":" + String(stripSurfaceID.suffix(4)))
         lastDesiredWidth = measured
+        if reanchorLabelFollow, isLabelFollowActive {
+            labelFollowRestWidth = SelfSettingsWindow.reanchoredLabelFollowRestWidth(
+                measuredWidth: measured,
+                labelBoxStart: labelBoxStart,
+                labelBoxLive: labelBoxLive
+            )
+        }
         // 跨面板转正进行中 → 任务条宽度钳在拖动前的值（窗口卡溢出/留空而非改变面板宽度，owner 2026-06-22）；
         // 松手/还原解钳后，下一次 relayout 用真实测量值把任务条变到最终长度。
         layoutPanels(contentWidth: measured, on: panelCurrentScreen(panel: panel), animated: animated,
@@ -534,6 +582,7 @@ extension PanelCoordinator {
            panelCurrentScreen(panel: panel) != home {
             layoutPanels(contentWidth: lastDesiredWidth, on: home, animated: false)
         }
+        syncSelfSettingsRenderedBaseline()
         relayout(animated: false)      // 切屏瞬时,不滑
         cancelFullscreenIntentIfContextChanged()
         reconcilePanelVisibility()

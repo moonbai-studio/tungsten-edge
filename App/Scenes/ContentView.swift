@@ -513,7 +513,14 @@ enum AppIconResolver {
         let shared: NSImage
         let path: String?
         let stamp: AppIconStamp?
-        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) {
+        let resolvedURL: URL? = {
+            if bundleIdentifier == Bundle.main.bundleIdentifier,
+               FileManager.default.fileExists(atPath: Bundle.main.bundleURL.path) {
+                return Bundle.main.bundleURL
+            }
+            return NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier)
+        }()
+        if let appURL = resolvedURL {
             if lastKnownPaths[bundleIdentifier] == nil, lastKnownPaths.count >= 512 {
                 lastKnownPaths.removeAll()
             }

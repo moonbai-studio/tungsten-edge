@@ -78,6 +78,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menuBarIconStore: menuBarIconStore,
         coordinator: settingsCoordinator,
         licenseStore: licenseStore,
+        displayTableProvider: { [displayTopologyStore] in displayTopologyStore.table },
+        displayTablePublisher: displayTopologyStore.$table
+            .removeDuplicates()
+            .dropFirst()
+            .eraseToAnyPublisher(),
         collectDiagnostics: { [weak self] includesTitles, completion in
             guard let self else { return }
             DiagnosticSnapshotCollector.collect(
@@ -602,6 +607,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         panelCoordinator = coordinator
         runtime.onToggleDrawer = { [weak coordinator] in coordinator?.toggleDrawer() }
+        settingsWindowController.onPresenceChange = { [weak runtime] state in
+            runtime?.updateSelfSettingsWindow(state)
+        }
+        runtime.selfSettingsActions = SelfSettingsWindowActions(
+            activate: { [weak self] in self?.settingsWindowController.activateFromTaskbar() },
+            minimize: { [weak self] in self?.settingsWindowController.minimizeFromTaskbar() },
+            close: { [weak self] in self?.settingsWindowController.closeFromTaskbar() },
+            canMinimize: { [weak self] in self?.settingsWindowController.canMinimize() ?? false },
+            moveToDisplay: { [weak self] displayUUID in
+                self?.settingsWindowController.moveToDisplay(displayUUID)
+            }
+        )
         // Menu height slider ↔ every bar's grip-drag transaction. Weak: the orchestrator is
         // dropped on permission loss.
         settingsCoordinator.layoutSessionBeginHandler = { [weak coordinator] kind in
@@ -853,6 +870,8 @@ extension AppDelegate: PermissionEffectHandler {
         // 设置窗口也要一起收：权限一丢任务条整条被拆掉，留着一扇改任务条外观的窗
         // 既没有意义，也会挡住紧接着弹出的恢复引导。
         settingsWindowController.close()
+        settingsWindowController.onPresenceChange = nil
+        runtime.selfSettingsActions = nil
         // 欢迎引导同理，而且更刺眼：任务条已经没了，屏幕上还留着一扇教你怎么配置它的窗。
         closeWelcomeWindow()
         messagingAutoRegisterSubscription?.cancel()

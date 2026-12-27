@@ -18,12 +18,27 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
     /// 「通用」页那颗「重新打开新手引导」按钮。闭包注入：引导窗归 `AppDelegate` 开
     /// （必须直通 `showWelcomeWindow()`，见那边的注释）。
     private let onShowWelcomeGuide: () -> Void
+    private let displayTableProvider: @MainActor () -> WindowDisplayAttribution.Table
+    private let displayTablePublisher: AnyPublisher<WindowDisplayAttribution.Table, Never>
+    var onPresenceChange: ((SelfSettingsWindow.State?) -> Void)?
     private var window: NSWindow?
     private var hostingView: NSHostingView<SettingsWindowView>?
     private var iconPicker: IconPicker?
+    private var feedbackAttachmentPanel: NSOpenPanel?
+    private var feedbackAttachmentGeneration: UInt64 = 0
+    private var removeIconConfirmationGeneration: UInt64 = 0
     private var sessionSubscriptions: Set<AnyCancellable> = []
     private var closedFrame: NSRect?
     private var hasPresented = false
+    private var isMiniaturizing = false
+    private var pendingRestoreAfterMiniaturize = false
+    private var minimizeGeneration: UInt64 = 0
+    private var lastPublishedState: SelfSettingsWindow.State?
+    private var lastVisibleDisplayUUID: String?
+    private var pendingDisplayUUID: String?
+    private var deferredKeyRecalcScheduled = false
+    private var deferredTopologyEmitScheduled = false
+    private var isTearingDown = false
     /// 所选标签（2026-08-24 分页）。controller 持有唯一一份 = 会话内记忆；
     /// 量高探针必须共享它，否则量的是别的页。有意不跨重启持久化。
     private let tabState = SettingsTabState()
@@ -38,6 +53,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         menuBarIconStore: MenuBarIconStore,
         coordinator: SettingsCoordinator,
         licenseStore: LicenseStore,
+        displayTableProvider: @escaping @MainActor () -> WindowDisplayAttribution.Table = {
+            DisplayIdentity.attributionTable()
+        },
+        displayTablePublisher: AnyPublisher<WindowDisplayAttribution.Table, Never>,
         collectDiagnostics: @escaping (Bool, @escaping (String) -> Void) -> Void,
         onShowWelcomeGuide: @escaping () -> Void
     ) {
@@ -45,17 +64,24 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         self.menuBarIconStore = menuBarIconStore
         self.coordinator = coordinator
         self.licenseStore = licenseStore
+        self.displayTableProvider = displayTableProvider
+        self.displayTablePublisher = displayTablePublisher
         self.collectDiagnostics = collectDiagnostics
         self.onShowWelcomeGuide = onShowWelcomeGuide
     }
 
     func present() {
         let window = window ?? makeWindow()
-        if hostingView != nil, window.isVisible {
-            NSApp.activate(ignoringOtherApps: true)
-            window.makeKeyAndOrderFront(nil)
+        if hostingView != nil {
+            activateExistingWindow()
             return
         }
+        isMiniaturizing = false
+        pendingRestoreAfterMiniaturize = false
+        pendingDisplayUUID = nil
+        deferredKeyRecalcScheduled = false
+        deferredTopologyEmitScheduled = false
+        isTearingDown = false
         let diagnostics = diagnosticsSession ?? DiagnosticsSession()
         diagnosticsSession = diagnostics
         if feedbackDraft.includesDiagnostics, diagnostics.report == nil, !diagnostics.collectionFailed {
@@ -79,7 +105,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
                 iconActions: MenuBarIconSettingsActions(
                     choose: { [weak self] completion in self?.chooseMenuBarIcon(completion: completion) },
                     remove: { [weak self] onFailure in self?.confirmRemoveMenuBarIcon(onFailure: onFailure) }
-                )
+                ),
+                chooseFeedbackAttachments: { [weak self] completion in
+                    self?.chooseFeedbackAttachments(completion: completion)
+                }
             )
         )
         window.contentView = host
@@ -133,9 +162,46 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
             .sink { [weak self] _ in
                 guard let self else { return }
                 self.scheduleIconDelivery()
+                self.emitPresenceIfChanged()
                 Task { @MainActor [coordinator = self.coordinator] in
                     _ = await coordinator.refreshLaunchAtLoginState()
                 }
+            }
+            .store(in: &sessionSubscriptions)
+
+        NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)
+            .sink { [weak self] _ in
+                self?.emitPresenceIfChanged()
+            }
+            .store(in: &sessionSubscriptions)
+
+        NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
+            .sink { [weak self] _ in
+                self?.emitPresenceIfChanged()
+            }
+            .store(in: &sessionSubscriptions)
+
+        NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)
+            .sink { [weak self] _ in
+                self?.handleKeyWindowDidResign()
+            }
+            .store(in: &sessionSubscriptions)
+
+        NotificationCenter.default.publisher(for: NSWindow.willBeginSheetNotification, object: window)
+            .sink { [weak self] _ in
+                self?.emitPresenceIfChanged()
+            }
+            .store(in: &sessionSubscriptions)
+
+        NotificationCenter.default.publisher(for: NSWindow.didEndSheetNotification, object: window)
+            .sink { [weak self] _ in
+                self?.emitPresenceIfChanged()
+            }
+            .store(in: &sessionSubscriptions)
+
+        displayTablePublisher
+            .sink { [weak self] updatedTable in
+                self?.handleDisplayTopologyChanged(updatedTable)
             }
             .store(in: &sessionSubscriptions)
 
@@ -155,27 +221,344 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         hasPresented = true
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        emitPresenceIfChanged()
         Task { @MainActor [coordinator] in
             _ = await coordinator.refreshLaunchAtLoginState()
         }
     }
 
-    /// 外部收尾入口（权限丢失挂起）。`close()` 会触发 `windowWillClose`，清理走那一条路。
+    func canMinimize() -> Bool {
+        guard hostingView != nil, window != nil else { return false }
+        return !isEffectivelyMinimized && !hasBlockingModal
+    }
+
+    func activateFromTaskbar() {
+        guard hostingView != nil else { return }
+        activateExistingWindow()
+    }
+
+    func minimizeFromTaskbar() {
+        guard hostingView != nil, let window, canMinimize() else { return }
+        window.miniaturize(nil)
+    }
+
+    func closeFromTaskbar() {
+        close()
+    }
+
+    func moveToDisplay(_ targetDisplayUUID: String) {
+        guard hostingView != nil, let window else { return }
+        let table = displayTableProvider()
+        guard table.displays.contains(where: { $0.uuid == targetDisplayUUID }) else { return }
+        if isEffectivelyMinimized {
+            pendingDisplayUUID = targetDisplayUUID
+            emitPresenceIfChanged()
+            return
+        }
+        pendingDisplayUUID = nil
+        _ = performFrameMove(of: window, toDisplayUUID: targetDisplayUUID, table: table)
+        emitPresenceIfChanged()
+    }
+
+    /// 外部收尾入口（权限丢失挂起）与任务条关闭共用路径。
     func close() {
+        minimizeGeneration &+= 1
+        removeIconConfirmationGeneration &+= 1
+        isMiniaturizing = false
+        pendingRestoreAfterMiniaturize = false
+        isTearingDown = true
+        cancelIconPicker()
+        cancelFeedbackAttachmentPicker()
+        if let window {
+            SelfSettingsWindow.dismissAttachedSheets(on: window)
+        }
         window?.close()
+        isTearingDown = false
+        if hostingView != nil {
+            tearDownSession()
+        } else {
+            emitPresenceIfChanged()
+        }
+    }
+
+    func windowWillMiniaturize(_ notification: Notification) {
+        guard let window, notification.object as? NSWindow === window, hostingView != nil else { return }
+        // Only dismiss an open chooser panel; preserve `.preparing` / `.ready` so an already
+        // picked icon still delivers its preview after deminiaturizing.
+        cancelChoosingIconPicker()
+        coordinator.endLayoutEditing()
+        minimizeGeneration &+= 1
+        isMiniaturizing = true
+        emitPresenceIfChanged()
+    }
+
+    func windowDidMiniaturize(_ notification: Notification) {
+        guard let window, notification.object as? NSWindow === window else { return }
+        isMiniaturizing = false
+        guard let expectedHost = hostingView else { return }
+        if pendingRestoreAfterMiniaturize {
+            pendingRestoreAfterMiniaturize = false
+            let expectedGeneration = minimizeGeneration
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self, let window,
+                      self.hostingView === expectedHost,
+                      self.minimizeGeneration == expectedGeneration,
+                      window.isMiniaturized else { return }
+                self.restoreMinimizedWindowAndPresent()
+            }
+        } else {
+            emitPresenceIfChanged()
+        }
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        guard let window, notification.object as? NSWindow === window else { return }
+        minimizeGeneration &+= 1
+        isMiniaturizing = false
+        pendingRestoreAfterMiniaturize = false
+        guard hostingView != nil else { return }
+        applyPendingDisplayMoveIfNeeded(on: window)
+        emitPresenceIfChanged()
+    }
+
+    func windowDidChangeScreen(_ notification: Notification) {
+        guard let window, notification.object as? NSWindow === window, hostingView != nil else { return }
+        emitPresenceIfChanged()
     }
 
     func windowWillClose(_ notification: Notification) {
         guard let window, notification.object as? NSWindow === window else { return }
+        tearDownSession()
+    }
+
+    private func tearDownSession() {
+        guard hostingView != nil || lastPublishedState != nil else { return }
+        let nestedTearDown = isTearingDown
+        isTearingDown = true
+        minimizeGeneration &+= 1
+        removeIconConfirmationGeneration &+= 1
+        isMiniaturizing = false
+        pendingRestoreAfterMiniaturize = false
+        pendingDisplayUUID = nil
+        deferredKeyRecalcScheduled = false
+        deferredTopologyEmitScheduled = false
         cancelIconPicker()
+        cancelFeedbackAttachmentPicker()
+        if let window {
+            SelfSettingsWindow.dismissAttachedSheets(on: window)
+        }
         coordinator.endLayoutEditing()
-        closedFrame = window.frame
+        if let window {
+            closedFrame = window.frame
+            window.contentView = NSView()
+        }
         diagnosticsSession?.close()
         diagnosticsSession = nil
         sessionSubscriptions.removeAll()
-        window.contentView = NSView()
         hostingView = nil
+        lastVisibleDisplayUUID = nil
+        isTearingDown = nestedTearDown
+        if !nestedTearDown {
+            emitPresenceIfChanged()
+        }
         // tabState 与 feedbackDraft 有意不重置：重开回到同一标签，写了一半的反馈还在。
+    }
+
+    private var activeIconOpenPanel: NSOpenPanel? {
+        if case let .choosing(panel, _) = iconPicker { return panel }
+        return nil
+    }
+
+    private var isIconPickerChoosing: Bool { activeIconOpenPanel != nil }
+    private var isFeedbackPickerOpen: Bool { feedbackAttachmentPanel != nil }
+
+    private var hasBlockingModal: Bool {
+        guard let window else { return false }
+        return window.attachedSheet != nil || isIconPickerChoosing || isFeedbackPickerOpen
+    }
+
+    private var isEffectivelyMinimized: Bool {
+        guard let window else { return false }
+        return window.isMiniaturized || isMiniaturizing
+    }
+
+    private func activateExistingWindow() {
+        guard hostingView != nil, let window else { return }
+        if isMiniaturizing && !window.isMiniaturized {
+            pendingRestoreAfterMiniaturize = true
+            return
+        }
+        if window.isMiniaturized {
+            restoreMinimizedWindowAndPresent()
+            return
+        }
+        presentExistingWindowAndModal(window)
+        emitPresenceIfChanged()
+    }
+
+    private func restoreMinimizedWindowAndPresent() {
+        guard hostingView != nil, let window else { return }
+        window.deminiaturize(nil)
+        applyPendingDisplayMoveIfNeeded(on: window)
+        presentExistingWindowAndModal(window)
+        emitPresenceIfChanged()
+    }
+
+    private func presentExistingWindowAndModal(_ window: NSWindow) {
+        NSApp.activate(ignoringOtherApps: true)
+        if let sheet = window.attachedSheet {
+            window.orderFront(nil)
+            sheet.makeKeyAndOrderFront(nil)
+        } else if let panel = activeIconOpenPanel {
+            window.orderFront(nil)
+            panel.makeKeyAndOrderFront(nil)
+        } else {
+            window.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    private func handleKeyWindowDidResign() {
+        guard hostingView != nil else { return }
+        if NSApp.isActive, NSApp.keyWindow == nil {
+            guard !deferredKeyRecalcScheduled else { return }
+            deferredKeyRecalcScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.deferredKeyRecalcScheduled = false
+                self.emitPresenceIfChanged()
+            }
+            return
+        }
+        emitPresenceIfChanged()
+    }
+
+    private func handleDisplayTopologyChanged(_ updatedTable: WindowDisplayAttribution.Table) {
+        guard hostingView != nil else { return }
+        // Observe the updated topology table rather than racing `didChangeScreenParametersNotification`
+        // against `TaskbarScreenOrchestrator`. Prune synchronously from `updatedTable` (so a back-to-back
+        // unplug -> replug cannot miss the removal) and emit on the next main-queue turn after
+        // `DisplayTopologyStore` commits `@Published var table` and its routing properties.
+        pendingDisplayUUID = SelfSettingsWindow.reconciledPendingDisplayUUID(
+            pendingDisplayUUID,
+            in: updatedTable
+        )
+        guard !deferredTopologyEmitScheduled else { return }
+        deferredTopologyEmitScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.deferredTopologyEmitScheduled = false
+            self.emitPresenceIfChanged()
+        }
+    }
+
+    private func currentPresenceState() -> SelfSettingsWindow.State? {
+        guard hostingView != nil, let window else { return nil }
+        let minimized = isEffectivelyMinimized
+        let key = NSApp.keyWindow
+        let isActive = NSApp.isActive && !minimized
+            && (key === window
+                || key?.sheetParent === window
+                || (isIconPickerChoosing && key === activeIconOpenPanel))
+        let status: SelfSettingsWindow.Status = minimized ? .minimized : (isActive ? .active : .inactive)
+        let canMinimize = !minimized && !hasBlockingModal
+
+        let table = displayTableProvider()
+        let displayUUID: String?
+        if let pending = pendingDisplayUUID,
+           table.displays.contains(where: { $0.uuid == pending }) {
+            // Keep publishing the valid pending destination throughout deminiaturize until the
+            // frame move verifies or fails, so the chip never jumps back to the old screen first.
+            displayUUID = pending
+        } else {
+            if !minimized, let live = currentWindowDisplayUUID(for: window, table: table) {
+                lastVisibleDisplayUUID = live
+            }
+            displayUUID = lastVisibleDisplayUUID
+        }
+        return SelfSettingsWindow.State(
+            status: status,
+            displayUUID: displayUUID,
+            canMinimize: canMinimize
+        )
+    }
+
+    private func emitPresenceIfChanged() {
+        guard !isTearingDown else { return }
+        let next = currentPresenceState()
+        guard next != lastPublishedState else { return }
+        lastPublishedState = next
+        onPresenceChange?(next)
+    }
+
+    private func currentWindowDisplayUUID(
+        for window: NSWindow,
+        table: WindowDisplayAttribution.Table
+    ) -> String? {
+        let primaryScreenHeight = NSScreen.screens.first?.frame.maxY ?? NSScreen.main?.frame.maxY ?? 0
+        let quartzFrame = WindowLiftAvoidance.quartzFrame(
+            fromAppKit: window.frame,
+            primaryScreenHeight: primaryScreenHeight
+        )
+        if let attributed = WindowDisplayAttribution.displayUUID(for: quartzFrame, table: table) {
+            return attributed
+        }
+        return window.screen.flatMap { DisplayIdentity.uuidString(for: $0) }
+    }
+
+    private func applyPendingDisplayMoveIfNeeded(on window: NSWindow) {
+        guard let targetUUID = pendingDisplayUUID else { return }
+        let table = displayTableProvider()
+        if table.displays.contains(where: { $0.uuid == targetUUID }) {
+            let landed = performFrameMove(of: window, toDisplayUUID: targetUUID, table: table)
+            pendingDisplayUUID = nil
+            if !landed, let actual = currentWindowDisplayUUID(for: window, table: table) {
+                lastVisibleDisplayUUID = actual
+            }
+        } else {
+            pendingDisplayUUID = nil
+            if let actual = currentWindowDisplayUUID(for: window, table: table) {
+                lastVisibleDisplayUUID = actual
+            }
+        }
+    }
+
+    @discardableResult
+    private func performFrameMove(
+        of window: NSWindow,
+        toDisplayUUID targetDisplayUUID: String,
+        table: WindowDisplayAttribution.Table
+    ) -> Bool {
+        guard let targetScreen = NSScreen.screens.first(where: {
+            DisplayIdentity.uuidString(for: $0) == targetDisplayUUID
+        }) else {
+            return false
+        }
+        let primaryScreenHeight = NSScreen.screens.first?.frame.maxY ?? NSScreen.main?.frame.maxY ?? 0
+        let originalFrame = window.frame
+        let sourceDisplayUUID = currentWindowDisplayUUID(for: window, table: table) ?? lastVisibleDisplayUUID
+        let titlebarHeight = max(1, window.frame.height - window.contentLayoutRect.height)
+        guard let targetFrame = SelfSettingsWindow.movedAppKitFrame(
+            windowAppKitFrame: originalFrame,
+            sourceDisplayUUID: sourceDisplayUUID,
+            targetDisplayUUID: targetDisplayUUID,
+            targetVisibleAppKitFrame: targetScreen.visibleFrame,
+            titlebarHeight: titlebarHeight,
+            table: table,
+            primaryScreenHeight: primaryScreenHeight
+        ) else {
+            return false
+        }
+        window.setFrame(targetFrame, display: true)
+        let actualQuartz = WindowLiftAvoidance.quartzFrame(
+            fromAppKit: window.frame,
+            primaryScreenHeight: primaryScreenHeight
+        )
+        if WindowDisplayMove.landedOnTarget(actual: actualQuartz, target: targetDisplayUUID, table: table) {
+            lastVisibleDisplayUUID = targetDisplayUUID
+            return true
+        }
+        window.setFrame(originalFrame, display: true)
+        return false
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
@@ -216,6 +599,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         panel.resolvesAliases = false
         panel.message = String(localized: "Choose a PNG or a static SVG. A plain background works best.")
         iconPicker = .choosing(panel, timing)
+        emitPresenceIfChanged()
         timing.mark("chooser begin")
         panel.begin { [weak self, weak panel] response in
             guard let panel else { return }
@@ -228,6 +612,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
                                     completion: @escaping (Result<MenuBarIconStore.ImportPreview, Error>) -> Void) {
         guard case let .choosing(current, _) = iconPicker, current === panel else { return }
         iconPicker = nil
+        emitPresenceIfChanged()
         guard let host = iconHost else { return }
         let url = response == .OK ? panel.url : nil
         let timing = MenuBarIconTiming()
@@ -264,6 +649,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         deliver()
     }
 
+    private func cancelChoosingIconPicker() {
+        guard case let .choosing(panel, _) = iconPicker else { return }
+        iconPicker = nil
+        panel.cancel(nil)
+        emitPresenceIfChanged()
+    }
+
     private func cancelIconPicker() {
         let current = iconPicker
         iconPicker = nil
@@ -272,27 +664,87 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         case let .preparing(task): task.cancel()
         case .ready, nil: break
         }
+        emitPresenceIfChanged()
+    }
+
+    private func chooseFeedbackAttachments(completion: @escaping ([URL]) -> Void) {
+        guard hostingView != nil, let host = window, host.isVisible,
+              !isEffectivelyMinimized, host.attachedSheet == nil,
+              feedbackAttachmentPanel == nil else { return }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowedContentTypes = SettingsWindowView.feedbackAttachmentContentTypes
+        panel.prompt = String(localized: "Attach")
+        panel.message = String(localized: "Choose screenshots or screen recordings to send with your feedback.")
+        feedbackAttachmentGeneration &+= 1
+        let generation = feedbackAttachmentGeneration
+        feedbackAttachmentPanel = panel
+        emitPresenceIfChanged()
+        panel.beginSheetModal(for: host) { [weak self, weak panel] response in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.feedbackAttachmentPanel === panel {
+                    self.feedbackAttachmentPanel = nil
+                }
+                self.emitPresenceIfChanged()
+                guard self.feedbackAttachmentGeneration == generation,
+                      self.hostingView != nil,
+                      response == .OK,
+                      let urls = panel?.urls else { return }
+                completion(urls)
+            }
+        }
+    }
+
+    private func cancelFeedbackAttachmentPicker() {
+        feedbackAttachmentGeneration &+= 1
+        guard let panel = feedbackAttachmentPanel else { return }
+        feedbackAttachmentPanel = nil
+        panel.cancel(nil)
+        emitPresenceIfChanged()
     }
 
     private func confirmRemoveMenuBarIcon(onFailure: @escaping () -> Void) {
         guard iconPicker == nil, !menuBarIconStore.isBusy,
               let host = iconHost, host.isKeyWindow, let hostingView else { return }
+        removeIconConfirmationGeneration &+= 1
+        let generation = removeIconConfirmationGeneration
         let alert = NSAlert()
         alert.messageText = String(localized: "Remove Custom Icon?")
         alert.informativeText = String(localized: "Only the copy saved by Tungsten Edge will be removed. Your original file will not be deleted.")
         alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}"
         alert.addButton(withTitle: String(localized: "Remove Icon")).hasDestructiveAction = true
         alert.beginSheetModal(for: host) { [weak self, weak hostingView] response in
-            guard response == .alertSecondButtonReturn else { return }
-            Task { @MainActor in
-                guard let self, let hostingView, self.hostingView === hostingView,
-                      self.iconPicker == nil else { return }
-                do {
-                    try await self.menuBarIconStore.removeCustomIcon()
-                } catch is CancellationError {
-                    return
-                } catch {
-                    if self.hostingView === hostingView { onFailure() }
+            MainActor.assumeIsolated {
+                guard let self, let hostingView,
+                      SelfSettingsWindow.shouldApplyRemoveIconConfirmation(
+                          response: response,
+                          capturedGeneration: generation,
+                          currentGeneration: self.removeIconConfirmationGeneration,
+                          hostMatches: self.hostingView === hostingView,
+                          iconPickerIdle: self.iconPicker == nil
+                      ) else { return }
+                Task { @MainActor [weak self, weak hostingView] in
+                    guard let self, let hostingView,
+                          SelfSettingsWindow.shouldApplyRemoveIconConfirmation(
+                              response: response,
+                              capturedGeneration: generation,
+                              currentGeneration: self.removeIconConfirmationGeneration,
+                              hostMatches: self.hostingView === hostingView,
+                              iconPickerIdle: self.iconPicker == nil
+                          ) else { return }
+                    do {
+                        try await self.menuBarIconStore.removeCustomIcon()
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        if self.removeIconConfirmationGeneration == generation,
+                           self.hostingView === hostingView {
+                            onFailure()
+                        }
+                    }
                 }
             }
         }
@@ -332,7 +784,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
     private func makeWindow() -> NSWindow {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: SettingsWindowView.contentWidth, height: 520),
-            styleMask: [.titled, .closable],
+            styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
         )
@@ -374,7 +826,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
                 diagnostics: diagnosticsSession,
                 collectDiagnostics: collectDiagnostics,
                 onShowWelcomeGuide: onShowWelcomeGuide,
-                iconActions: nil
+                iconActions: nil,
+                chooseFeedbackAttachments: nil
             )
             .frame(width: SettingsWindowView.contentWidth)
         )
