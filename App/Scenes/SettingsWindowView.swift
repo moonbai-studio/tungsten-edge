@@ -15,6 +15,11 @@ struct SettingsWindowView: View {
     /// 别顺手把下载入口也改到 GitHub 来。
     static let repositoryURL = URL(string: "https://github.com/moonbai-studio/tungsten-edge")!
 
+    /// 与 `FeedbackAttachmentCheck` 的扩展名白名单一一对应。多放一种，服务端会 400。
+    static let feedbackAttachmentContentTypes: [UTType] = [
+        .png, .jpeg, .gif, .heic, .quickTimeMovie, .mpeg4Movie
+    ]
+
     @ObservedObject var store: AppSettingsStore
     @ObservedObject var menuBarIconStore: MenuBarIconStore
     @ObservedObject var coordinator: SettingsCoordinator
@@ -27,6 +32,7 @@ struct SettingsWindowView: View {
     /// 会检查 SwiftUI 调用点，给了默认值就等于让"漏传"编译通过（AGENTS.md 的 no-default 铁律）。
     let onShowWelcomeGuide: () -> Void
     let iconActions: MenuBarIconSettingsActions
+    let chooseFeedbackAttachments: (@escaping ([URL]) -> Void) -> Void
 
     var body: some View {
         // ScrollView 保留作小屏兜底：每页正常都短于一屏，量高把窗口撑到内容高度，滚动不出现。
@@ -43,7 +49,8 @@ struct SettingsWindowView: View {
                 diagnostics: diagnostics,
                 collectDiagnostics: collectDiagnostics,
                 onShowWelcomeGuide: onShowWelcomeGuide,
-                iconActions: iconActions
+                iconActions: iconActions,
+                chooseFeedbackAttachments: chooseFeedbackAttachments
             )
         }
         .frame(width: Self.contentWidth)
@@ -63,6 +70,7 @@ struct SettingsWindowContent: View {
     let collectDiagnostics: (Bool, @escaping (String) -> Void) -> Void
     let onShowWelcomeGuide: () -> Void
     let iconActions: MenuBarIconSettingsActions?
+    let chooseFeedbackAttachments: ((@escaping ([URL]) -> Void) -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var presentedAlert: SettingsAlert?
@@ -1220,35 +1228,23 @@ struct SettingsWindowContent: View {
     /// 已经加进去的保留，用户看得见自己还剩几个名额。校验全在本地，40MB 传上去
     /// 再被服务端 400 拒回来，那几分钟是白等的。
     private func addFeedbackAttachments() {
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        panel.canChooseFiles = true
-        panel.allowedContentTypes = Self.feedbackAttachmentContentTypes
-        panel.prompt = String(localized: "Attach")
-        panel.message = String(localized: "Choose screenshots or screen recordings to send with your feedback.")
-        guard panel.runModal() == .OK else { return }
-
-        for url in panel.urls {
-            let name = url.lastPathComponent
-            let byteCount = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            if let rejection = FeedbackAttachmentCheck.validate(
-                adding: name, byteCount: byteCount, to: feedbackDraft.attachments
-            ) {
-                presentedAlert = SettingsAlert(FeedbackAlertContent(attachmentRejection: rejection))
-                return
+        chooseFeedbackAttachments? { urls in
+            for url in urls {
+                let name = url.lastPathComponent
+                let byteCount = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                if let rejection = FeedbackAttachmentCheck.validate(
+                    adding: name, byteCount: byteCount, to: feedbackDraft.attachments
+                ) {
+                    presentedAlert = SettingsAlert(FeedbackAlertContent(attachmentRejection: rejection))
+                    return
+                }
+                guard let mimeType = FeedbackAttachmentCheck.mimeType(forFileName: name) else { return }
+                feedbackDraft.attachments.append(FeedbackAttachment(
+                    url: url, name: name, byteCount: byteCount, mimeType: mimeType
+                ))
             }
-            guard let mimeType = FeedbackAttachmentCheck.mimeType(forFileName: name) else { return }
-            feedbackDraft.attachments.append(FeedbackAttachment(
-                url: url, name: name, byteCount: byteCount, mimeType: mimeType
-            ))
         }
     }
-
-    /// 与 `FeedbackAttachmentCheck` 的扩展名白名单一一对应。多放一种，服务端会 400。
-    private static let feedbackAttachmentContentTypes: [UTType] = [
-        .png, .jpeg, .gif, .heic, .quickTimeMovie, .mpeg4Movie
-    ]
 
     private func submitFeedback() {
         guard diagnostics.canSendFeedback(includingDiagnostics: feedbackDraft.includesDiagnostics) else { return }

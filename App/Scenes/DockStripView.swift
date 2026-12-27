@@ -864,6 +864,7 @@ struct DockStripView: View {
         // B 条，拖到 A 屏幕就落到 A 条」；之前要压进另一条的框才换手，B 屏空处松手会飞回 A）。
         // 认领决定空槽开在哪条、落点锚点谁报、松手搬不搬窗；判定框只管空位合拢 / 重开。
         if p.source == .strip, let displayUUID,
+           (p.canExternalDrop || !dc.isPointerOverVisibleStashSurface(at: dc.globalLocation)),
            let screen = NSScreen.screens.first(where: { $0.frame.contains(dc.globalLocation) }),
            DisplayIdentity.uuidString(for: screen) == displayUUID {
             dc.claimStripSurface(stripSurfaceID, displayUUID: displayUUID)

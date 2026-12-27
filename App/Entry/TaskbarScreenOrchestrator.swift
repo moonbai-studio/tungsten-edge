@@ -126,7 +126,8 @@ final class TaskbarScreenOrchestrator: NSObject, WindowLiftAvoidanceHost {
             // 「显示器具有单独的空间」下一个窗口只属于一块屏，铺并集反而在另一块屏上画不出来。
             screensProvider: { NSScreen.screens },
             // 松在胶囊上收纳时图标吸进这里（鼠标所在屏那个单元的胶囊可视帧）。
-            stashTargetProvider: { [weak dragHost] in dragHost?.stashTargetFrame }
+            stashTargetProvider: { [weak dragHost] in dragHost?.stashTargetFrame },
+            visibleStashRectsProvider: { [weak dragHost] in dragHost?.visibleStashSurfaceRects() ?? [] }
         )
         self.dragController = dragController
         self.stripRefreshHub = StripRefreshHub(
@@ -178,6 +179,9 @@ final class TaskbarScreenOrchestrator: NSObject, WindowLiftAvoidanceHost {
         weak var owner: TaskbarScreenOrchestrator?
         func dragDropZones(for source: DragSource) -> [CGRect] {
             owner?.units.flatMap { $0.coordinator.dragDropZones(for: source) } ?? []
+        }
+        func visibleStashSurfaceRects() -> [CGRect] {
+            owner?.units.flatMap { $0.coordinator.visibleStashSurfaceRects() } ?? []
         }
         var stashTargetFrame: CGRect? {
             guard let owner else { return nil }

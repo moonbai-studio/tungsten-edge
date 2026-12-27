@@ -105,8 +105,71 @@ struct StripItem: Hashable {
         self.displayUUID = representative.displayUUID
     }
 
+    init(
+        id: String,
+        title: String,
+        status: String,
+        appID: String,
+        bundleIdentifier: String?,
+        sameAppCardCount: Int,
+        showsTitle: Bool,
+        isAppLevelFallback: Bool,
+        canMinimize: Bool,
+        canHide: Bool,
+        canClose: Bool,
+        isOnDesktop: Bool,
+        cgWindowID: CGWindowID?,
+        bounds: CGRect?,
+        pid: Int32,
+        displayUUID: String?,
+        actionWindowID: String,
+        memberWindowIDs: [String]
+    ) {
+        self.id = id
+        self.title = title
+        self.status = status
+        self.appID = appID
+        self.bundleIdentifier = bundleIdentifier
+        self.sameAppCardCount = sameAppCardCount
+        self.showsTitle = showsTitle
+        self.isAppLevelFallback = isAppLevelFallback
+        self.canMinimize = canMinimize
+        self.canHide = canHide
+        self.canClose = canClose
+        self.isOnDesktop = isOnDesktop
+        self.cgWindowID = cgWindowID
+        self.bounds = bounds
+        self.pid = pid
+        self.displayUUID = displayUUID
+        self.actionWindowID = actionWindowID
+        self.memberWindowIDs = memberWindowIDs
+    }
+
     init(record: WindowRecord, sameAppCardCount: Int = 1) {
         self.init(members: [record], sameAppCardCount: sameAppCardCount)
+    }
+
+    func withStatus(_ newStatus: String) -> StripItem {
+        StripItem(
+            id: id,
+            title: title,
+            status: newStatus,
+            appID: appID,
+            bundleIdentifier: bundleIdentifier,
+            sameAppCardCount: sameAppCardCount,
+            showsTitle: showsTitle,
+            isAppLevelFallback: isAppLevelFallback,
+            canMinimize: canMinimize,
+            canHide: canHide,
+            canClose: canClose,
+            isOnDesktop: isOnDesktop,
+            cgWindowID: cgWindowID,
+            bounds: bounds,
+            pid: pid,
+            displayUUID: displayUUID,
+            actionWindowID: actionWindowID,
+            memberWindowIDs: memberWindowIDs
+        )
     }
 
     /// Equal for everything a taskbar draws: every field except `bounds`, which changes on each

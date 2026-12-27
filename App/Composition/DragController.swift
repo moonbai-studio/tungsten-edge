@@ -810,10 +810,23 @@ final class DragController: ObservableObject {
         update(loc)
     }
 
-    /// 指针移到无任务条的屏（或屏外）时撤销跨屏临时认领，退回起拖栏，避免松手误搬去最后经过的那块屏。
+    func isPointerOverVisibleStashSurface(at loc: CGPoint) -> Bool {
+        visibleStashRectsProvider().contains { $0.contains(loc) }
+    }
+
+    /// 指针移到无任务条的屏（或屏外），或不可收纳卡压在在屏可见的胶囊/抽屉底板上时，
+    /// 撤销跨屏临时认领、退回起拖栏，避免松手误搬去另一块屏或反复切认领。
     private func revokeTemporaryStripClaimIfNeeded(at loc: CGPoint) {
         guard let p = draggingPayload, p.source == .strip, conversion == nil,
               let origin = originStripSurfaceID, activeStripSurfaceID != origin else { return }
+        if !p.canExternalDrop && isPointerOverVisibleStashSurface(at: loc) {
+            activeStripSurfaceID = origin
+            activeStripDisplayUUID = originStripDisplayUUID
+            lastKnownSlotAnchor = nil
+            if landingAnchor?.owner == .strip { landingAnchor = nil }
+            stripClaimGeneration &+= 1
+            return
+        }
         let activeUUIDs = activeStripDisplayUUIDsProvider()
         guard !activeUUIDs.isEmpty else { return }
         if let pointerUUID = pointerDisplayUUID(at: loc), activeUUIDs.contains(pointerUUID) {
@@ -916,6 +929,9 @@ final class DragController: ObservableObject {
     private let screensProvider: () -> [NSScreen]
     /// 胶囊可视帧（屏幕坐标）：任务条卡 / 消息 chip 松在胶囊上收纳时，图标吸进这里。`nil` = 不飞。
     private let stashTargetProvider: () -> CGRect?
+    /// On-screen visible capsule / drawer plate rects across all taskbar units, used to reject
+    /// cross-screen claims and drops when carrying a non-stashable card.
+    var visibleStashRectsProvider: () -> [CGRect]
 
     /// 一块屏一套（面板 + 容器视图 + 位图图层）。**为什么不是一块面板跟着指针挪**：把窗口 `setFrame`
     /// 到另一块显示器上，WindowServer 要一两帧才把它在新屏上重新建起来，那一两帧里刚点亮的载体
@@ -981,7 +997,8 @@ final class DragController: ObservableObject {
          membershipController: AppMembershipController,
          dropZonesProvider: @escaping (DragSource) -> [CGRect],
          screensProvider: @escaping () -> [NSScreen],
-         stashTargetProvider: @escaping () -> CGRect? = { nil }) {
+         stashTargetProvider: @escaping () -> CGRect? = { nil },
+         visibleStashRectsProvider: @escaping () -> [CGRect] = { [] }) {
         self.pointerMoves = pointerSubject.eraseToAnyPublisher()
         self.carrierClicks = carrierClickSubject.eraseToAnyPublisher()
         self.drawerStore = drawerStore
@@ -990,6 +1007,7 @@ final class DragController: ObservableObject {
         self.dropZonesProvider = dropZonesProvider
         self.screensProvider = screensProvider
         self.stashTargetProvider = stashTargetProvider
+        self.visibleStashRectsProvider = visibleStashRectsProvider
     }
 
     // MARK: - 起拖
@@ -1426,7 +1444,11 @@ final class DragController: ObservableObject {
         // 共用一个判据，也天然排除了抽屉内重排、转正进任务条、降级移出这些不该开启的情形。
         // 语义（只进不出、每次拖入都重新打开）见 DragConversionPlan.enablesKeptOnDrop；
         // 执行点在 AppMembershipController.applyDragLanding（kept 的单一变更边界）。
-        membershipController.applyDragLanding(bundleID: p.bundleID, originSource: origin)
+        let isSelfSettings = p.item.map(SelfSettingsWindow.isSettingsWindow)
+            ?? SelfSettingsWindow.isSettingsWindow(id: p.id)
+        if !isSelfSettings {
+            membershipController.applyDragLanding(bundleID: p.bundleID, originSource: origin)
+        }
     }
 
     /// 取消：拖动中目标消失、切屏等异常路径。先按当前转换态回滚已发生的 store 变更
@@ -1549,6 +1571,9 @@ final class DragController: ObservableObject {
         guard !external, conversion == nil, payload.source == .strip,
               let origin = originStripSurfaceID, let active = activeStripSurfaceID,
               active != origin else { return nil }
+        if !payload.canExternalDrop && isPointerOverVisibleStashSurface(at: globalLocation) {
+            return nil
+        }
         let activeUUIDs = activeStripDisplayUUIDsProvider()
         if !activeUUIDs.isEmpty {
             guard let target = activeStripDisplayUUID,
@@ -1726,9 +1751,10 @@ final class DragController: ObservableObject {
         landingTimer = timer
     }
 
-    /// 任务条卡能否收纳：只拦无 bundleID（访达 2026-08-20 起也可收纳）。
+    /// 任务条卡能否收纳：拦自身设置卡与无 bundleID（访达 2026-08-20 起也可收纳）。
     /// 不拦 app-level fallback —— 抽屉运行区本就显示应用级图标。
     static func canStash(_ item: StripItem) -> Bool {
+        if SelfSettingsWindow.isSettingsWindow(item) { return false }
         guard let bid = item.bundleIdentifier, !bid.isEmpty else { return false }
         return true
     }

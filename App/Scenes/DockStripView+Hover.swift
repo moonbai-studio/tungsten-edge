@@ -70,6 +70,9 @@ extension DockStripView {
     private func bubbleTitle(for entry: StripEntry) -> String? {
         switch entry {
         case let .window(item):
+            if SelfSettingsWindow.isSettingsWindow(item) {
+                return SelfSettingsWindow.displayTitle(appName: AppDelegate.localizedDisplayName)
+            }
             let appName = appBubbleName(bundleID: item.bundleIdentifier, fallback: item.appID)
             let isMessagingWindow = item.bundleIdentifier.map { !item.isAppLevelFallback && messagingStore.contains($0) } ?? false
             return WindowLabelPresentation.bubbleTitle(

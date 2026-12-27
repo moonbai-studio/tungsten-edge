@@ -236,6 +236,7 @@
 		B1000000000000000000011D /* TaskbarDisplaySet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000011C /* TaskbarDisplaySet.swift */; };
 		B10000000000000000000131 /* WindowDisplayAttribution.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000130 /* WindowDisplayAttribution.swift */; };
 		B1000000000000000000013F /* WindowDisplayMove.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000013E /* WindowDisplayMove.swift */; };
+		F80000000000000000000002 /* SelfSettingsWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000001 /* SelfSettingsWindow.swift */; };
 		B10000000000000000000134 /* StripDisplayFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000133 /* StripDisplayFilter.swift */; };
 		B10000000000000000000202 /* StripSharedAffixTrim.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000201 /* StripSharedAffixTrim.swift */; };
 		B10000000000000000000144 /* StripPointerBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000143 /* StripPointerBox.swift */; };
@@ -260,6 +261,7 @@
 		B1000000000000000000011E /* TaskbarDisplaySet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000011C /* TaskbarDisplaySet.swift */; };
 		B10000000000000000000132 /* WindowDisplayAttribution.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000130 /* WindowDisplayAttribution.swift */; };
 		B10000000000000000000140 /* WindowDisplayMove.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000013E /* WindowDisplayMove.swift */; };
+		F80000000000000000000003 /* SelfSettingsWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000001 /* SelfSettingsWindow.swift */; };
 		B10000000000000000000135 /* StripDisplayFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000133 /* StripDisplayFilter.swift */; };
 		B10000000000000000000203 /* StripSharedAffixTrim.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000201 /* StripSharedAffixTrim.swift */; };
 		B10000000000000000000145 /* StripPointerBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000143 /* StripPointerBox.swift */; };
@@ -578,6 +580,7 @@
 		B10000000000000000000142 /* WindowDisplayMoveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000141 /* WindowDisplayMoveTests.swift */; };
 		B1000000000000000000013B /* StripDisplayFilterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000013A /* StripDisplayFilterTests.swift */; };
 		F70000000000000000000008 /* StripRefreshKeyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F70000000000000000000007 /* StripRefreshKeyTests.swift */; };
+		F80000000000000000000005 /* SelfSettingsWindowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000004 /* SelfSettingsWindowTests.swift */; };
 		B10000000000000000000205 /* StripSharedAffixTrimTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000204 /* StripSharedAffixTrimTests.swift */; };
 		B10000000000000000000147 /* StripPointerBoxTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000146 /* StripPointerBoxTests.swift */; };
 		B1000000000000000000013D /* AppTrackerDisplayAttributionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000013C /* AppTrackerDisplayAttributionTests.swift */; };
@@ -773,6 +776,7 @@
 		B10000000000000000000141 /* WindowDisplayMoveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowDisplayMoveTests.swift; sourceTree = "<group>"; };
 		B1000000000000000000013A /* StripDisplayFilterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripDisplayFilterTests.swift; sourceTree = "<group>"; };
 		F70000000000000000000007 /* StripRefreshKeyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripRefreshKeyTests.swift; sourceTree = "<group>"; };
+		F80000000000000000000004 /* SelfSettingsWindowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfSettingsWindowTests.swift; sourceTree = "<group>"; };
 		B10000000000000000000204 /* StripSharedAffixTrimTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripSharedAffixTrimTests.swift; sourceTree = "<group>"; };
 		B10000000000000000000146 /* StripPointerBoxTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripPointerBoxTests.swift; sourceTree = "<group>"; };
 		B1000000000000000000013C /* AppTrackerDisplayAttributionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTrackerDisplayAttributionTests.swift; sourceTree = "<group>"; };
@@ -933,6 +937,7 @@
 		B1000000000000000000011C /* TaskbarDisplaySet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskbarDisplaySet.swift; sourceTree = "<group>"; };
 		B10000000000000000000130 /* WindowDisplayAttribution.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowDisplayAttribution.swift; sourceTree = "<group>"; };
 		B1000000000000000000013E /* WindowDisplayMove.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowDisplayMove.swift; sourceTree = "<group>"; };
+		F80000000000000000000001 /* SelfSettingsWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfSettingsWindow.swift; sourceTree = "<group>"; };
 		B10000000000000000000133 /* StripDisplayFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripDisplayFilter.swift; sourceTree = "<group>"; };
 		B10000000000000000000201 /* StripSharedAffixTrim.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripSharedAffixTrim.swift; sourceTree = "<group>"; };
 		B10000000000000000000143 /* StripPointerBox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripPointerBox.swift; sourceTree = "<group>"; };
@@ -1258,6 +1263,7 @@
 				D90000000000000000000004 /* TaskbarPerDisplaySeedController.swift */,
 				B10000000000000000000130 /* WindowDisplayAttribution.swift */,
 				B1000000000000000000013E /* WindowDisplayMove.swift */,
+				F80000000000000000000001 /* SelfSettingsWindow.swift */,
 				B10000000000000000000133 /* StripDisplayFilter.swift */,
 				B10000000000000000000201 /* StripSharedAffixTrim.swift */,
 				F0ABE1000000000000000001 /* WindowInitialText.swift */,
@@ -1625,6 +1631,7 @@
 				B10000000000000000000141 /* WindowDisplayMoveTests.swift */,
 				B1000000000000000000013A /* StripDisplayFilterTests.swift */,
 				F70000000000000000000007 /* StripRefreshKeyTests.swift */,
+				F80000000000000000000004 /* SelfSettingsWindowTests.swift */,
 				B10000000000000000000204 /* StripSharedAffixTrimTests.swift */,
 				F0ABE1000000000000000004 /* WindowInitialTextTests.swift */,
 				B10000000000000000000146 /* StripPointerBoxTests.swift */,
@@ -1970,6 +1977,7 @@
 					B1000000000000000000011D /* TaskbarDisplaySet.swift in Sources */,
 					B10000000000000000000131 /* WindowDisplayAttribution.swift in Sources */,
 					B1000000000000000000013F /* WindowDisplayMove.swift in Sources */,
+					F80000000000000000000002 /* SelfSettingsWindow.swift in Sources */,
 					B10000000000000000000134 /* StripDisplayFilter.swift in Sources */,
 					B10000000000000000000202 /* StripSharedAffixTrim.swift in Sources */,
 				F0ABE1000000000000000002 /* WindowInitialText.swift in Sources */,
@@ -2228,6 +2236,7 @@
 					D90000000000000000000209 /* DisplayTopologyStore.swift in Sources */,
 				B10000000000000000000132 /* WindowDisplayAttribution.swift in Sources */,
 				B10000000000000000000140 /* WindowDisplayMove.swift in Sources */,
+				F80000000000000000000003 /* SelfSettingsWindow.swift in Sources */,
 				B10000000000000000000135 /* StripDisplayFilter.swift in Sources */,
 				B10000000000000000000203 /* StripSharedAffixTrim.swift in Sources */,
 				F0ABE1000000000000000003 /* WindowInitialText.swift in Sources */,
@@ -2356,6 +2365,7 @@
 					B10000000000000000000142 /* WindowDisplayMoveTests.swift in Sources */,
 					B1000000000000000000013B /* StripDisplayFilterTests.swift in Sources */,
 					F70000000000000000000008 /* StripRefreshKeyTests.swift in Sources */,
+					F80000000000000000000005 /* SelfSettingsWindowTests.swift in Sources */,
 					B10000000000000000000205 /* StripSharedAffixTrimTests.swift in Sources */,
 					B10000000000000000000147 /* StripPointerBoxTests.swift in Sources */,
 					B1000000000000000000013D /* AppTrackerDisplayAttributionTests.swift in Sources */,

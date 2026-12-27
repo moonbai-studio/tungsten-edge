@@ -422,8 +422,15 @@ struct ChipView: View, Equatable {
 
     // MARK: - Shared Icon
 
+    private var iconLookupKey: String {
+        if SelfSettingsWindow.isSettingsWindow(item) {
+            return Bundle.main.bundleIdentifier ?? DockWindowEligibilityPolicy.selfBundleIdentifier
+        }
+        return item.bundleIdentifier ?? item.appID
+    }
+
     private func appIcon(size: CGFloat) -> some View {
-        Image(nsImage: AppIconResolver.icon(for: item.bundleIdentifier ?? item.appID, points: size,
+        Image(nsImage: AppIconResolver.icon(for: iconLookupKey, points: size,
                                              displayScale: displayScale, colorScheme: colorScheme,
                                              allowsRendering: !isTaskbarLayoutChanging))
             .resizable()
@@ -451,6 +458,9 @@ struct ChipView: View, Equatable {
     /// Native AppKit menu rebuilt fresh on each right-click (captures live runtime
     /// + store + optimistic state). See AppMenuFragments for why this isn't SwiftUI.
     private func buildChipMenu() -> NSMenu {
+        if SelfSettingsWindow.isSettingsWindow(item) {
+            return buildSelfSettingsMenu()
+        }
         let menu = NSMenu()
         let bid = item.bundleIdentifier
         // 窗口列表最前（仅应用级入口；次序见 Docs/27 2026-08-24）：✓ 前台窗，◇ 已最小化。
@@ -512,6 +522,28 @@ struct ChipView: View, Equatable {
         return menu
     }
 
+    private func buildSelfSettingsMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        if effectiveStatus == "minimized" {
+            menu.addItem(ClosureMenuItem(String(localized: "Restore")) {
+                runtime.activate(windowID: item.actionWindowID)
+            })
+        } else {
+            let minimizeItem = ClosureMenuItem(String(localized: "Minimize")) {
+                runtime.minimize(windowID: item.actionWindowID)
+            }
+            minimizeItem.isEnabled = item.canMinimize
+                && (runtime.selfSettingsActions?.canMinimize() ?? item.canMinimize)
+            menu.addItem(minimizeItem)
+        }
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem(String(localized: "Close Window")) {
+            runtime.close(windowID: item.actionWindowID)
+        })
+        return menu
+    }
+
     /// Kept membership conversions go through the controller. Messaging remains
     /// mutually exclusive with kept membership. 收纳（进抽屉）不给菜单入口——
     /// 唯一路径是拖拽到胶囊/抽屉（owner 2026-07-10：右键只留「在程序坞中保留」与消息标记）。
@@ -542,7 +574,10 @@ struct ChipView: View, Equatable {
 
     /// 未截短的完整标题，只给系统 tooltip 用：纯图标卡不显示任何文字，截短了应用名就哪儿都看不到。
     private var fullTitle: String {
-        WindowDisplayTitle.resolve(rawTitle: item.title, fallbackName: appName)
+        if SelfSettingsWindow.isSettingsWindow(item) {
+            return SelfSettingsWindow.displayTitle(appName: AppDelegate.localizedDisplayName)
+        }
+        return WindowDisplayTitle.resolve(rawTitle: item.title, fallbackName: appName)
     }
 
     private var appName: String {

@@ -21,6 +21,15 @@ final class DebugRuntimeState: ObservableObject {
 }
 
 @MainActor
+struct SelfSettingsWindowActions {
+    let activate: @MainActor () -> Void
+    let minimize: @MainActor () -> Void
+    let close: @MainActor () -> Void
+    let canMinimize: @MainActor () -> Bool
+    let moveToDisplay: @MainActor (String) -> Void
+}
+
+@MainActor
 final class AppRuntime: ObservableObject {
     let windowTitleSnapshots = WindowTitleSnapshotUpdates()
     var snapshot: DockSnapshot { windowTitleSnapshots.snapshot }
@@ -57,13 +66,21 @@ final class AppRuntime: ObservableObject {
 
     /// Fires synchronously **after** anything a taskbar reads from the runtime changed: the
     /// presented snapshot (not a title-settle-suppressed one), held titles, optimistic states,
-    /// no-window homes, launching ids. Taskbars do not observe `AppRuntime`; `StripRefreshHub`
-    /// listens here and invalidates only the screens whose inputs moved. A new runtime state that
-    /// `DockStripView` reads must call `noteStripInputsChanged()` and enter `StripRefreshKey`,
-    /// or the bar renders it stale.
+    /// no-window homes, launching ids, or the self-settings window state. Taskbars do not observe
+    /// `AppRuntime`; `StripRefreshHub` listens here and invalidates only the screens whose inputs
+    /// moved. A new runtime state that `DockStripView` reads must call `noteStripInputsChanged()`
+    /// and enter `StripRefreshKey`, or the bar renders it stale.
     let stripInputsDidChange = PassthroughSubject<Void, Never>()
     private var stripInputsBatchDepth = 0
     private var stripInputsChangedInBatch = false
+    /// In-process Settings window chip state, injected only at `StripRefreshHub` so shared
+    /// `DockSnapshot` consumers stay untouched.
+    private(set) var selfSettingsState: SelfSettingsWindow.State?
+    var selfSettingsActions: SelfSettingsWindowActions?
+    private var lastSelfSettingsActivatedAt: Date?
+    /// Dedicated bar-width signal for the Settings chip; sent synchronously right after
+    /// `stripInputsDidChange` so `StripRefreshHub` has invalidated feeds before panels measure.
+    let selfSettingsLayoutUpdates = CurrentValueSubject<SelfSettingsWindow.LayoutSignal, Never>(.closed)
 
     private struct LaunchProcessIdentity: Equatable {
         let pid: pid_t
@@ -177,6 +194,17 @@ final class AppRuntime: ObservableObject {
         recentMinimizeDispatchAtByWindowID.removeAll()
         pendingAppearanceFind = nil
         appearanceGeneration &+= 1
+        selfSettingsActions = nil
+        lastSelfSettingsActivatedAt = nil
+        if selfSettingsState != nil {
+            batchingStripInputs {
+                selfSettingsState = nil
+                noteStripInputsChanged()
+            }
+        }
+        if selfSettingsLayoutUpdates.value != .closed {
+            selfSettingsLayoutUpdates.send(.closed)
+        }
         stopLaunchSessions()
     }
 
@@ -266,7 +294,38 @@ final class AppRuntime: ObservableObject {
     /// **只搬不置前**。先乐观改清单里的归属键（卡当场跳到目标条），再在动作队列上写 AX 帧
     ///（`AXWindowReader.setFrame`，项目里唯一的几何写入口）；写不成就把键改回去（卡飞回来源条）。
     /// 标签组只搬代表窗口；全屏 / 不可写的窗口就是「写不成」。
+    func updateSelfSettingsWindow(_ next: SelfSettingsWindow.State?) {
+        guard next != selfSettingsState else { return }
+        let becameActive = next?.status == .active && selfSettingsState?.status != .active
+        let nextSignal = SelfSettingsWindow.LayoutSignal.from(next)
+        let layoutChanged = nextSignal != selfSettingsLayoutUpdates.value
+
+        batchingStripInputs {
+            selfSettingsState = next
+            if becameActive {
+                let activatedAt = Date()
+                lastSelfSettingsActivatedAt = activatedAt
+                let pruned = SelfSettingsWindow.pruningStaleActivePredictions(
+                    optimisticStatesByWindowID,
+                    activatedAt: activatedAt
+                )
+                if pruned != optimisticStatesByWindowID {
+                    optimisticStatesByWindowID = pruned
+                }
+                updateFeedbackTimer()
+            }
+            noteStripInputsChanged()
+        }
+        if layoutChanged {
+            selfSettingsLayoutUpdates.send(nextSignal)
+        }
+    }
+
     func moveWindow(item: StripItem, toDisplayUUID uuid: String) {
+        if SelfSettingsWindow.isSettingsWindow(item) {
+            selfSettingsActions?.moveToDisplay(uuid)
+            return
+        }
         guard !item.isAppLevelFallback else { return }
         // `item` 是起拖那一刻拍下的；拖动途中座位的当前标签可能换了（切标签 / 顶替），按座位 token
         // （`StripItem.id`）在**此刻**的快照里找现在的 cgWindowID，找不到才用起拖时那个——否则
@@ -335,6 +394,10 @@ final class AppRuntime: ObservableObject {
         // 不知道该算在谁头上——owner 报的是「点击 / 最小化之后的动作卡」，先得能圈出「之后」。
         HoverTrace.action("\(intent.action)", phase: "begin")
         defer { HoverTrace.action("\(intent.action)", phase: "dispatched") }
+        if SelfSettingsWindow.isSettingsWindow(id: intent.windowID.rawValue) {
+            handleSelfSettingsIntent(intent)
+            return
+        }
         // 同窗口若有被沉降门扣住的动作，任何新 intent 都先取消它（最新意图获胜）。
         cancelHeldAction(for: intent)
         // 可打断（2026-06-13）：显隐类动作不再锁 pending —— 执行本身是几十毫秒的
@@ -383,6 +446,28 @@ final class AppRuntime: ObservableObject {
         updateFeedbackTimer()
 
         routeThroughSettleGate(intent: intent, request: request)
+    }
+
+    private func handleSelfSettingsIntent(_ intent: UserIntent) {
+        guard let actions = selfSettingsActions else { return }
+        switch intent.action {
+        case .toggle:
+            guard let state = selfSettingsState else { return }
+            switch SelfSettingsWindow.tapAction(for: state) {
+            case .minimize:
+                actions.minimize()
+            case .activate:
+                actions.activate()
+            }
+        case .activate:
+            actions.activate()
+        case .minimize:
+            actions.minimize()
+        case .close:
+            actions.close()
+        case .hide, .quit, .newWindow:
+            break
+        }
     }
 
     /// 用户动作的执行队列。并发（保持与旧 `Task.detached` 相同的并行度：连点两下不互相排队），
@@ -559,11 +644,18 @@ final class AppRuntime: ObservableObject {
         // 落地），主线程给接手窗口写带过渡宽限的乐观 .active——快照兑现前点它的卡才能正确
         // 规划成收起（「收窗 1 后快点窗 2 收不起来」）。绝不覆盖已存在的乐观条目（用户动作
         // 优先于系统预测）。误预测由顶替清除自愈（真接手者被快照证实即顶掉本预测）。
+        let dispatchedAt = Date()
         let onHandoffActivePrediction: ((WindowID) -> Void)? =
             ((request.kind == .minimizeWindow || request.kind == .closeWindow) && Self.handoffActivePredictionEnabled)
             ? { [weak self] windowID in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
+                    if SelfSettingsWindow.shouldDiscardHandoffPrediction(
+                        dispatchedAt: dispatchedAt,
+                        lastSelfSettingsActivatedAt: self.lastSelfSettingsActivatedAt
+                    ) {
+                        return
+                    }
                     guard self.optimisticStatesByWindowID[windowID.rawValue] == nil else { return }
                     // 写入时对当下快照复核：交接判定用的是派发时快照，风暴中可能已过时——
                     // 快照说接手者 minimized/hidden 就不写（写了也会被证伪清除，不如不写）。

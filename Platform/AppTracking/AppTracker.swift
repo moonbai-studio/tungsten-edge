@@ -1624,6 +1624,10 @@ final class AppTracker: ObservableObject {
     }
 
     private func handleAppActivated(_ app: NSRunningApplication) {
+        if app.processIdentifier == ProcessInfo.processInfo.processIdentifier {
+            rebuildSnapshot()
+            return
+        }
         guard isRegularNonSelf(app) else { return }
         guard apps[app.processIdentifier] == nil else {
             markReconcileGateDirty(pid: app.processIdentifier)

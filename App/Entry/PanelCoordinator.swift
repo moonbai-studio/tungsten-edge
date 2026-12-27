@@ -260,6 +260,8 @@ final class PanelCoordinator: NSObject {
     var pinnedFolderSortSubscription: AnyCancellable?
     var pinnedFolderViewModeSubscription: AnyCancellable?
     var snapshotWidthSubscription: AnyCancellable?
+    var selfSettingsWidthSubscription: AnyCancellable?
+    var lastSelfSettingsRenderedHere = false
     var drawerStoreWidthSubscription: AnyCancellable?
     var messagingStoreWidthSubscription: AnyCancellable?
     var keptAppStoreSubscription: AnyCancellable?
@@ -478,6 +480,7 @@ final class PanelCoordinator: NSObject {
         prewarmDrawerHost()
         prepareSparePopupPanel()
         subscribeSnapshotWidth()
+        subscribeSelfSettingsWidth()
         subscribeDrawerStoreWidth()
         subscribeMessagingStoreWidth()
         subscribeKeptAppStore()

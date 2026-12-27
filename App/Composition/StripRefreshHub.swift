@@ -29,6 +29,7 @@ final class StripRefreshHub {
     private struct ItemsMemo {
         let snapshot: DockSnapshot
         let showTrash: Bool
+        let selfSettingsState: SelfSettingsWindow.State?
         let trashAbsorbedIDs: Set<WindowID>
         let items: [StripItem]
     }
@@ -69,14 +70,29 @@ final class StripRefreshHub {
     /// for it), built once per snapshot however many bars render it.
     func stripItems(showTrash: Bool) -> (trashAbsorbedIDs: Set<WindowID>, items: [StripItem]) {
         let snapshot = runtime.snapshot
-        if let memo, memo.showTrash == showTrash, memo.snapshot == snapshot {
+        let selfSettings = runtime.selfSettingsState
+        if let memo, memo.showTrash == showTrash,
+           memo.selfSettingsState == selfSettings,
+           memo.snapshot == snapshot {
             return (memo.trashAbsorbedIDs, memo.items)
         }
         let absorbed = showTrash
             ? TrashWindowAbsorption.absorbedWindowIDs(in: snapshot, trashTitles: TrashWindowLookup.liveTitles) : []
         let stripSnapshot = showTrash ? TrashWindowAbsorption.removing(absorbed, from: snapshot) : snapshot
-        let items = StripItem.items(from: stripSnapshot)
-        memo = ItemsMemo(snapshot: snapshot, showTrash: showTrash, trashAbsorbedIDs: absorbed, items: items)
+        let baseItems = StripItem.items(from: stripSnapshot)
+        let items = SelfSettingsWindow.projectStripItems(
+            baseItems,
+            selfSettings: selfSettings,
+            appName: AppDelegate.localizedDisplayName,
+            pid: ProcessInfo.processInfo.processIdentifier
+        )
+        memo = ItemsMemo(
+            snapshot: snapshot,
+            showTrash: showTrash,
+            selfSettingsState: selfSettings,
+            trashAbsorbedIDs: absorbed,
+            items: items
+        )
         return (absorbed, items)
     }
 

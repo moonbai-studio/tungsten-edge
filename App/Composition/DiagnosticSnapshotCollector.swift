@@ -83,7 +83,12 @@ enum DiagnosticSnapshotCollector {
                         let kind: String
                         let bid: String?
                         switch entry {
-                        case .window(let window): item = window; kind = "window"; bid = window.bundleIdentifier
+                        case .window(let window):
+                            if SelfSettingsWindow.isSettingsWindow(window) {
+                                extras.append("\(prefix) kind=selfSettings token=\(window.id) min=\(DiagnosticText.flag(window.status == WindowStatus.minimized.rawValue))")
+                                continue
+                            }
+                            item = window; kind = "window"; bid = window.bundleIdentifier
                         case .messagingApp(let bundleID, let main): item = main; kind = "messagingApp"; bid = bundleID
                         case .keptApp(let bundleID): item = nil; kind = "keptApp"; bid = bundleID
                         case .pinnedFolder: extras.append(prefix + " kind=pinnedFolder"); continue

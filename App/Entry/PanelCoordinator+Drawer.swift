@@ -340,6 +340,22 @@ extension PanelCoordinator {
         return window.convertPoint(toScreen: event.locationInWindow)
     }
 
+    /// On-screen visible stash surfaces for non-stashable cards (such as the Settings chip):
+    /// rejects drops on the currently visible capsule or drawer plate (including the drawer's
+    /// fade-out before `orderOut`) without extending the drawer rect to the top of the screen
+    /// or counting an auto-hidden capsule's stale target frame.
+    func visibleStashSurfaceRects() -> [CGRect] {
+        var rects: [CGRect] = []
+        if let capsule = capsulePanel, capsule.isVisible, panelsAreVisible {
+            let inset = Self.shadowPadding - DrawerAppDrop.capsuleTolerance
+            rects.append(capsule.frame.insetBy(dx: inset, dy: inset))
+        }
+        if let drawer = drawerPanel, drawer.isVisible {
+            rects.append(Self.drawerPlateFrame(drawer.frame))
+        }
+        return rects
+    }
+
     func dragDropZones(for source: DragSource) -> [CGRect] {
         // 读**目标** frame：动画中 live frame 是中途值,会和视觉/落点短暂错位（Codex 二审 P2）。目标未初始化时退回 live。
         func target(_ stored: NSRect, _ live: NSRect?) -> NSRect? { stored != .zero ? stored : live }
@@ -408,7 +424,7 @@ extension PanelCoordinator {
     }
 
     private func updateSpringLoad(location: CGPoint, payload: DragPayload?) {
-        if payload?.source == .capsule {
+        if let p = payload, p.source == .capsule || !p.canExternalDrop {
             cancelSpringTimers()
             return
         }
@@ -489,7 +505,8 @@ extension PanelCoordinator {
         // isOverDropZone：转正成 .drawer 后它指的是任务条区,悬胶囊时为 false,会误拦重开。owner 2026-06-22）。
         let loc = dragController.globalLocation
         let inCapsule = lastCapsuleTargetFrame != .zero && springZone(lastCapsuleTargetFrame).contains(loc)
-        guard dragController.draggingPayload != nil,
+        guard let payload = dragController.draggingPayload,
+              payload.canExternalDrop,
               dragOriginatedFromStrip,
               inCapsule,
               !drawerWantsOpen else { return }
