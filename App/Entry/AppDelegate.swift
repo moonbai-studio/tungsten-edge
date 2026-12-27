@@ -79,6 +79,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         coordinator: settingsCoordinator,
         licenseStore: licenseStore,
         displayTableProvider: { [displayTopologyStore] in displayTopologyStore.table },
+        displayTablePublisher: displayTopologyStore.$table
+            .removeDuplicates()
+            .dropFirst()
+            .eraseToAnyPublisher(),
         collectDiagnostics: { [weak self] includesTitles, completion in
             guard let self else { return }
             DiagnosticSnapshotCollector.collect(

@@ -19,12 +19,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
     /// （必须直通 `showWelcomeWindow()`，见那边的注释）。
     private let onShowWelcomeGuide: () -> Void
     private let displayTableProvider: @MainActor () -> WindowDisplayAttribution.Table
+    private let displayTablePublisher: AnyPublisher<WindowDisplayAttribution.Table, Never>
     var onPresenceChange: ((SelfSettingsWindow.State?) -> Void)?
     private var window: NSWindow?
     private var hostingView: NSHostingView<SettingsWindowView>?
     private var iconPicker: IconPicker?
     private var feedbackAttachmentPanel: NSOpenPanel?
     private var feedbackAttachmentGeneration: UInt64 = 0
+    private var removeIconConfirmationGeneration: UInt64 = 0
     private var sessionSubscriptions: Set<AnyCancellable> = []
     private var closedFrame: NSRect?
     private var hasPresented = false
@@ -35,6 +37,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
     private var lastVisibleDisplayUUID: String?
     private var pendingDisplayUUID: String?
     private var deferredKeyRecalcScheduled = false
+    private var deferredTopologyEmitScheduled = false
+    private var isTearingDown = false
     /// 所选标签（2026-08-24 分页）。controller 持有唯一一份 = 会话内记忆；
     /// 量高探针必须共享它，否则量的是别的页。有意不跨重启持久化。
     private let tabState = SettingsTabState()
@@ -52,6 +56,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         displayTableProvider: @escaping @MainActor () -> WindowDisplayAttribution.Table = {
             DisplayIdentity.attributionTable()
         },
+        displayTablePublisher: AnyPublisher<WindowDisplayAttribution.Table, Never>,
         collectDiagnostics: @escaping (Bool, @escaping (String) -> Void) -> Void,
         onShowWelcomeGuide: @escaping () -> Void
     ) {
@@ -60,6 +65,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         self.coordinator = coordinator
         self.licenseStore = licenseStore
         self.displayTableProvider = displayTableProvider
+        self.displayTablePublisher = displayTablePublisher
         self.collectDiagnostics = collectDiagnostics
         self.onShowWelcomeGuide = onShowWelcomeGuide
     }
@@ -74,6 +80,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         pendingRestoreAfterMiniaturize = false
         pendingDisplayUUID = nil
         deferredKeyRecalcScheduled = false
+        deferredTopologyEmitScheduled = false
+        isTearingDown = false
         let diagnostics = diagnosticsSession ?? DiagnosticsSession()
         diagnosticsSession = diagnostics
         if feedbackDraft.includesDiagnostics, diagnostics.report == nil, !diagnostics.collectionFailed {
@@ -191,9 +199,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
             }
             .store(in: &sessionSubscriptions)
 
-        NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
-            .sink { [weak self] _ in
-                self?.handleScreenParametersChanged()
+        displayTablePublisher
+            .sink { [weak self] updatedTable in
+                self?.handleDisplayTopologyChanged(updatedTable)
             }
             .store(in: &sessionSubscriptions)
 
@@ -255,13 +263,21 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
     /// 外部收尾入口（权限丢失挂起）与任务条关闭共用路径。
     func close() {
         minimizeGeneration &+= 1
+        removeIconConfirmationGeneration &+= 1
         isMiniaturizing = false
         pendingRestoreAfterMiniaturize = false
+        isTearingDown = true
         cancelIconPicker()
         cancelFeedbackAttachmentPicker()
+        if let window {
+            SelfSettingsWindow.dismissAttachedSheets(on: window)
+        }
         window?.close()
+        isTearingDown = false
         if hostingView != nil {
             tearDownSession()
+        } else {
+            emitPresenceIfChanged()
         }
     }
 
@@ -317,13 +333,20 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
 
     private func tearDownSession() {
         guard hostingView != nil || lastPublishedState != nil else { return }
+        let nestedTearDown = isTearingDown
+        isTearingDown = true
         minimizeGeneration &+= 1
+        removeIconConfirmationGeneration &+= 1
         isMiniaturizing = false
         pendingRestoreAfterMiniaturize = false
         pendingDisplayUUID = nil
         deferredKeyRecalcScheduled = false
+        deferredTopologyEmitScheduled = false
         cancelIconPicker()
         cancelFeedbackAttachmentPicker()
+        if let window {
+            SelfSettingsWindow.dismissAttachedSheets(on: window)
+        }
         coordinator.endLayoutEditing()
         if let window {
             closedFrame = window.frame
@@ -334,7 +357,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         sessionSubscriptions.removeAll()
         hostingView = nil
         lastVisibleDisplayUUID = nil
-        emitPresenceIfChanged()
+        isTearingDown = nestedTearDown
+        if !nestedTearDown {
+            emitPresenceIfChanged()
+        }
         // tabState 与 feedbackDraft 有意不重置：重开回到同一标签，写了一半的反馈还在。
     }
 
@@ -406,13 +432,23 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         emitPresenceIfChanged()
     }
 
-    private func handleScreenParametersChanged() {
+    private func handleDisplayTopologyChanged(_ updatedTable: WindowDisplayAttribution.Table) {
         guard hostingView != nil else { return }
-        if let pending = pendingDisplayUUID,
-           !displayTableProvider().displays.contains(where: { $0.uuid == pending }) {
-            pendingDisplayUUID = nil
+        // Observe the updated topology table rather than racing `didChangeScreenParametersNotification`
+        // against `TaskbarScreenOrchestrator`. Prune synchronously from `updatedTable` (so a back-to-back
+        // unplug -> replug cannot miss the removal) and emit on the next main-queue turn after
+        // `DisplayTopologyStore` commits `@Published var table` and its routing properties.
+        pendingDisplayUUID = SelfSettingsWindow.reconciledPendingDisplayUUID(
+            pendingDisplayUUID,
+            in: updatedTable
+        )
+        guard !deferredTopologyEmitScheduled else { return }
+        deferredTopologyEmitScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.deferredTopologyEmitScheduled = false
+            self.emitPresenceIfChanged()
         }
-        emitPresenceIfChanged()
     }
 
     private func currentPresenceState() -> SelfSettingsWindow.State? {
@@ -447,6 +483,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
     }
 
     private func emitPresenceIfChanged() {
+        guard !isTearingDown else { return }
         let next = currentPresenceState()
         guard next != lastPublishedState else { return }
         lastPublishedState = next
@@ -672,22 +709,42 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
     private func confirmRemoveMenuBarIcon(onFailure: @escaping () -> Void) {
         guard iconPicker == nil, !menuBarIconStore.isBusy,
               let host = iconHost, host.isKeyWindow, let hostingView else { return }
+        removeIconConfirmationGeneration &+= 1
+        let generation = removeIconConfirmationGeneration
         let alert = NSAlert()
         alert.messageText = String(localized: "Remove Custom Icon?")
         alert.informativeText = String(localized: "Only the copy saved by Tungsten Edge will be removed. Your original file will not be deleted.")
         alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}"
         alert.addButton(withTitle: String(localized: "Remove Icon")).hasDestructiveAction = true
         alert.beginSheetModal(for: host) { [weak self, weak hostingView] response in
-            guard response == .alertSecondButtonReturn else { return }
-            Task { @MainActor in
-                guard let self, let hostingView, self.hostingView === hostingView,
-                      self.iconPicker == nil else { return }
-                do {
-                    try await self.menuBarIconStore.removeCustomIcon()
-                } catch is CancellationError {
-                    return
-                } catch {
-                    if self.hostingView === hostingView { onFailure() }
+            MainActor.assumeIsolated {
+                guard let self, let hostingView,
+                      SelfSettingsWindow.shouldApplyRemoveIconConfirmation(
+                          response: response,
+                          capturedGeneration: generation,
+                          currentGeneration: self.removeIconConfirmationGeneration,
+                          hostMatches: self.hostingView === hostingView,
+                          iconPickerIdle: self.iconPicker == nil
+                      ) else { return }
+                Task { @MainActor [weak self, weak hostingView] in
+                    guard let self, let hostingView,
+                          SelfSettingsWindow.shouldApplyRemoveIconConfirmation(
+                              response: response,
+                              capturedGeneration: generation,
+                              currentGeneration: self.removeIconConfirmationGeneration,
+                              hostMatches: self.hostingView === hostingView,
+                              iconPickerIdle: self.iconPicker == nil
+                          ) else { return }
+                    do {
+                        try await self.menuBarIconStore.removeCustomIcon()
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        if self.removeIconConfirmationGeneration == generation,
+                           self.hostingView === hostingView {
+                            onFailure()
+                        }
+                    }
                 }
             }
         }

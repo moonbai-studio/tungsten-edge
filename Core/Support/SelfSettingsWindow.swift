@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 
@@ -221,6 +222,46 @@ enum SelfSettingsWindow {
             preferredVisibleFrame: targetVisibleAppKitFrame,
             isFirstPresentation: false
         ) ?? convertedAppKitFrame
+    }
+
+    /// Dismisses every sheet attached to a reused window before closing or tearing down content
+    /// so AppKit sheets (such as `NSAlert.beginSheetModal`) never linger into a later `present()`.
+    @MainActor
+    static func dismissAttachedSheets(on window: NSWindow) {
+        for sheet in window.sheets.reversed() {
+            window.endSheet(sheet, returnCode: .cancel)
+            sheet.orderOut(nil)
+        }
+        if let sheet = window.attachedSheet {
+            window.endSheet(sheet, returnCode: .cancel)
+            sheet.orderOut(nil)
+        }
+    }
+
+    static func shouldApplyRemoveIconConfirmation(
+        response: NSApplication.ModalResponse,
+        capturedGeneration: UInt64,
+        currentGeneration: UInt64,
+        hostMatches: Bool,
+        iconPickerIdle: Bool
+    ) -> Bool {
+        response == .alertSecondButtonReturn
+            && capturedGeneration == currentGeneration
+            && hostMatches
+            && iconPickerIdle
+    }
+
+    /// Drops a pending cross-display target as soon as the updated display topology no longer
+    /// contains it, so a later replug cannot revive a stale target.
+    static func reconciledPendingDisplayUUID(
+        _ pendingDisplayUUID: String?,
+        in table: WindowDisplayAttribution.Table
+    ) -> String? {
+        guard let pendingDisplayUUID,
+              table.displays.contains(where: { $0.uuid == pendingDisplayUUID }) else {
+            return nil
+        }
+        return pendingDisplayUUID
     }
 
     private static func isValidRect(_ rect: CGRect) -> Bool {

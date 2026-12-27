@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import CoreGraphics
 import XCTest
 
@@ -486,6 +487,181 @@ final class SelfSettingsWindowTests: XCTestCase {
                 primaryScreenHeight: primaryHeight
             )
         )
+    }
+
+    // MARK: - 7. Regression: attached NSAlert sheet cleanup on close & reopen (P1)
+
+    @MainActor
+    func testDismissAttachedSheetsClearsRemoveIconAlertBeforeReopen() {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: NSRect(x: 200, y: 200, width: 420, height: 300),
+            styleMask: [.titled, .closable, .miniaturizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+
+        // Case 1: sheet presented across run-loop turn, then closed via taskbar & reopened.
+        window.makeKeyAndOrderFront(nil)
+        var responses: [NSApplication.ModalResponse] = []
+        let alert = NSAlert()
+        alert.messageText = "Remove Custom Icon?"
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Remove Icon")
+        alert.beginSheetModal(for: window) { response in
+            responses.append(response)
+        }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        XCTAssertNotNil(window.attachedSheet)
+        XCTAssertEqual(window.sheets.count, 1)
+
+        SelfSettingsWindow.dismissAttachedSheets(on: window)
+        window.close()
+        window.makeKeyAndOrderFront(nil)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertTrue(window.sheets.isEmpty)
+        XCTAssertFalse(alert.window.isVisible)
+        XCTAssertEqual(responses, [.cancel])
+
+        // Case 2: same-turn close & immediate reopen before the sheet run-loop turn completes.
+        var immediateResponses: [NSApplication.ModalResponse] = []
+        let immediateAlert = NSAlert()
+        immediateAlert.messageText = "Remove Custom Icon?"
+        immediateAlert.addButton(withTitle: "Cancel")
+        immediateAlert.addButton(withTitle: "Remove Icon")
+        immediateAlert.beginSheetModal(for: window) { response in
+            immediateResponses.append(response)
+        }
+        SelfSettingsWindow.dismissAttachedSheets(on: window)
+        window.close()
+        window.makeKeyAndOrderFront(nil)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertTrue(window.sheets.isEmpty)
+        XCTAssertFalse(immediateAlert.window.isVisible)
+        XCTAssertEqual(immediateResponses, [.cancel])
+
+        // Generation / host / response guard rejects stale callbacks after close & reopen.
+        XCTAssertTrue(
+            SelfSettingsWindow.shouldApplyRemoveIconConfirmation(
+                response: .alertSecondButtonReturn,
+                capturedGeneration: 3,
+                currentGeneration: 3,
+                hostMatches: true,
+                iconPickerIdle: true
+            )
+        )
+        XCTAssertFalse(
+            SelfSettingsWindow.shouldApplyRemoveIconConfirmation(
+                response: .cancel,
+                capturedGeneration: 3,
+                currentGeneration: 3,
+                hostMatches: true,
+                iconPickerIdle: true
+            )
+        )
+        XCTAssertFalse(
+            SelfSettingsWindow.shouldApplyRemoveIconConfirmation(
+                response: .alertSecondButtonReturn,
+                capturedGeneration: 3,
+                currentGeneration: 4,
+                hostMatches: true,
+                iconPickerIdle: true
+            )
+        )
+        XCTAssertFalse(
+            SelfSettingsWindow.shouldApplyRemoveIconConfirmation(
+                response: .alertSecondButtonReturn,
+                capturedGeneration: 3,
+                currentGeneration: 3,
+                hostMatches: false,
+                iconPickerIdle: true
+            )
+        )
+        XCTAssertFalse(
+            SelfSettingsWindow.shouldApplyRemoveIconConfirmation(
+                response: .alertSecondButtonReturn,
+                capturedGeneration: 3,
+                currentGeneration: 3,
+                hostMatches: true,
+                iconPickerIdle: false
+            )
+        )
+    }
+
+    // MARK: - 8. Regression: pendingDisplayUUID pruned via DisplayTopologyStore.$table (P2)
+
+    @MainActor
+    func testPendingDisplayUUIDClearedWhenTargetUnpluggedThenReplugged() {
+        let displayA = WindowDisplayAttribution.Display(
+            uuid: screenA,
+            cgFrame: CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        )
+        let displayB = WindowDisplayAttribution.Display(
+            uuid: screenB,
+            cgFrame: CGRect(x: 1920, y: 0, width: 1440, height: 900)
+        )
+        let snapshotAB = ScreenTopologySnapshot(
+            physicalDisplayCount: 2,
+            identifiedDisplayUUIDs: [screenA, screenB],
+            attributionTable: .init(displays: [displayA, displayB], primaryUUID: screenA)
+        )
+        let snapshotA = ScreenTopologySnapshot(
+            physicalDisplayCount: 1,
+            identifiedDisplayUUIDs: [screenA],
+            attributionTable: .init(displays: [displayA], primaryUUID: screenA)
+        )
+
+        let topologyStore = DisplayTopologyStore(initialSnapshot: snapshotAB)
+        let publisher = topologyStore.$table
+            .removeDuplicates()
+            .dropFirst()
+            .eraseToAnyPublisher()
+
+        // Session 1: minimized on A, dragged to B -> B unplugged -> B replugged.
+        var pendingDisplayUUID: String? = screenB
+        var observedTables: [WindowDisplayAttribution.Table] = []
+        var cancellable: AnyCancellable? = publisher.sink { updatedTable in
+            observedTables.append(updatedTable)
+            pendingDisplayUUID = SelfSettingsWindow.reconciledPendingDisplayUUID(
+                pendingDisplayUUID,
+                in: updatedTable
+            )
+        }
+        // Subscribing drops the initial value and keeps pending B intact.
+        XCTAssertTrue(observedTables.isEmpty)
+        XCTAssertEqual(pendingDisplayUUID, screenB)
+
+        // Unplugging B updates DisplayTopologyStore; pending B clears synchronously even if
+        // a replug arrives before the next run-loop turn.
+        topologyStore.apply(snapshotA)
+        XCTAssertNil(pendingDisplayUUID)
+
+        // Replugging B must not revive the cleared pending target.
+        topologyStore.apply(snapshotAB)
+        XCTAssertNil(pendingDisplayUUID)
+        XCTAssertEqual(observedTables.count, 2)
+
+        // Session 2 (simulating close & reopen of Settings reusing the same publisher):
+        // re-subscribing still drops current [A, B] and reacts to a new unplug of B.
+        cancellable?.cancel()
+        pendingDisplayUUID = screenB
+        cancellable = publisher.sink { updatedTable in
+            pendingDisplayUUID = SelfSettingsWindow.reconciledPendingDisplayUUID(
+                pendingDisplayUUID,
+                in: updatedTable
+            )
+        }
+        XCTAssertEqual(pendingDisplayUUID, screenB)
+
+        topologyStore.apply(snapshotA)
+        XCTAssertNil(pendingDisplayUUID)
+        cancellable?.cancel()
     }
 
     // MARK: - Helpers
