@@ -100,9 +100,11 @@ struct DockStripView: View {
     @EnvironmentObject var dragController: DragController
 
     /// All reported geometry — chip / hover / folder / messaging frames, shelf, trash, the content
-    /// area's screen rect — in one **reference box**. Writing it never re-evaluates the body; the
-    /// accessors below keep every read site unchanged. Rationale on `StripFrameBox`.
-    @State var frames = StripFrameBox()
+    /// area's screen rect — in one **reference box** owned by `PanelCoordinator`. Writing it never
+    /// re-evaluates the body; the accessors below keep every read site unchanged and let the
+    /// coordinator query live chip coordinates (such as the Settings minimize target). Rationale on
+    /// `StripFrameBox`.
+    let frames: StripFrameBox
     /// Live chip frames by id in the `"strip"` space (含滚动偏移后的屏上位置), collected via
     /// preference — feeds the grab offset at drag start and the full-frame landing hit-test.
     /// `.background` GeometryReader (not overlay) so it never steals chip clicks.

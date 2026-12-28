@@ -320,6 +320,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         IssueLog.shared.flush()
         SystemResizeCursor.shared.reset()   // never leave the ▲▼ or a hidden pointer behind us
         SystemCursorHider.shared.show()
+        settingsWindowController.cancelTransitionOverlay()
         trashSettingSubscription = nil
         TrashStateStore.shared.stop()
         edgeToggleHotKey?.stop()
@@ -610,6 +611,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindowController.onPresenceChange = { [weak runtime] state in
             runtime?.updateSelfSettingsWindow(state)
         }
+        settingsWindowController.minimizeTargetProvider = { [weak coordinator] windowFrame, displayUUID in
+            coordinator?.selfSettingsMinimizeDestination(
+                windowFrame: windowFrame,
+                windowDisplayUUID: displayUUID
+            ) ?? .fadeInPlace
+        }
+        settingsWindowController.pinTransitionOverlayWindows = { [weak coordinator] numbers in
+            _ = coordinator?.overlaySpaceHost?.pin(windowNumbers: numbers)
+        }
         runtime.selfSettingsActions = SelfSettingsWindowActions(
             activate: { [weak self] in self?.settingsWindowController.activateFromTaskbar() },
             minimize: { [weak self] in self?.settingsWindowController.minimizeFromTaskbar() },
@@ -871,6 +881,8 @@ extension AppDelegate: PermissionEffectHandler {
         // 既没有意义，也会挡住紧接着弹出的恢复引导。
         settingsWindowController.close()
         settingsWindowController.onPresenceChange = nil
+        settingsWindowController.minimizeTargetProvider = nil
+        settingsWindowController.pinTransitionOverlayWindows = nil
         runtime.selfSettingsActions = nil
         // 欢迎引导同理，而且更刺眼：任务条已经没了，屏幕上还留着一扇教你怎么配置它的窗。
         closeWelcomeWindow()

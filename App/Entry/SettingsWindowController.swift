@@ -11,6 +11,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         case ready(() -> Void)
     }
 
+    private enum PresentationPhase: Equatable {
+        case visible
+        case minimizing
+        case minimized
+        case restoring
+    }
+
     private let store: AppSettingsStore
     private let menuBarIconStore: MenuBarIconStore
     private let coordinator: SettingsCoordinator
@@ -21,7 +28,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
     private let displayTableProvider: @MainActor () -> WindowDisplayAttribution.Table
     private let displayTablePublisher: AnyPublisher<WindowDisplayAttribution.Table, Never>
     var onPresenceChange: ((SelfSettingsWindow.State?) -> Void)?
-    private var window: NSWindow?
+    var minimizeTargetProvider: (@MainActor (CGRect, String?) -> SelfSettingsWindow.MinimizeDestination)?
+    var pinTransitionOverlayWindows: (([Int]) -> Void)? {
+        didSet { minimizeAnimator.pinOverlayWindows = pinTransitionOverlayWindows }
+    }
+    private var window: SettingsWindow?
     private var hostingView: NSHostingView<SettingsWindowView>?
     private var iconPicker: IconPicker?
     private var feedbackAttachmentPanel: NSOpenPanel?
@@ -30,8 +41,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
     private var sessionSubscriptions: Set<AnyCancellable> = []
     private var closedFrame: NSRect?
     private var hasPresented = false
-    private var isMiniaturizing = false
-    private var pendingRestoreAfterMiniaturize = false
+    private var presentationPhase: PresentationPhase = .visible
+    private var restoreShouldActivate = true
+    private let minimizeAnimator = SettingsWindowMinimizeAnimator()
+    private var cachedMinimizeSnapshot: SettingsWindowMinimizeAnimator.WindowSnapshot?
     private var minimizeGeneration: UInt64 = 0
     private var lastPublishedState: SelfSettingsWindow.State?
     private var lastVisibleDisplayUUID: String?
@@ -76,8 +89,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
             activateExistingWindow()
             return
         }
-        isMiniaturizing = false
-        pendingRestoreAfterMiniaturize = false
+        minimizeAnimator.cancel()
+        cachedMinimizeSnapshot = nil
+        presentationPhase = .visible
+        restoreShouldActivate = true
+        window.animationBehavior = .default
         pendingDisplayUUID = nil
         deferredKeyRecalcScheduled = false
         deferredTopologyEmitScheduled = false
@@ -171,7 +187,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
 
         NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)
             .sink { [weak self] _ in
-                self?.emitPresenceIfChanged()
+                guard let self else { return }
+                if self.presentationPhase == .restoring {
+                    self.restoreShouldActivate = false
+                }
+                self.emitPresenceIfChanged()
             }
             .store(in: &sessionSubscriptions)
 
@@ -238,12 +258,19 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
     }
 
     func minimizeFromTaskbar() {
-        guard hostingView != nil, let window, canMinimize() else { return }
-        window.miniaturize(nil)
+        minimizeWindow()
     }
 
     func closeFromTaskbar() {
         close()
+    }
+
+    /// Tears down any in-flight transition overlay without altering session ownership (used on app
+    /// termination).
+    func cancelTransitionOverlay() {
+        minimizeGeneration &+= 1
+        minimizeAnimator.cancel()
+        cachedMinimizeSnapshot = nil
     }
 
     func moveToDisplay(_ targetDisplayUUID: String) {
@@ -255,8 +282,33 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
             emitPresenceIfChanged()
             return
         }
+        let wasRestoring = presentationPhase == .restoring
+        if wasRestoring {
+            minimizeGeneration &+= 1
+            minimizeAnimator.cancel()
+            cachedMinimizeSnapshot = nil
+            presentationPhase = .visible
+            window.animationBehavior = .none
+        }
         pendingDisplayUUID = nil
         _ = performFrameMove(of: window, toDisplayUUID: targetDisplayUUID, table: table)
+        switch SelfSettingsWindow.displayMovePresentation(
+            wasRestoring: wasRestoring,
+            restoreShouldActivate: restoreShouldActivate,
+            isWindowVisible: window.isVisible
+        ) {
+        case .noChange:
+            break
+        case .orderFrontOnly:
+            window.orderFront(nil)
+            if wasRestoring { window.displayIfNeeded() }
+        case .activateAndFocus:
+            presentExistingWindowAndModal(window)
+            window.displayIfNeeded()
+        }
+        if wasRestoring {
+            window.animationBehavior = .default
+        }
         emitPresenceIfChanged()
     }
 
@@ -264,12 +316,15 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
     func close() {
         minimizeGeneration &+= 1
         removeIconConfirmationGeneration &+= 1
-        isMiniaturizing = false
-        pendingRestoreAfterMiniaturize = false
+        minimizeAnimator.cancel()
+        cachedMinimizeSnapshot = nil
+        presentationPhase = .visible
+        restoreShouldActivate = true
         isTearingDown = true
         cancelIconPicker()
         cancelFeedbackAttachmentPicker()
         if let window {
+            window.animationBehavior = .default
             SelfSettingsWindow.dismissAttachedSheets(on: window)
         }
         window?.close()
@@ -279,46 +334,6 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         } else {
             emitPresenceIfChanged()
         }
-    }
-
-    func windowWillMiniaturize(_ notification: Notification) {
-        guard let window, notification.object as? NSWindow === window, hostingView != nil else { return }
-        // Only dismiss an open chooser panel; preserve `.preparing` / `.ready` so an already
-        // picked icon still delivers its preview after deminiaturizing.
-        cancelChoosingIconPicker()
-        coordinator.endLayoutEditing()
-        minimizeGeneration &+= 1
-        isMiniaturizing = true
-        emitPresenceIfChanged()
-    }
-
-    func windowDidMiniaturize(_ notification: Notification) {
-        guard let window, notification.object as? NSWindow === window else { return }
-        isMiniaturizing = false
-        guard let expectedHost = hostingView else { return }
-        if pendingRestoreAfterMiniaturize {
-            pendingRestoreAfterMiniaturize = false
-            let expectedGeneration = minimizeGeneration
-            DispatchQueue.main.async { [weak self, weak window] in
-                guard let self, let window,
-                      self.hostingView === expectedHost,
-                      self.minimizeGeneration == expectedGeneration,
-                      window.isMiniaturized else { return }
-                self.restoreMinimizedWindowAndPresent()
-            }
-        } else {
-            emitPresenceIfChanged()
-        }
-    }
-
-    func windowDidDeminiaturize(_ notification: Notification) {
-        guard let window, notification.object as? NSWindow === window else { return }
-        minimizeGeneration &+= 1
-        isMiniaturizing = false
-        pendingRestoreAfterMiniaturize = false
-        guard hostingView != nil else { return }
-        applyPendingDisplayMoveIfNeeded(on: window)
-        emitPresenceIfChanged()
     }
 
     func windowDidChangeScreen(_ notification: Notification) {
@@ -337,8 +352,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         isTearingDown = true
         minimizeGeneration &+= 1
         removeIconConfirmationGeneration &+= 1
-        isMiniaturizing = false
-        pendingRestoreAfterMiniaturize = false
+        minimizeAnimator.cancel()
+        cachedMinimizeSnapshot = nil
+        presentationPhase = .visible
+        restoreShouldActivate = true
+        window?.animationBehavior = .default
         pendingDisplayUUID = nil
         deferredKeyRecalcScheduled = false
         deferredTopologyEmitScheduled = false
@@ -378,30 +396,202 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
     }
 
     private var isEffectivelyMinimized: Bool {
-        guard let window else { return false }
-        return window.isMiniaturized || isMiniaturizing
+        presentationPhase == .minimizing || presentationPhase == .minimized
+    }
+
+    private func minimizeWindow() {
+        guard hostingView != nil, let window, canMinimize() else { return }
+        coordinator.endLayoutEditing()
+        if window.firstResponder is HotKeyRecorderNSView {
+            window.makeFirstResponder(nil)
+        }
+
+        let interruptingRestore = presentationPhase == .restoring
+        let interruptedPose = interruptingRestore ? minimizeAnimator.currentPose() : nil
+        let snapshot: SettingsWindowMinimizeAnimator.WindowSnapshot?
+        if interruptingRestore, let existing = cachedMinimizeSnapshot {
+            snapshot = existing
+        } else {
+            snapshot = minimizeAnimator.captureSnapshot(of: window)
+            cachedMinimizeSnapshot = snapshot
+        }
+
+        minimizeGeneration &+= 1
+        let expectedGeneration = minimizeGeneration
+        let table = displayTableProvider()
+        let windowDisplayUUID = currentWindowDisplayUUID(for: window, table: table) ?? lastVisibleDisplayUUID
+        if let windowDisplayUUID {
+            lastVisibleDisplayUUID = windowDisplayUUID
+        }
+        let windowFrame = window.frame
+        let destination = resolvedMinimizeDestination(
+            windowFrame: windowFrame,
+            windowDisplayUUID: windowDisplayUUID
+        )
+
+        guard let snapshot else {
+            minimizeAnimator.cancel()
+            presentationPhase = .minimized
+            window.animationBehavior = .none
+            window.orderOut(nil)
+            handOffFocusIfNoOtherNormalWindowVisible(excluding: window)
+            emitPresenceIfChanged()
+            return
+        }
+
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let flight = SelfSettingsWindow.MinimizeFlight.forMinimize(
+            windowFrame: windowFrame,
+            destination: destination,
+            interruptedPose: interruptedPose,
+            reduceMotion: reduceMotion
+        )
+        let hideRealWindowNow = presentationPhase == .visible
+        presentationPhase = .minimizing
+        emitPresenceIfChanged()
+
+        if !hideRealWindowNow {
+            handOffFocusIfNoOtherNormalWindowVisible(excluding: window)
+        }
+
+        minimizeAnimator.start(
+            snapshot: snapshot,
+            flight: flight,
+            onOverlayReady: hideRealWindowNow ? { [weak self, weak window] in
+                guard let self, let window,
+                      self.minimizeGeneration == expectedGeneration else { return }
+                window.animationBehavior = .none
+                window.orderOut(nil)
+                self.handOffFocusIfNoOtherNormalWindowVisible(excluding: window)
+            } : nil,
+            onComplete: { [weak self] in
+                guard let self,
+                      self.minimizeGeneration == expectedGeneration,
+                      self.hostingView != nil,
+                      self.presentationPhase == .minimizing else { return }
+                self.presentationPhase = .minimized
+                self.minimizeAnimator.dismissOverlay(afterOneFrame: false)
+                self.emitPresenceIfChanged()
+            }
+        )
     }
 
     private func activateExistingWindow() {
         guard hostingView != nil, let window else { return }
-        if isMiniaturizing && !window.isMiniaturized {
-            pendingRestoreAfterMiniaturize = true
-            return
-        }
-        if window.isMiniaturized {
+        switch presentationPhase {
+        case .minimizing, .minimized:
             restoreMinimizedWindowAndPresent()
-            return
+        case .restoring:
+            restoreShouldActivate = true
+            NSApp.activate(ignoringOtherApps: true)
+            emitPresenceIfChanged()
+        case .visible:
+            presentExistingWindowAndModal(window)
+            emitPresenceIfChanged()
         }
-        presentExistingWindowAndModal(window)
-        emitPresenceIfChanged()
     }
 
     private func restoreMinimizedWindowAndPresent() {
         guard hostingView != nil, let window else { return }
-        window.deminiaturize(nil)
+        let interruptedPose = presentationPhase == .minimizing ? minimizeAnimator.currentPose() : nil
+
         applyPendingDisplayMoveIfNeeded(on: window)
-        presentExistingWindowAndModal(window)
+        repairPlacement(isFirstPresentation: false)
+
+        let table = displayTableProvider()
+        let windowDisplayUUID = currentWindowDisplayUUID(for: window, table: table) ?? lastVisibleDisplayUUID
+        if let windowDisplayUUID {
+            lastVisibleDisplayUUID = windowDisplayUUID
+        }
+        let windowFrame = window.frame
+
+        let snapshot: SettingsWindowMinimizeAnimator.WindowSnapshot?
+        if let existing = cachedMinimizeSnapshot, existing.size == windowFrame.size {
+            snapshot = existing
+        } else {
+            snapshot = minimizeAnimator.captureSnapshot(of: window) ?? cachedMinimizeSnapshot
+            cachedMinimizeSnapshot = snapshot
+        }
+
+        minimizeGeneration &+= 1
+        let expectedGeneration = minimizeGeneration
+        restoreShouldActivate = true
+
+        guard let snapshot else {
+            minimizeAnimator.cancel()
+            presentationPhase = .visible
+            window.animationBehavior = .none
+            presentExistingWindowAndModal(window)
+            window.animationBehavior = .default
+            emitPresenceIfChanged()
+            return
+        }
+
+        let origin = resolvedMinimizeDestination(
+            windowFrame: windowFrame,
+            windowDisplayUUID: windowDisplayUUID
+        )
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let flight = SelfSettingsWindow.MinimizeFlight.forRestore(
+            windowFrame: windowFrame,
+            origin: origin,
+            interruptedPose: interruptedPose,
+            reduceMotion: reduceMotion
+        )
+
+        presentationPhase = .restoring
+        NSApp.activate(ignoringOtherApps: true)
         emitPresenceIfChanged()
+
+        minimizeAnimator.start(
+            snapshot: snapshot,
+            flight: flight,
+            onOverlayReady: nil,
+            onComplete: { [weak self, weak window] in
+                guard let self, let window,
+                      self.minimizeGeneration == expectedGeneration,
+                      self.hostingView != nil,
+                      self.presentationPhase == .restoring else { return }
+                self.presentationPhase = .visible
+                // Suppress AppKit's default open pop-in animation so the real window takes over
+                // seamlessly beneath the stationary 1.0-scale overlay.
+                window.animationBehavior = .none
+                if self.restoreShouldActivate {
+                    self.presentExistingWindowAndModal(window)
+                } else {
+                    window.orderFront(nil)
+                }
+                window.displayIfNeeded()
+                self.minimizeAnimator.dismissOverlay(afterOneFrame: true) { [weak window] in
+                    window?.animationBehavior = .default
+                }
+                self.cachedMinimizeSnapshot = nil
+                self.emitPresenceIfChanged()
+            }
+        )
+    }
+
+    private func resolvedMinimizeDestination(
+        windowFrame: CGRect,
+        windowDisplayUUID: String?
+    ) -> SelfSettingsWindow.MinimizeDestination {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return .fadeInPlace }
+        return minimizeTargetProvider?(windowFrame, windowDisplayUUID) ?? .fadeInPlace
+    }
+
+    /// Because self-managed minimize uses `orderOut(nil)` instead of `NSWindow.miniaturize(nil)`,
+    /// an accessory app stays active with zero visible normal windows unless we yield focus back.
+    private func handOffFocusIfNoOtherNormalWindowVisible(excluding settingsWindow: NSWindow) {
+        guard NSApp.isActive else { return }
+        let hasOtherNormalWindow = NSApp.windows.contains { candidate in
+            candidate !== settingsWindow
+                && candidate.isVisible
+                && candidate.level == .normal
+                && candidate.canBecomeKey
+        }
+        if !hasOtherNormalWindow {
+            NSApp.deactivate()
+        }
     }
 
     private func presentExistingWindowAndModal(_ window: NSWindow) {
@@ -434,6 +624,28 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
 
     private func handleDisplayTopologyChanged(_ updatedTable: WindowDisplayAttribution.Table) {
         guard hostingView != nil else { return }
+        // Settle any mid-flight overlay immediately when screen geometry changes so an overlay panel
+        // never lingers against stale display frames.
+        if presentationPhase == .minimizing {
+            minimizeGeneration &+= 1
+            minimizeAnimator.cancel()
+            presentationPhase = .minimized
+            window?.animationBehavior = .none
+            window?.orderOut(nil)
+        } else if presentationPhase == .restoring, let window {
+            minimizeGeneration &+= 1
+            minimizeAnimator.cancel()
+            cachedMinimizeSnapshot = nil
+            presentationPhase = .visible
+            repairPlacement(isFirstPresentation: false)
+            window.animationBehavior = .none
+            if restoreShouldActivate {
+                presentExistingWindowAndModal(window)
+            } else {
+                window.orderFront(nil)
+            }
+            window.animationBehavior = .default
+        }
         // Observe the updated topology table rather than racing `didChangeScreenParametersNotification`
         // against `TaskbarScreenOrchestrator`. Prune synchronously from `updatedTable` (so a back-to-back
         // unplug -> replug cannot miss the removal) and emit on the next main-queue turn after
@@ -454,19 +666,26 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
     private func currentPresenceState() -> SelfSettingsWindow.State? {
         guard hostingView != nil, let window else { return nil }
         let minimized = isEffectivelyMinimized
-        let key = NSApp.keyWindow
-        let isActive = NSApp.isActive && !minimized
-            && (key === window
-                || key?.sheetParent === window
-                || (isIconPickerChoosing && key === activeIconOpenPanel))
-        let status: SelfSettingsWindow.Status = minimized ? .minimized : (isActive ? .active : .inactive)
+        let status: SelfSettingsWindow.Status
+        if minimized {
+            status = .minimized
+        } else if presentationPhase == .restoring {
+            status = restoreShouldActivate ? .active : .inactive
+        } else {
+            let key = NSApp.keyWindow
+            let isActive = NSApp.isActive
+                && (key === window
+                    || key?.sheetParent === window
+                    || (isIconPickerChoosing && key === activeIconOpenPanel))
+            status = isActive ? .active : .inactive
+        }
         let canMinimize = !minimized && !hasBlockingModal
 
         let table = displayTableProvider()
         let displayUUID: String?
         if let pending = pendingDisplayUUID,
            table.displays.contains(where: { $0.uuid == pending }) {
-            // Keep publishing the valid pending destination throughout deminiaturize until the
+            // Keep publishing the valid pending destination throughout restore until the
             // frame move verifies or fails, so the chip never jumps back to the old screen first.
             displayUUID = pending
         } else {
@@ -484,6 +703,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
 
     private func emitPresenceIfChanged() {
         guard !isTearingDown else { return }
+        if hostingView != nil, let window {
+            window.standardWindowButton(.miniaturizeButton)?.isEnabled = !hasBlockingModal
+        }
         let next = currentPresenceState()
         guard next != lastPublishedState else { return }
         lastPublishedState = next
@@ -548,7 +770,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         ) else {
             return false
         }
-        window.setFrame(targetFrame, display: true)
+        let wasVisible = window.isVisible
+        window.setFrame(targetFrame, display: wasVisible)
         let actualQuartz = WindowLiftAvoidance.quartzFrame(
             fromAppKit: window.frame,
             primaryScreenHeight: primaryScreenHeight
@@ -557,7 +780,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
             lastVisibleDisplayUUID = targetDisplayUUID
             return true
         }
-        window.setFrame(originalFrame, display: true)
+        window.setFrame(originalFrame, display: wasVisible)
         return false
     }
 
@@ -577,7 +800,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
     }
 
     private var iconHost: NSWindow? {
-        guard hostingView != nil, let window, window.isVisible,
+        guard hostingView != nil, let window, presentationPhase == .visible, window.isVisible,
               tabState.selected == .advanced,
               window.attachedSheet == nil else { return nil }
         return window
@@ -647,13 +870,6 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         guard case let .ready(deliver) = iconPicker, NSApp.isActive, iconHost?.isKeyWindow == true else { return }
         iconPicker = nil
         deliver()
-    }
-
-    private func cancelChoosingIconPicker() {
-        guard case let .choosing(panel, _) = iconPicker else { return }
-        iconPicker = nil
-        panel.cancel(nil)
-        emitPresenceIfChanged()
     }
 
     private func cancelIconPicker() {
@@ -781,13 +997,15 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         resizeToFitKeepingTopEdge(animated: true)
     }
 
-    private func makeWindow() -> NSWindow {
-        let window = NSWindow(
+    private func makeWindow() -> SettingsWindow {
+        let window = SettingsWindow(
             contentRect: NSRect(x: 0, y: 0, width: SettingsWindowView.contentWidth, height: 520),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
         )
+        window.onRequestMinimize = { [weak self] in self?.minimizeWindow() }
+        window.canPerformMinimize = { [weak self] in self?.canMinimize() ?? false }
         // 标题跟随所选标签（偏好设置惯例）；原静态标题的本地化 key 已随之删除。
         window.title = tabState.selected.title
         window.toolbarStyle = .preference
@@ -838,7 +1056,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSOpenSavePane
         // 下限 160：320 是一页式的地板，分页后最矮的「高级」页自然高不到它，硬撑会留一段空白。
         let contentHeight = max(160, min(naturalHeight, visibleHeight - 80))
         let oldTop = window.frame.maxY
-        guard animated else {
+        let effectiveAnimated = animated && presentationPhase == .visible
+        if presentationPhase != .visible {
+            cachedMinimizeSnapshot = nil
+        }
+        guard effectiveAnimated else {
             window.setContentSize(NSSize(width: SettingsWindowView.contentWidth, height: contentHeight))
             if hasPresented {
                 window.setFrameOrigin(NSPoint(x: window.frame.minX, y: oldTop - window.frame.height))

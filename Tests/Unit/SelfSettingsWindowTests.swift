@@ -664,6 +664,383 @@ final class SelfSettingsWindowTests: XCTestCase {
         cancellable?.cancel()
     }
 
+    // MARK: - 9. Custom minimize target resolution (multi-display, auto-hide, Reduce Motion)
+
+    func testResolveMinimizeDestinationMultiDisplayAutoHideAndClamping() {
+        let screenFrameA = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let screenFrameB = CGRect(x: 1920, y: 0, width: 1440, height: 900)
+        let windowOnA = CGRect(x: 400, y: 300, width: 520, height: 480)
+        let windowOnB = CGRect(x: 2100, y: 200, width: 520, height: 480)
+        let barA = CGRect(x: 660, y: 8, width: 600, height: 54)
+        let barB = CGRect(x: 2340, y: 8, width: 600, height: 54)
+        let chipA = CGRect(x: 920, y: 15, width: 40, height: 40)
+        let chipB = CGRect(x: 2600, y: 15, width: 40, height: 40)
+
+        // Mirrored bars (Mode 3): both render the chip -> pick the bar on the window's screen.
+        let mirroredCandidates: [SelfSettingsWindow.MinimizeBarCandidate] = [
+            .init(displayUUID: screenA, screenFrame: screenFrameA, rendersSettingsChip: true,
+                  isBarVisible: true, chipScreenRect: chipA, barTargetRect: barA),
+            .init(displayUUID: screenB, screenFrame: screenFrameB, rendersSettingsChip: true,
+                  isBarVisible: true, chipScreenRect: chipB, barTargetRect: barB)
+        ]
+        XCTAssertEqual(
+            SelfSettingsWindow.resolveMinimizeDestination(
+                windowFrame: windowOnB,
+                windowDisplayUUID: screenB,
+                candidates: mirroredCandidates
+            ),
+            .chip(rect: chipB, screenFrame: screenFrameB)
+        )
+        XCTAssertEqual(
+            SelfSettingsWindow.resolveMinimizeDestination(
+                windowFrame: windowOnA,
+                windowDisplayUUID: screenA,
+                candidates: mirroredCandidates
+            ),
+            .chip(rect: chipA, screenFrame: screenFrameA)
+        )
+
+        // Separate bar per display (Mode 4): only B renders the chip -> picks B.
+        let perDisplayCandidates: [SelfSettingsWindow.MinimizeBarCandidate] = [
+            .init(displayUUID: screenA, screenFrame: screenFrameA, rendersSettingsChip: false,
+                  isBarVisible: true, chipScreenRect: nil, barTargetRect: barA),
+            .init(displayUUID: screenB, screenFrame: screenFrameB, rendersSettingsChip: true,
+                  isBarVisible: true, chipScreenRect: chipB, barTargetRect: barB)
+        ]
+        XCTAssertEqual(
+            SelfSettingsWindow.resolveMinimizeDestination(
+                windowFrame: windowOnB,
+                windowDisplayUUID: screenB,
+                candidates: perDisplayCandidates
+            ),
+            .chip(rect: chipB, screenFrame: screenFrameB)
+        )
+
+        // Visible single bar pinned on A while window is on B -> still aims at A's visible chip.
+        let pinnedOnA: [SelfSettingsWindow.MinimizeBarCandidate] = [
+            .init(displayUUID: screenA, screenFrame: screenFrameA, rendersSettingsChip: true,
+                  isBarVisible: true, chipScreenRect: chipA, barTargetRect: barA)
+        ]
+        XCTAssertEqual(
+            SelfSettingsWindow.resolveMinimizeDestination(
+                windowFrame: windowOnB,
+                windowDisplayUUID: screenB,
+                candidates: pinnedOnA
+            ),
+            .chip(rect: chipA, screenFrame: screenFrameA)
+        )
+
+        // Scrolled-off chip is clamped to stay within the visible bar's horizontal bounds.
+        let offBarChip = CGRect(x: 1400, y: 15, width: 40, height: 40)
+        let scrolledResult = SelfSettingsWindow.resolveMinimizeDestination(
+            windowFrame: windowOnA,
+            windowDisplayUUID: screenA,
+            candidates: [
+                .init(displayUUID: screenA, screenFrame: screenFrameA, rendersSettingsChip: true,
+                      isBarVisible: true, chipScreenRect: offBarChip, barTargetRect: barA)
+            ]
+        )
+        if case let .chip(rect, _) = scrolledResult {
+            XCTAssertLessThanOrEqual(rect.maxX, barA.maxX + 0.001)
+            XCTAssertGreaterThanOrEqual(rect.minX, barA.minX - 0.001)
+        } else {
+            XCTFail("Expected clamped .chip destination, got \(scrolledResult)")
+        }
+
+        // Visible bar without reported chip rect yet -> centered fallback inside barTargetRect.
+        let barFallback = SelfSettingsWindow.resolveMinimizeDestination(
+            windowFrame: windowOnA,
+            windowDisplayUUID: screenA,
+            candidates: [
+                .init(displayUUID: screenA, screenFrame: screenFrameA, rendersSettingsChip: true,
+                      isBarVisible: true, chipScreenRect: nil, barTargetRect: barA)
+            ]
+        )
+        if case let .chip(rect, _) = barFallback {
+            XCTAssertEqual(rect.midX, barA.midX, accuracy: 0.001)
+            XCTAssertEqual(rect.midY, barA.midY, accuracy: 0.001)
+        } else {
+            XCTFail("Expected bar-centered fallback .chip, got \(barFallback)")
+        }
+
+        // Auto-hidden bar on same screen -> bottom edge at chip's horizontal position.
+        let hiddenSameScreen = SelfSettingsWindow.resolveMinimizeDestination(
+            windowFrame: windowOnA,
+            windowDisplayUUID: screenA,
+            candidates: [
+                .init(displayUUID: screenA, screenFrame: screenFrameA, rendersSettingsChip: true,
+                      isBarVisible: false, chipScreenRect: chipA, barTargetRect: barA)
+            ]
+        )
+        if case let .hiddenBarEdge(rect, frame) = hiddenSameScreen {
+            XCTAssertEqual(frame, screenFrameA)
+            XCTAssertEqual(rect.midX, chipA.midX, accuracy: 0.001)
+            XCTAssertEqual(rect.minY, screenFrameA.minY, accuracy: 0.001)
+        } else {
+            XCTFail("Expected .hiddenBarEdge, got \(hiddenSameScreen)")
+        }
+
+        // Auto-hidden bar on a DIFFERENT screen -> .fadeInPlace.
+        XCTAssertEqual(
+            SelfSettingsWindow.resolveMinimizeDestination(
+                windowFrame: windowOnB,
+                windowDisplayUUID: screenB,
+                candidates: [
+                    .init(displayUUID: screenA, screenFrame: screenFrameA, rendersSettingsChip: true,
+                          isBarVisible: false, chipScreenRect: chipA, barTargetRect: barA)
+                ]
+            ),
+            .fadeInPlace
+        )
+
+        // Window straddling A & B (primary attribution B, small overhang into A) while the sole bar
+        // is pinned to A and auto-hidden -> must honor primary display B and fall back to .fadeInPlace.
+        let straddlingWindowAttributedToB = CGRect(x: 1860, y: 300, width: 520, height: 480)
+        XCTAssertTrue(screenFrameA.intersects(straddlingWindowAttributedToB))
+        XCTAssertEqual(
+            SelfSettingsWindow.resolveMinimizeDestination(
+                windowFrame: straddlingWindowAttributedToB,
+                windowDisplayUUID: screenB,
+                candidates: [
+                    .init(displayUUID: screenA, screenFrame: screenFrameA, rendersSettingsChip: true,
+                          isBarVisible: false, chipScreenRect: chipA, barTargetRect: barA)
+                ]
+            ),
+            .fadeInPlace
+        )
+
+        // UUID-less fallback also uses window center rather than edge intersection.
+        XCTAssertEqual(
+            SelfSettingsWindow.resolveMinimizeDestination(
+                windowFrame: straddlingWindowAttributedToB,
+                windowDisplayUUID: nil,
+                candidates: [
+                    .init(displayUUID: screenA, screenFrame: screenFrameA, rendersSettingsChip: true,
+                          isBarVisible: false, chipScreenRect: chipA, barTargetRect: barA)
+                ]
+            ),
+            .fadeInPlace
+        )
+
+        // Reduce Motion always chooses .fadeInPlace.
+        XCTAssertEqual(
+            SelfSettingsWindow.resolveMinimizeDestination(
+                windowFrame: windowOnA,
+                windowDisplayUUID: screenA,
+                candidates: mirroredCandidates,
+                reduceMotion: true
+            ),
+            .fadeInPlace
+        )
+    }
+
+    // MARK: - 12. Mid-restore cross-display move presentation & local overlay panel bounds
+
+    func testDisplayMovePresentationAndLocalOverlayPanelBounds() {
+        // Mid-restore drop preserves keyboard focus unless the user switched away.
+        XCTAssertEqual(
+            SelfSettingsWindow.displayMovePresentation(
+                wasRestoring: true,
+                restoreShouldActivate: true,
+                isWindowVisible: false
+            ),
+            .activateAndFocus
+        )
+        XCTAssertEqual(
+            SelfSettingsWindow.displayMovePresentation(
+                wasRestoring: true,
+                restoreShouldActivate: false,
+                isWindowVisible: false
+            ),
+            .orderFrontOnly
+        )
+        // Normal visible cross-display move never steals focus.
+        XCTAssertEqual(
+            SelfSettingsWindow.displayMovePresentation(
+                wasRestoring: false,
+                restoreShouldActivate: true,
+                isWindowVisible: true
+            ),
+            .noChange
+        )
+        XCTAssertEqual(
+            SelfSettingsWindow.displayMovePresentation(
+                wasRestoring: false,
+                restoreShouldActivate: true,
+                isWindowVisible: false
+            ),
+            .orderFrontOnly
+        )
+
+        // Local overlay panel covers window -> chip + shadow bleed without covering the full screen.
+        let screenFrameA = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let screenFrameB = CGRect(x: 1920, y: 0, width: 1440, height: 900)
+        let screenFrameC = CGRect(x: 3360, y: 0, width: 1440, height: 900)
+        let windowOnA = CGRect(x: 700, y: 300, width: 520, height: 480)
+        let chipOnA = CGRect(x: 940, y: 15, width: 40, height: 40)
+        let singleScreenFlight = SelfSettingsWindow.MinimizeFlight.forMinimize(
+            windowFrame: windowOnA,
+            destination: .chip(rect: chipOnA, screenFrame: screenFrameA)
+        )
+        let panelA = SelfSettingsWindow.overlayPanelFrame(
+            snapshotSize: windowOnA.size,
+            flight: singleScreenFlight,
+            screenFrame: screenFrameA
+        )
+        guard let panelA else {
+            XCTFail("Expected non-nil local panel frame on screen A")
+            return
+        }
+        XCTAssertTrue(screenFrameA.contains(panelA))
+        XCTAssertNotEqual(panelA, screenFrameA)
+        XCTAssertLessThan(panelA.width, screenFrameA.width)
+        XCTAssertLessThan(panelA.height, screenFrameA.height)
+        XCTAssertTrue(panelA.contains(windowOnA))
+        XCTAssertTrue(panelA.contains(chipOnA))
+        // Unrelated top-left corner of the screen remains uncovered.
+        XCTAssertFalse(panelA.contains(CGPoint(x: 40, y: 1040)))
+        XCTAssertNil(
+            SelfSettingsWindow.overlayPanelFrame(
+                snapshotSize: windowOnA.size,
+                flight: singleScreenFlight,
+                screenFrame: screenFrameB
+            )
+        )
+        // A second display directly below screen A must not receive a stray overlay panel from
+        // the tiny chip-end shadow bleed.
+        let screenBelowA = CGRect(x: 0, y: -900, width: 1440, height: 900)
+        XCTAssertNil(
+            SelfSettingsWindow.overlayPanelFrame(
+                snapshotSize: windowOnA.size,
+                flight: singleScreenFlight,
+                screenFrame: screenBelowA
+            )
+        )
+
+        // Cross-display flight produces localized clipped panels on A and B, and nil on C.
+        let chipOnB = CGRect(x: 2600, y: 15, width: 40, height: 40)
+        let crossDisplayFlight = SelfSettingsWindow.MinimizeFlight.forMinimize(
+            windowFrame: windowOnA,
+            destination: .chip(rect: chipOnB, screenFrame: screenFrameB)
+        )
+        let crossPanelA = SelfSettingsWindow.overlayPanelFrame(
+            snapshotSize: windowOnA.size,
+            flight: crossDisplayFlight,
+            screenFrame: screenFrameA
+        )
+        let crossPanelB = SelfSettingsWindow.overlayPanelFrame(
+            snapshotSize: windowOnA.size,
+            flight: crossDisplayFlight,
+            screenFrame: screenFrameB
+        )
+        XCTAssertNotNil(crossPanelA)
+        XCTAssertNotNil(crossPanelB)
+        if let crossPanelA {
+            XCTAssertTrue(screenFrameA.contains(crossPanelA))
+            XCTAssertLessThan(crossPanelA.height, screenFrameA.height)
+        }
+        if let crossPanelB {
+            XCTAssertTrue(screenFrameB.contains(crossPanelB))
+            XCTAssertLessThan(crossPanelB.height, screenFrameB.height)
+        }
+        XCTAssertNil(
+            SelfSettingsWindow.overlayPanelFrame(
+                snapshotSize: windowOnA.size,
+                flight: crossDisplayFlight,
+                screenFrame: screenFrameC
+            )
+        )
+    }
+
+    // MARK: - 10. Custom minimize flight geometry, curves & mid-flight interruption
+
+    func testMinimizeFlightAndMidFlightReversal() {
+        let screenFrame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let windowFrame = CGRect(x: 400, y: 300, width: 520, height: 480)
+        let wideChip = CGRect(x: 900, y: 15, width: 140, height: 40)
+        let destination = SelfSettingsWindow.MinimizeDestination.chip(rect: wideChip, screenFrame: screenFrame)
+
+        let minFlight = SelfSettingsWindow.MinimizeFlight.forMinimize(
+            windowFrame: windowFrame,
+            destination: destination
+        )
+        XCTAssertEqual(minFlight.direction, .minimize)
+        XCTAssertEqual(minFlight.startPose.center.x, windowFrame.midX, accuracy: 0.001)
+        XCTAssertEqual(minFlight.startPose.center.y, windowFrame.midY, accuracy: 0.001)
+        XCTAssertEqual(minFlight.startPose.scale, 1.0, accuracy: 0.001)
+        XCTAssertEqual(minFlight.startPose.opacity, 1.0, accuracy: 0.001)
+        XCTAssertEqual(minFlight.endPose.center.x, wideChip.midX, accuracy: 0.001)
+        XCTAssertEqual(minFlight.endPose.center.y, wideChip.midY, accuracy: 0.001)
+        // Uniform scale uses min(140/520, 40/480) = 40/480 ≈ 0.0833 (preserves aspect ratio).
+        XCTAssertEqual(minFlight.endPose.scale, 40.0 / 480.0, accuracy: 0.001)
+        XCTAssertEqual(minFlight.endPose.opacity, 0.0, accuracy: 0.001)
+
+        // Early in minimize, opacity stays solid (1.0); near end it fades toward 0.
+        let earlyPose = minFlight.pose(atElapsed: minFlight.duration * 0.4)
+        XCTAssertEqual(earlyPose.opacity, 1.0, accuracy: 0.001)
+        XCTAssertLessThan(earlyPose.scale, 1.0)
+        XCTAssertGreaterThan(earlyPose.scale, minFlight.endPose.scale)
+
+        let latePose = minFlight.pose(atElapsed: minFlight.duration * 0.8)
+        XCTAssertLessThan(latePose.opacity, 0.6)
+        XCTAssertGreaterThan(latePose.opacity, 0.0)
+
+        // Mid-minimize interruption reverses from the exact mid-flight pose with shortened duration.
+        let interruptedRestore = SelfSettingsWindow.MinimizeFlight.forRestore(
+            windowFrame: windowFrame,
+            origin: destination,
+            interruptedPose: earlyPose
+        )
+        XCTAssertEqual(interruptedRestore.direction, .restore)
+        XCTAssertEqual(interruptedRestore.startPose, earlyPose)
+        XCTAssertEqual(interruptedRestore.endPose.center.x, windowFrame.midX, accuracy: 0.001)
+        XCTAssertEqual(interruptedRestore.endPose.center.y, windowFrame.midY, accuracy: 0.001)
+        XCTAssertEqual(interruptedRestore.endPose.scale, 1.0, accuracy: 0.001)
+        XCTAssertEqual(interruptedRestore.endPose.opacity, 1.0, accuracy: 0.001)
+        XCTAssertLessThan(interruptedRestore.duration, SelfSettingsWindow.MinimizeFlight.baseDuration)
+        XCTAssertGreaterThanOrEqual(
+            interruptedRestore.duration,
+            SelfSettingsWindow.MinimizeFlight.baseDuration * SelfSettingsWindow.MinimizeFlight.minInterruptedFraction - 0.001
+        )
+
+        // Mid-restore interruption reverses back toward the chip from the live pose.
+        let midRestorePose = interruptedRestore.pose(atElapsed: interruptedRestore.duration * 0.5)
+        let reMinimize = SelfSettingsWindow.MinimizeFlight.forMinimize(
+            windowFrame: windowFrame,
+            destination: destination,
+            interruptedPose: midRestorePose
+        )
+        XCTAssertEqual(reMinimize.direction, .minimize)
+        XCTAssertEqual(reMinimize.startPose, midRestorePose)
+        XCTAssertEqual(reMinimize.endPose.center.x, wideChip.midX, accuracy: 0.001)
+        XCTAssertEqual(reMinimize.endPose.opacity, 0.0, accuracy: 0.001)
+
+        // Cubic bezier endpoints & monotonicity.
+        for curve in [SelfSettingsWindow.MinimizeCubicBezier.minimize, .restore, .fade] {
+            XCTAssertEqual(curve.evaluate(0), 0, accuracy: 1e-5)
+            XCTAssertEqual(curve.evaluate(1), 1, accuracy: 1e-5)
+            var prev: CGFloat = 0
+            for step in 1...10 {
+                let val = curve.evaluate(CGFloat(step) / 10.0)
+                XCTAssertGreaterThanOrEqual(val, prev - 1e-5)
+                prev = val
+            }
+        }
+    }
+
+    // MARK: - 11. ⌘M key-equivalent matching
+
+    func testMinimizeKeyEquivalentMatching() {
+        XCTAssertTrue(SelfSettingsWindow.isMinimizeKeyEquivalent(charactersIgnoringModifiers: "m", modifierFlags: [.command]))
+        XCTAssertTrue(SelfSettingsWindow.isMinimizeKeyEquivalent(charactersIgnoringModifiers: "M", modifierFlags: [.command, .capsLock]))
+        XCTAssertFalse(SelfSettingsWindow.isMinimizeKeyEquivalent(charactersIgnoringModifiers: "m", modifierFlags: [.command, .shift]))
+        XCTAssertFalse(SelfSettingsWindow.isMinimizeKeyEquivalent(charactersIgnoringModifiers: "m", modifierFlags: [.command, .option]))
+        XCTAssertFalse(SelfSettingsWindow.isMinimizeKeyEquivalent(charactersIgnoringModifiers: "m", modifierFlags: [.command, .control]))
+        XCTAssertFalse(SelfSettingsWindow.isMinimizeKeyEquivalent(charactersIgnoringModifiers: "m", modifierFlags: []))
+        XCTAssertFalse(SelfSettingsWindow.isMinimizeKeyEquivalent(charactersIgnoringModifiers: "w", modifierFlags: [.command]))
+        XCTAssertFalse(SelfSettingsWindow.isMinimizeKeyEquivalent(charactersIgnoringModifiers: nil, modifierFlags: [.command]))
+    }
+
     // MARK: - Helpers
 
     private func makeRefreshKey(items: [StripItem], scope: StripRefreshKey.Scope) -> StripRefreshKey {

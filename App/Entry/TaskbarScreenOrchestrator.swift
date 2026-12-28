@@ -278,6 +278,20 @@ final class TaskbarScreenOrchestrator: NSObject, WindowLiftAvoidanceHost {
         units.forEach { $0.coordinator.setTaskbarMenuOpen(open) }
     }
 
+    func selfSettingsMinimizeDestination(
+        windowFrame: CGRect,
+        windowDisplayUUID: String?,
+        reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    ) -> SelfSettingsWindow.MinimizeDestination {
+        let candidates = units.compactMap { $0.coordinator.selfSettingsMinimizeBarCandidate() }
+        return SelfSettingsWindow.resolveMinimizeDestination(
+            windowFrame: windowFrame,
+            windowDisplayUUID: windowDisplayUUID,
+            candidates: candidates,
+            reduceMotion: reduceMotion
+        )
+    }
+
     // MARK: - 单元集合
 
     /// 按当前设置与屏集合建 / 拆单元。目标 key 列表没变就什么都不做（幂等，可在任何通知里调）。

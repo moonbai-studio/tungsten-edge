@@ -129,6 +129,9 @@ final class PanelCoordinator: NSObject {
     var dockGlassBackgroundView: DockTaskbarLiquidGlassBackgroundView?
     /// 主任务条的 SwiftUI 承载器。窗口 frame 归 PanelCoordinator，内容尺寸只从这里读取。
     var dockContentHost: ManualPanelHost?
+    /// Shared reference box written by `DockStripView` for live chip coordinates (queried when
+    /// computing the Settings window minimize/restore target).
+    let stripFrameBox = StripFrameBox()
     var drawerPanel: NSPanel?
     var capsulePanel: NSPanel?
     /// 胶囊的 SwiftUI 承载器。胶囊宽高固定（`capsuleWidth`），当前没人读它的 `fittingSize`——
@@ -600,6 +603,40 @@ final class PanelCoordinator: NSObject {
 
     /// 逻辑显隐（角标门控 / 编排层合并用）。
     var isLogicallyVisible: Bool { panelsAreVisible }
+
+    /// Live screen rect of the Settings window chip on this unit's bar, if currently reported.
+    func selfSettingsChipScreenRect() -> CGRect? {
+        let root = stripFrameBox.stripRootScreenRect
+        guard root != .zero,
+              let local = stripFrameBox.chipFrames[SelfSettingsWindow.chipID],
+              local.width > 0, local.height > 0 else { return nil }
+        return CGRect(
+            x: root.minX + local.minX,
+            y: root.maxY - local.maxY,
+            width: local.width,
+            height: local.height
+        )
+    }
+
+    func selfSettingsMinimizeBarCandidate() -> SelfSettingsWindow.MinimizeBarCandidate? {
+        guard !isSuspendedForPermissionLoss,
+              let screen = currentScreen else { return nil }
+        let displayUUID = fixedUnitDisplayUUID ?? DisplayIdentity.uuidString(for: screen)
+        let barTargetRect: CGRect? = {
+            let ref = lastDockTargetFrame != .zero ? lastDockTargetFrame : (dockPanel?.frame ?? .zero)
+            guard ref.width > Self.shadowPadding * 2,
+                  ref.height > Self.shadowPadding * 2 else { return nil }
+            return ref.insetBy(dx: Self.shadowPadding, dy: Self.shadowPadding)
+        }()
+        return SelfSettingsWindow.MinimizeBarCandidate(
+            displayUUID: displayUUID,
+            screenFrame: screen.frame,
+            rendersSettingsChip: currentSelfSettingsRenderedHere(),
+            isBarVisible: isLogicallyVisible,
+            chipScreenRect: selfSettingsChipScreenRect(),
+            barTargetRect: barTargetRect
+        )
+    }
 
     /// 最大化避让只在钨极常驻且真正可见时取得上下文；一次性返回完整几何，避免切屏时撕裂读取。
     func windowLiftAvoidanceContext() -> WindowLiftAvoidanceContext? {

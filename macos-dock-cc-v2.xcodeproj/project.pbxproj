@@ -122,6 +122,7 @@
 		C20000000000000000000003 /* RunningStateSweepDecisionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000011 /* RunningStateSweepDecisionTests.swift */; };
 		C20000000000000000000004 /* RunningApplicationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009510 /* RunningApplicationStore.swift */; };
 		D20000000000000000000001 /* SettingsWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000001 /* SettingsWindowController.swift */; };
+		F80000000000000000000007 /* SettingsWindowMinimizeAnimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000006 /* SettingsWindowMinimizeAnimator.swift */; };
 		D20000000000000000000002 /* SettingsWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000002 /* SettingsWindowView.swift */; };
 		B12200000000000000000002 /* WindowLabelWidthSlider.swift in Sources */ = {isa = PBXBuildFile; fileRef = B12200000000000000000001 /* WindowLabelWidthSlider.swift */; };
 		B12200000000000000000003 /* WindowLabelWidthSlider.swift in Sources */ = {isa = PBXBuildFile; fileRef = B12200000000000000000001 /* WindowLabelWidthSlider.swift */; };
@@ -680,6 +681,7 @@
 		C20000000000000000000010 /* RunningStateSweepDecision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunningStateSweepDecision.swift; sourceTree = "<group>"; };
 		C20000000000000000000011 /* RunningStateSweepDecisionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunningStateSweepDecisionTests.swift; sourceTree = "<group>"; };
 		D10000000000000000000001 /* SettingsWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWindowController.swift; sourceTree = "<group>"; };
+		F80000000000000000000006 /* SettingsWindowMinimizeAnimator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWindowMinimizeAnimator.swift; sourceTree = "<group>"; };
 		D10000000000000000000002 /* SettingsWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWindowView.swift; sourceTree = "<group>"; };
 		B12200000000000000000001 /* WindowLabelWidthSlider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowLabelWidthSlider.swift; sourceTree = "<group>"; };
 		D10000000000000000000003 /* SettingsCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsCoordinator.swift; sourceTree = "<group>"; };
@@ -1074,6 +1076,7 @@
 				C8A000000000000000000004 /* MainRunLoop.swift */,
 				A0000000000000000000BD40 /* StackPopupSnapshotProbe.swift */,
 				D10000000000000000000001 /* SettingsWindowController.swift */,
+				F80000000000000000000006 /* SettingsWindowMinimizeAnimator.swift */,
 				A0000000000000000000006C /* PanelCoordinator.swift */,
 				B10000000000000000000121 /* TaskbarScreenOrchestrator.swift */,
 				A00000000000000000009750 /* NonConstrainingPanel.swift */,
@@ -1871,6 +1874,7 @@
 					A00000000000000000001001 /* MacOSDockCCV2App.swift in Sources */,
 					A00000000000000000001040 /* AppDelegate.swift in Sources */,
 					D20000000000000000000001 /* SettingsWindowController.swift in Sources */,
+					F80000000000000000000007 /* SettingsWindowMinimizeAnimator.swift in Sources */,
 					D20000000000000000000002 /* SettingsWindowView.swift in Sources */,
 					B12200000000000000000002 /* WindowLabelWidthSlider.swift in Sources */,
 					D20000000000000000000003 /* SettingsCoordinator.swift in Sources */,
