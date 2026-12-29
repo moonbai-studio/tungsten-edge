@@ -14,3 +14,39 @@ enum MainRunLoop {
         }
     }
 }
+
+/// Defers modal alerts (such as Sparkle's `NSAlert.runModal`) out of main-queue dispatch blocks
+/// and menu-tracking loops (`NSEventTrackingRunLoopMode`) onto a `.default`-mode run-loop turn,
+/// activates the `.accessory` app right before presentation, and drops stale queued alerts if
+/// the owning session is dismissed before they run.
+@MainActor
+final class ModalAlertPresentationScheduler {
+    typealias Schedule = (@escaping @MainActor () -> Void) -> Void
+
+    private let schedule: Schedule
+    private let activate: @MainActor () -> Void
+    private var generation: UInt64 = 0
+
+    init(
+        schedule: @escaping Schedule = MainRunLoop.perform,
+        activate: @escaping @MainActor () -> Void
+    ) {
+        self.schedule = schedule
+        self.activate = activate
+    }
+
+    func present(activatesApp: Bool = true, _ body: @escaping @MainActor () -> Void) {
+        let token = generation
+        schedule { [weak self] in
+            guard let self, self.generation == token else { return }
+            if activatesApp {
+                self.activate()
+            }
+            body()
+        }
+    }
+
+    func cancelPending() {
+        generation &+= 1
+    }
+}
