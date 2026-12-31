@@ -7,7 +7,8 @@ import UniformTypeIdentifiers
 
 struct DrawerCapsuleButton: View {
     @Environment(\.isTaskbarLayoutChanging) private var isTaskbarLayoutChanging
-    @EnvironmentObject var runtime: AppRuntime
+    let runtime: AppRuntime
+    @ObservedObject var launches: LaunchPresentation
     @EnvironmentObject var drawerStore: DrawerStore
     @EnvironmentObject var keptAppStore: KeptAppStore
     @EnvironmentObject var messagingStore: MessagingAppStore
@@ -291,7 +292,7 @@ struct DrawerCapsuleButton: View {
                 let slot = index - hitPage * appSlots
                 let isApp = (0..<appSlots).contains(slot)
                 let isMini = (appSlots..<DrawerCapsulePreviewMetrics.limit).contains(slot)
-                capsuleIcon(id, launching: isApp && runtime.launchingBundleIDs.contains(id))
+                capsuleIcon(id, launching: isApp && launches.bundleIDs.contains(id))
                     .chipPressScale(cellsLive && (isApp ? pressedCell == slot : isMini && expandActive(pressedCell)))
                     .opacity(isHidden(id) ? 0 : 1)
                     .modifier(DrawerCapsuleFlow(index: index, position: position, side: side, unit: dockScale,
@@ -343,7 +344,7 @@ struct DrawerCapsuleButton: View {
     }
 
     private func hitCell(_ index: Int, bundleID: String?) -> some View {
-        let isLaunching = bundleID.map { runtime.launchingBundleIDs.contains($0) } ?? false
+        let isLaunching = bundleID.map { launches.bundleIDs.contains($0) } ?? false
         // Mid-turn an app slot shows the leaving and the arriving page at once, whatever the
         // arriving page holds there (an app or nothing): a click then would be a guess. Gated by
         // slot, not by content; the expand cell never changes meaning and stays live.
@@ -482,14 +483,10 @@ struct DrawerCapsuleButton: View {
     /// Same default tap as a drawer icon: launch / bring forward / hide when frontmost.
     private func activate(_ bundleID: String) {
         guard !runtime.launchingBundleIDs.contains(bundleID) else { return }
-        let finderHasRealWindow = FinderTaskbarPolicy.isFinder(bundleID)
-            && StripItem.items(from: runtime.snapshot).contains {
-                $0.bundleIdentifier == bundleID && !$0.isAppLevelFallback
-            }
         LauncherChip.performDefaultTap(
             bundleID: bundleID,
             isRunning: runningApplicationStore.isRunning(bundleID),
-            finderHasRealWindow: finderHasRealWindow,
+            finderHasRealWindow: FinderTaskbarPolicy.isFinder(bundleID) && runtime.finderHasRealWindow,
             launch: { if runtime.beginLaunch(bundleID) { onPrimaryAction() } },
             onOpen: onPrimaryAction
         )

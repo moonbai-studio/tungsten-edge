@@ -22,10 +22,8 @@ struct LauncherChip: View {
     let bundleID: String
     let isRunning: Bool   // supplied by the displayed zone's runtime/process projection
     let isHidden: Bool    // supplied by the displayed zone's runtime/process projection
-    /// 访达此刻有没有真窗口（非 app-level 兜底）。**只有默认左键行为的访达分支读它**——
-    /// 访达不能隐藏，没窗口时要开主目录——所以名字里带 finder，别拿它当通用的「有没有窗口」用。
-    /// **故意不给默认值**：抽屉漏传就会变成「每次点访达都开一个新主目录窗口」，这种错必须是编译错误。
-    let finderHasRealWindow: Bool
+    /// Read at click time so a Finder window arriving after the last render cannot cause a second window to open.
+    let finderHasRealWindow: () -> Bool
     /// Runtime-owned launch session state. The chip only renders this state; it does
     /// not infer readiness from process state or own a second launch timeout.
     let isLaunching: Bool
@@ -333,7 +331,7 @@ struct LauncherChip: View {
 
     private func handleTap() {
         Self.performDefaultTap(bundleID: bundleID, isRunning: isRunning,
-                               finderHasRealWindow: finderHasRealWindow,
+                               finderHasRealWindow: finderHasRealWindow(),
                                launch: { launch() }, onOpen: onPrimaryAction)
     }
 

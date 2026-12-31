@@ -61,7 +61,14 @@ final class AppRuntime: ObservableObject {
     /// launching and its policy is stable. Cleared on a real window, a confirmed windowless app, a
     /// failed launch, or a 20s timeout.
     @Published private(set) var launchingBundleIDs: Set<String> = [] {
-        didSet { noteStripInputsChanged() }
+        didSet {
+            windowTitleSnapshots.drawerPresentation.updateLaunching(launchingBundleIDs)
+            noteStripInputsChanged()
+        }
+    }
+
+    var finderHasRealWindow: Bool {
+        windowTitleSnapshots.drawerPresentation.windowBacked.contains(FinderTaskbarPolicy.bundleID)
     }
 
     /// Fires synchronously **after** anything a taskbar reads from the runtime changed: the

@@ -233,6 +233,8 @@ extension PanelCoordinator {
         configurePanel(panel, backgroundColor: NSColor(white: 1.0, alpha: 0.0), appliesLevelOverride: true)
         let hosting = NSHostingView(rootView:
             DrawerCapsuleButton(
+                runtime: runtime,
+                launches: runtime.windowTitleSnapshots.drawerPresentation.launches,
                 onRequestTaskbarMenu: { [weak self] event, view in
                     self?.onRequestTaskbarMenu?(event, view)
                 },
@@ -244,7 +246,6 @@ extension PanelCoordinator {
                 onDropApplications: { [weak self] urls in self?.stashDroppedApplications(urls, placement: nil) },
                 onExternalDragHover: { [weak self] over in self?.externalDragHover(.capsule, over) }
             )
-                .environmentObject(runtime)
                 .environmentObject(drawerStore)
                 .environmentObject(messagingStore)
                 .environmentObject(keptAppStore)

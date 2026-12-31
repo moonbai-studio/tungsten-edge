@@ -1438,7 +1438,7 @@ struct DockStripView: View {
                     LauncherChip(bundleID: bid,
                                  isRunning: running,
                                  isHidden: running && projection.hiddenBundleIDs.contains(bid),
-                                 finderHasRealWindow: false,   // 访达进不了消息区
+                                 finderHasRealWindow: { false },   // 访达进不了消息区
 
                                  isLaunching: runtime.launchingBundleIDs.contains(bid),
                                  scale: dockScale,
@@ -1479,7 +1479,7 @@ struct DockStripView: View {
                 bundleID: bid,
                 isRunning: isRunning,
                 isHidden: runningApplicationStore.isHidden(bid),
-                finderHasRealWindow: false,   // 访达有意不走 .keptApp 投影
+                finderHasRealWindow: { false },   // 访达有意不走 .keptApp 投影
 
                 isLaunching: runtime.launchingBundleIDs.contains(bid),
                 scale: dockScale,
