@@ -1,6 +1,37 @@
 import CoreGraphics
 import Foundation
 
+private protocol InventoryCGWindowRow {
+    var layer: Int? { get }
+    var number: Int? { get }
+    var ownerPID: Int? { get }
+    var isOnScreen: Bool { get }
+    var alpha: Double? { get }
+    var bounds: CGRect? { get }
+}
+
+extension CGWindowList.Row: InventoryCGWindowRow {
+    fileprivate var layer: Int? { number(for: kCGWindowLayer) as? Int }
+    fileprivate var number: Int? { number(for: kCGWindowNumber) as? Int }
+    fileprivate var ownerPID: Int? { number(for: kCGWindowOwnerPID) as? Int }
+    fileprivate var isOnScreen: Bool { (number(for: kCGWindowIsOnscreen) as? Bool) == true }
+    fileprivate var alpha: Double? { number(for: kCGWindowAlpha)?.doubleValue }
+}
+
+private struct SwiftInventoryCGWindowRow: InventoryCGWindowRow {
+    let info: [String: Any]
+
+    var layer: Int? { info[kCGWindowLayer as String] as? Int }
+    var number: Int? { info[kCGWindowNumber as String] as? Int }
+    var ownerPID: Int? { info[kCGWindowOwnerPID as String] as? Int }
+    var isOnScreen: Bool { (info[kCGWindowIsOnscreen as String] as? Bool) == true }
+    var alpha: Double? { (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue }
+    var bounds: CGRect? {
+        guard let dictionary = info[kCGWindowBounds as String] as? NSDictionary else { return nil }
+        return CGWindowList.Row.rectangle(from: dictionary)
+    }
+}
+
 struct AppTrackerCGWindowSnapshot: Equatable {
     let allWindowIDs: Set<CGWindowID>
     let onScreenWindowIDs: Set<CGWindowID>
@@ -56,23 +87,45 @@ struct AppTrackerCGWindowSnapshot: Equatable {
     }
 
     static func capture(includeDiagnosticDetails: Bool = false) -> AppTrackerCGWindowSnapshot {
-        guard let windowInfo = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] else {
-            return .failed
-        }
-        return parse(windowInfo, includeDiagnosticDetails: includeDiagnosticDetails)
+        parse(
+            cgWindowInfo: CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID),
+            includeDiagnosticDetails: includeDiagnosticDetails
+        )
     }
 
     static func captureOnScreenWindowIDs() -> Set<CGWindowID> {
-        guard let windowInfo = CGWindowListCopyWindowInfo(
+        layerZeroWindowIDs(in: CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID
-        ) as? [[String: Any]] else {
-            return []
+        ))
+    }
+
+    static func layerZeroWindowIDs(in windowInfo: CFArray?) -> Set<CGWindowID> {
+        guard let rows = CGWindowList(windowInfo) else { return [] }
+        var ids: Set<CGWindowID> = []
+        for row in rows {
+            guard row.layer == 0, let number = row.number, let id = CGWindowID(exactly: number) else { continue }
+            ids.insert(id)
         }
-        return layerZeroWindowIDs(in: windowInfo)
+        return ids
+    }
+
+    static func parse(
+        cgWindowInfo: CFArray?,
+        includeDiagnosticDetails: Bool = false
+    ) -> AppTrackerCGWindowSnapshot {
+        guard let rows = CGWindowList(cgWindowInfo) else { return .failed }
+        return parseRows(rows, includeDiagnosticDetails: includeDiagnosticDetails)
     }
 
     static func parse(_ windowInfo: [[String: Any]], includeDiagnosticDetails: Bool = false) -> AppTrackerCGWindowSnapshot {
+        parseRows(windowInfo.lazy.map(SwiftInventoryCGWindowRow.init), includeDiagnosticDetails: includeDiagnosticDetails)
+    }
+
+    private static func parseRows<Rows: Sequence>(
+        _ rows: Rows,
+        includeDiagnosticDetails: Bool
+    ) -> AppTrackerCGWindowSnapshot where Rows.Element: InventoryCGWindowRow {
         var allWindowIDs: Set<CGWindowID> = []
         var onScreenWindowIDs: Set<CGWindowID> = []
         var windowIDsByPID: [pid_t: Set<CGWindowID>] = [:]
@@ -82,33 +135,34 @@ struct AppTrackerCGWindowSnapshot: Equatable {
         var layerByWindowID: [CGWindowID: Int] = [:]
         var diagnosticOnScreenWindowIDs: Set<CGWindowID> = []
 
-        for info in windowInfo {
-            if includeDiagnosticDetails, let number = info[kCGWindowNumber as String] as? Int {
-                let windowID = CGWindowID(number)
-                layerByWindowID[windowID] = info[kCGWindowLayer as String] as? Int
-                if info[kCGWindowIsOnscreen as String] as? Bool == true {
+        for row in rows {
+            let layer = row.layer
+            if !includeDiagnosticDetails, (layer ?? 1) > 0 { continue }
+            guard let number = row.number, let windowID = CGWindowID(exactly: number) else { continue }
+            let isOnScreen = (includeDiagnosticDetails || layer == 0) && row.isOnScreen
+            if includeDiagnosticDetails {
+                layerByWindowID[windowID] = layer
+                if isOnScreen {
                     diagnosticOnScreenWindowIDs.insert(windowID)
                 }
             }
-            if let layer = info[kCGWindowLayer as String] as? Int, layer < 0 {
-                if let number = info[kCGWindowNumber as String] as? Int {
-                    belowNormalLayerWindowIDs.insert(CGWindowID(number))
-                }
+            guard let layer else { continue }
+            if layer < 0 {
+                belowNormalLayerWindowIDs.insert(windowID)
                 continue
             }
-            guard let windowID = layerZeroWindowID(in: info) else { continue }
+            guard layer == 0 else { continue }
             allWindowIDs.insert(windowID)
-            if info[kCGWindowIsOnscreen as String] as? Bool == true {
+            if isOnScreen {
                 onScreenWindowIDs.insert(windowID)
             }
-            if let ownerPID = info[kCGWindowOwnerPID as String] as? Int {
-                windowIDsByPID[pid_t(ownerPID), default: []].insert(windowID)
+            if let pid = row.ownerPID, let ownerPID = pid_t(exactly: pid) {
+                windowIDsByPID[ownerPID, default: []].insert(windowID)
             }
-            if let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue {
+            if let alpha = row.alpha {
                 alphaByWindowID[windowID] = alpha
             }
-            if let dict = info[kCGWindowBounds as String] as? NSDictionary,
-               let rect = CGRect(dictionaryRepresentation: dict) {
+            if let rect = row.bounds {
                 boundsByWindowID[windowID] = rect
             }
         }
@@ -123,18 +177,5 @@ struct AppTrackerCGWindowSnapshot: Equatable {
             layerByWindowID: layerByWindowID,
             diagnosticOnScreenWindowIDs: diagnosticOnScreenWindowIDs
         )
-    }
-
-    private static func layerZeroWindowIDs(in windowInfo: [[String: Any]]) -> Set<CGWindowID> {
-        Set(windowInfo.compactMap(layerZeroWindowID(in:)))
-    }
-
-    private static func layerZeroWindowID(in info: [String: Any]) -> CGWindowID? {
-        guard let layer = info[kCGWindowLayer as String] as? Int,
-              layer == 0,
-              let number = info[kCGWindowNumber as String] as? Int else {
-            return nil
-        }
-        return CGWindowID(number)
     }
 }

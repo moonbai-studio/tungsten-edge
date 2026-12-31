@@ -1,6 +1,158 @@
 import CoreGraphics
 import XCTest
 
+final class WindowLiftCGWindowProbeTests: XCTestCase {
+    private let screen = CGRect(x: 0, y: 0, width: 1_000, height: 800)
+    private let large = CGRect(x: 20, y: 30, width: 900, height: 700)
+    private let onScreenOptions: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+    private let allOptions: CGWindowListOption = [.optionAll, .excludeDesktopElements]
+
+    func testFrontmostLargeWindowKeepsZOrderAndFiltersByLayerPIDBoundsSizeAndAlpha() {
+        let rows = [
+            row(pid: 99, id: 1, bounds: large.dictionaryRepresentation),
+            row(pid: 10, id: 2, layer: -1, bounds: large.dictionaryRepresentation),
+            row(pid: 10, id: 3, bounds: "invalid"),
+            row(pid: 10, id: 4, bounds: large.offsetBy(dx: 1_500, dy: 0).dictionaryRepresentation),
+            row(pid: 10, id: 5, bounds: CGRect(x: 0, y: 0, width: 700, height: 600).dictionaryRepresentation),
+            row(pid: 10, id: 6, bounds: large.dictionaryRepresentation, alpha: 0),
+            row(pid: "10", id: 7, bounds: large.dictionaryRepresentation),
+            row(pid: 10, id: 0, bounds: large.dictionaryRepresentation),
+            row(pid: 10, id: 8, layer: 0.75, bounds: large.dictionaryRepresentation, alpha: "invalid"),
+            row(pid: 20, id: 9, bounds: large.dictionaryRepresentation),
+        ]
+        let candidate = WindowLiftCGWindowProbe.frontmostLargeWindow(on: screen, excludingPID: 99) { options, id in
+            XCTAssertEqual(options, self.onScreenOptions)
+            XCTAssertEqual(id, kCGNullWindowID)
+            return self.list(rows)
+        }
+        XCTAssertEqual(candidate, WindowLiftCGCandidate(key: key(10, 8), quartzFrame: large))
+    }
+
+    func testCapturePreservesPerScreenSelectionAndTracksFramesSeparately() {
+        let second = large.offsetBy(dx: 1_000, dy: 0)
+        let tracked = CGRect(x: 0, y: 10, width: 500, height: 650)
+        let visibleRows = [
+            row(pid: 10, id: 1, bounds: large.dictionaryRepresentation),
+            row(pid: 10, id: 2, bounds: tracked.dictionaryRepresentation),
+            row(pid: 20, id: 3, bounds: second.dictionaryRepresentation),
+            row(pid: 20, id: 4, layer: -1, bounds: second.dictionaryRepresentation, alpha: 0),
+        ]
+        var calls: [CGWindowListOption] = []
+        let result = WindowLiftCGWindowProbe.capture(
+            on: [context(screen), context(screen.offsetBy(dx: 1_000, dy: 0))],
+            excludingPID: 99,
+            includeLiveWindowKeys: true,
+            includesTiles: true,
+            trackedKeys: [key(10, 2)],
+            skippedOverlays: [key(10, 1): large]
+        ) { options, id in
+            calls.append(options)
+            XCTAssertEqual(id, kCGNullWindowID)
+            if options == self.onScreenOptions { return self.list(visibleRows) }
+            return self.list(visibleRows + [self.row(pid: 30, id: 5), self.row(pid: 30, id: "bad")])
+        }
+        XCTAssertEqual(calls, [onScreenOptions, allOptions])
+        XCTAssertEqual(result.candidatesByScreenIndex, [
+            0: WindowLiftCGCandidate(key: key(10, 2), quartzFrame: tracked),
+            1: WindowLiftCGCandidate(key: key(20, 3), quartzFrame: second),
+        ])
+        XCTAssertEqual(result.onScreenFrames, [
+            key(10, 1): large, key(10, 2): tracked, key(20, 3): second, key(20, 4): second,
+        ])
+        XCTAssertEqual(result.liveWindowKeys, [key(10, 1), key(10, 2), key(20, 3), key(20, 4), key(30, 5)])
+    }
+
+    func testCaptureStopsAtAnotherAppBehindAnOverlayAndSkipsUnrequestedFullQuery() {
+        let result = WindowLiftCGWindowProbe.capture(
+            on: [context(screen)],
+            excludingPID: 99,
+            includeLiveWindowKeys: false,
+            includesTiles: false,
+            trackedKeys: [],
+            skippedOverlays: [key(10, 1): large]
+        ) { options, _ in
+            XCTAssertEqual(options, self.onScreenOptions)
+            return self.list([
+                self.row(pid: 10, id: 1, bounds: self.large.dictionaryRepresentation),
+                self.row(pid: 20, id: 2, bounds: self.large.dictionaryRepresentation),
+                self.row(pid: 10, id: 3, bounds: self.large.dictionaryRepresentation),
+            ])
+        }
+        XCTAssertTrue(result.candidatesByScreenIndex.isEmpty)
+        XCTAssertNil(result.liveWindowKeys)
+    }
+
+    func testLiveWindowKeysPreservesEmptyVersusFailedAndCaptureCanStillReadFullList() {
+        let mixed = list([row(pid: 10, id: 1), "invalid"])
+        XCTAssertNil(WindowLiftCGWindowProbe.liveWindowKeys { _, _ in nil })
+        XCTAssertNil(WindowLiftCGWindowProbe.liveWindowKeys { _, _ in mixed })
+        XCTAssertEqual(WindowLiftCGWindowProbe.liveWindowKeys { _, _ in self.list([]) }, [])
+        XCTAssertNil(WindowLiftCGWindowProbe.frontmostLargeWindow(on: screen, excludingPID: 99) { _, _ in mixed })
+
+        let result = WindowLiftCGWindowProbe.capture(
+            on: [context(screen)],
+            excludingPID: 99,
+            includeLiveWindowKeys: true,
+            includesTiles: false,
+            trackedKeys: []
+        ) { options, _ in
+            options == self.onScreenOptions ? mixed : self.list([self.row(pid: 10, id: 2)])
+        }
+        XCTAssertTrue(result.candidatesByScreenIndex.isEmpty)
+        XCTAssertTrue(result.onScreenFrames.isEmpty)
+        XCTAssertEqual(result.liveWindowKeys, [key(10, 2)])
+    }
+
+    func testFramesUsesFirstExactPIDAndIDMatchEvenWhenItHasInvalidBounds() {
+        let requested = [key(10, 1), key(10, 2), key(10, 3)]
+        var queriedIDs: Set<CGWindowID> = []
+        let frames = WindowLiftCGWindowProbe.frames(for: Set(requested)) { options, id in
+            XCTAssertEqual(options, [.optionOnScreenAboveWindow, .optionIncludingWindow, .excludeDesktopElements])
+            queriedIDs.insert(id)
+            if id == 3 { return nil }
+            let sameIDWrongPID = self.row(pid: 20, id: id, bounds: self.screen.dictionaryRepresentation)
+            let match = self.row(pid: 10, id: id, layer: 3, bounds: self.large.dictionaryRepresentation, alpha: 0)
+            if id == 1 { return self.list([sameIDWrongPID, match]) }
+            let missingBounds = self.row(pid: 10, id: id, bounds: ["X": "invalid"])
+            return self.list([sameIDWrongPID, missingBounds, match])
+        }
+        XCTAssertEqual(queriedIDs, [1, 2, 3])
+        XCTAssertEqual(frames, [key(10, 1): large])
+        XCTAssertEqual(WindowLiftCGWindowProbe.frames(for: []) { _, _ in
+            XCTFail("An empty key set must not query Core Graphics.")
+            return nil
+        }, [:])
+    }
+
+    private func list(_ rows: [Any]) -> CFArray {
+        NSArray(array: rows) as CFArray
+    }
+
+    private func key(_ pid: pid_t, _ id: CGWindowID) -> WindowLiftAvoidance.WindowKey {
+        WindowLiftAvoidance.WindowKey(pid: pid, cgWindowID: id)
+    }
+
+    private func context(_ frame: CGRect) -> WindowLiftAvoidanceContext {
+        WindowLiftAvoidanceContext(
+            geometry: WindowLiftAvoidance.Geometry(screenFrame: frame, visibleFrame: frame, taskbarTop: 60),
+            screenCGFrame: frame,
+            visibleCGFrame: frame,
+            primaryScreenHeight: frame.height
+        )
+    }
+
+    private func row(pid: Any, id: Any, layer: Any = 0, bounds: Any? = nil, alpha: Any? = nil) -> NSDictionary {
+        var values: [String: Any] = [
+            kCGWindowOwnerPID as String: pid,
+            kCGWindowNumber as String: id,
+            kCGWindowLayer as String: layer,
+        ]
+        values[kCGWindowBounds as String] = bounds
+        values[kCGWindowAlpha as String] = alpha
+        return values as NSDictionary
+    }
+}
+
 final class WindowLiftAvoidanceTests: XCTestCase {
     private let visibleFrame = CGRect(x: 0, y: 0, width: 1512, height: 949)
     private let geometry = WindowLiftAvoidance.Geometry(

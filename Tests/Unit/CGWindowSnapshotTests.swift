@@ -115,6 +115,94 @@ final class CGWindowSnapshotTests: XCTestCase {
         XCTAssertNotEqual(AppTrackerCGWindowSnapshot.failed, AppTrackerCGWindowSnapshot.parse([]))
     }
 
+    func testCFParseMatchesSwiftParseForSyntheticWindowList() throws {
+        let rect = CGRect(x: -350.5, y: 25, width: 800.5, height: 600)
+        let rows: [[String: Any]] = [
+            windowInfo(id: 11, layer: 0, isOnScreen: true, pid: 100, alpha: 0.25, bounds: rect),
+            [
+                kCGWindowNumber as String: 12,
+                kCGWindowLayer as String: 0,
+                kCGWindowIsOnscreen as String: NSNumber(value: 1.0),
+                kCGWindowOwnerPID as String: "100",
+                kCGWindowAlpha as String: "0.5",
+                kCGWindowBounds as String: ["X": "invalid", "Y": 25, "Width": 100, "Height": 100],
+            ],
+            [
+                kCGWindowNumber as String: 13,
+                kCGWindowLayer as String: 0,
+                kCGWindowIsOnscreen as String: NSNumber(value: 2),
+                kCGWindowOwnerPID as String: NSNumber(value: 99.5),
+                kCGWindowAlpha as String: false,
+                kCGWindowBounds as String: "invalid",
+            ],
+            windowInfo(id: 14, layer: 0, isOnScreen: false, pid: 101),
+            windowInfo(id: 15, layer: 0, isOnScreen: nil, pid: nil),
+            windowInfo(id: 21, layer: -3, isOnScreen: true, pid: 100, alpha: 1, bounds: rect),
+            windowInfo(id: 22, layer: 3, isOnScreen: true, pid: 100),
+            [kCGWindowLayer as String: 0],
+            [kCGWindowNumber as String: 23, kCGWindowIsOnscreen as String: true],
+            [kCGWindowNumber as String: 24, kCGWindowLayer as String: 0.25],
+            [kCGWindowNumber as String: "25", kCGWindowLayer as String: 0],
+            [kCGWindowNumber as String: -1, kCGWindowLayer as String: 0],
+            [kCGWindowNumber as String: UInt64(UInt32.max) + 1, kCGWindowLayer as String: 0],
+            [
+                kCGWindowNumber as String: 16,
+                kCGWindowLayer as String: 0,
+                kCGWindowOwnerPID as String: Int64(Int32.max) + 1,
+                kCGWindowBounds as String: ["X": 3],
+            ],
+        ]
+        let list = NSArray(array: rows.map { $0 as NSDictionary }) as CFArray
+        try assertCFParseMatchesSwiftParse(list)
+
+        let snapshot = AppTrackerCGWindowSnapshot.parse(cgWindowInfo: list, includeDiagnosticDetails: true)
+        XCTAssertEqual(snapshot.allWindowIDs, [11, 12, 13, 14, 15, 16])
+        XCTAssertEqual(snapshot.onScreenWindowIDs, [11, 12])
+        XCTAssertEqual(snapshot.belowNormalLayerWindowIDs, [21])
+        XCTAssertEqual(snapshot.diagnosticOnScreenWindowIDs, [11, 12, 21, 22, 23])
+        XCTAssertEqual(snapshot.layerByWindowID, [11: 0, 12: 0, 13: 0, 14: 0, 15: 0, 16: 0, 21: -3, 22: 3])
+        XCTAssertEqual(snapshot.windowIDsByPID, [100: [11], 101: [14]])
+        XCTAssertEqual(snapshot.alphaByWindowID, [11: 0.25, 13: 0])
+        XCTAssertEqual(snapshot.boundsByWindowID, [11: rect])
+    }
+
+    func testCFParseDistinguishesEmptyAndFailedCaptures() {
+        let empty = NSArray() as CFArray
+        XCTAssertEqual(AppTrackerCGWindowSnapshot.parse(cgWindowInfo: empty), AppTrackerCGWindowSnapshot.parse([]))
+        XCTAssertEqual(AppTrackerCGWindowSnapshot.parse(cgWindowInfo: nil), .failed)
+        XCTAssertEqual(AppTrackerCGWindowSnapshot.layerZeroWindowIDs(in: empty), [])
+        XCTAssertEqual(AppTrackerCGWindowSnapshot.layerZeroWindowIDs(in: nil), [])
+
+        let validRow = windowInfo(id: 11, layer: 0, isOnScreen: true, pid: 100)
+        let mixed = NSArray(array: [validRow, "invalid"] as [Any]) as CFArray
+        XCTAssertNil(mixed as? [[String: Any]])
+        XCTAssertEqual(AppTrackerCGWindowSnapshot.parse(cgWindowInfo: mixed), .failed)
+        XCTAssertEqual(AppTrackerCGWindowSnapshot.layerZeroWindowIDs(in: mixed), [])
+    }
+
+    func testCFParseMatchesSwiftParseForSystemWindowLists() throws {
+        for options: CGWindowListOption in [.optionAll, [.optionOnScreenOnly, .excludeDesktopElements]] {
+            guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID), CFArrayGetCount(list) > 0 else {
+                throw XCTSkip("This test requires a WindowServer session with windows.")
+            }
+            try assertCFParseMatchesSwiftParse(list)
+        }
+    }
+
+    private func assertCFParseMatchesSwiftParse(_ list: CFArray) throws {
+        let rows = try XCTUnwrap(list as? [[String: Any]])
+        for includeDetails in [false, true] {
+            XCTAssertEqual(
+                AppTrackerCGWindowSnapshot.parse(cgWindowInfo: list, includeDiagnosticDetails: includeDetails),
+                AppTrackerCGWindowSnapshot.parse(rows, includeDiagnosticDetails: includeDetails)
+            )
+        }
+        XCTAssertEqual(
+            AppTrackerCGWindowSnapshot.layerZeroWindowIDs(in: list),
+            AppTrackerCGWindowSnapshot.parse(rows).allWindowIDs
+        )
+    }
+
     private func windowInfo(
         id: Int,
         layer: Int,
