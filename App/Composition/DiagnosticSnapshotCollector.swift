@@ -131,8 +131,6 @@ enum DiagnosticSnapshotCollector {
                             titleRules: titleRules(seat.title, bid: bid, messagingIDs: messagingIDs)
                                 + " messagingAbsorbed=\(projections.values.contains { $0.projection.messagingAbsorbedIDs.contains(seat.token) })")
                     }
-                    let eligibilityApp = AppTrackerWindowEligibility.Application(bundleIdentifier: bid, appName: app.appName,
-                        activationPolicy: app.activationPolicy, executablePath: app.executablePath)
                     let readWindows = windows.map { window in
                         DiagnosticReadWindow(cgID: window.cgWindowID, title: window.titleRead == .empty ? "" : window.title,
                             role: window.role, subrole: window.subrole,
@@ -143,7 +141,7 @@ enum DiagnosticSnapshotCollector {
                                 subrole: window.subrole, bounds: window.bounds,
                                 alpha: window.cgWindowID.flatMap { cg.alphaByWindowID[$0] }, isMinimized: window.isMinimized,
                                 isBelowNormalLayer: window.cgWindowID.map(cg.belowNormalLayerWindowIDs.contains) ?? false,
-                                application: eligibilityApp).rawValue,
+                                application: app.eligibilityApplication).rawValue,
                             titleRules: titleRules(window.title, bid: bid, messagingIDs: messagingIDs))
                     }
                     let error: Int32?

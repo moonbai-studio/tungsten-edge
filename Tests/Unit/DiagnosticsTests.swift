@@ -37,9 +37,77 @@ final class DiagnosticEligibilityTests: XCTestCase {
             (candidate(bid: "com.electron.lark", alpha: 0), .transparent)
         ]
         for (input, expected) in cases {
-            XCTAssertEqual(policy.verdict(input), expected)
+            assertVerdicts(input, expected)
             XCTAssertEqual(policy.evaluate(input), expected == .eligible ? .keep : .filter)
         }
+    }
+
+    func testExecutablePathFragmentsAndOrdinaryPaths() {
+        for fragment in [
+            "ThemeWidgetControlViewService.xpc",
+            "ChronoCore.framework/Support/chronod",
+            "DockHelper.xpc",
+            "com.apple.dock.extra.xpc",
+            "ControlCenterHelper.xpc"
+        ] {
+            assertVerdicts(candidate(path: "/Test/\(fragment)/Contents/MacOS/Helper"), .systemSurfaceExecutable)
+        }
+        assertVerdicts(candidate(path: "/Test/Share.appex/Contents/MacOS/Share"), .systemSurfaceExtension)
+        assertVerdicts(candidate(path: "/Applications/Editor.app/Contents/MacOS/Editor"), .eligible)
+        assertVerdicts(candidate(path: "/Test/Share.appex"), .eligible)
+        assertVerdicts(candidate(path: nil), .eligible)
+    }
+
+    func testOverlappingFiltersPreserveVerdictPriority() {
+        let extensionAndExecutable = "/Test/Share.appex/Contents/XPCServices/DockHelper.xpc/Contents/MacOS/Helper"
+        let executable = "/Test/DockHelper.xpc/Contents/MacOS/Helper"
+        let filteredTitle = "  Notification Center\n"
+        assertVerdicts(candidate(bid: DockWindowEligibilityPolicy.selfBundleIdentifier, name: "Control Center",
+            title: filteredTitle, alpha: 0, activation: .prohibited, path: extensionAndExecutable), .selfApp)
+        assertVerdicts(candidate(bid: "com.electron.lark", name: "Control Center",
+            title: filteredTitle, alpha: 0, activation: .prohibited, path: extensionAndExecutable), .transparent)
+        assertVerdicts(candidate(bid: "com.electron.lark", name: "Control Center",
+            title: filteredTitle, activation: .prohibited, path: extensionAndExecutable), .eligible)
+        assertVerdicts(candidate(bid: "com.apple.controlcenter", name: "Control Center",
+            title: filteredTitle, activation: .prohibited, path: extensionAndExecutable), .systemSurfaceBundle)
+        assertVerdicts(candidate(name: "Control Center", title: filteredTitle,
+            activation: .prohibited, path: extensionAndExecutable), .systemSurfaceAppName)
+        assertVerdicts(candidate(title: filteredTitle, activation: .prohibited,
+            path: extensionAndExecutable), .systemSurfaceExtension)
+        assertVerdicts(candidate(title: filteredTitle, activation: .prohibited,
+            path: executable), .systemSurfaceExecutable)
+        let activationPolicies: [NSApplication.ActivationPolicy] = [.prohibited, .accessory, .regular]
+        for activation in activationPolicies {
+            assertVerdicts(candidate(title: filteredTitle, bounds: .zero, activation: activation), .systemSurfaceTitle)
+        }
+    }
+
+    func testTrackedApplicationReusesPathVerdictAcrossWindows() {
+        let app = AppEntry(pid: 1, bundleIdentifier: "test.app", appName: "App", activationPolicy: .regular,
+            executablePath: "/Test/DockHelper.xpc/Contents/MacOS/Helper", windowsByID: [:],
+            windowOrder: [], isHidden: false)
+        let eligibility = AppTrackerWindowEligibility()
+        XCTAssertEqual(eligibility.verdict(title: "Window", role: kAXWindowRole as String,
+            subrole: kAXStandardWindowSubrole as String, bounds: frame, alpha: 1, isMinimized: false,
+            isBelowNormalLayer: false, application: app.eligibilityApplication), .systemSurfaceExecutable)
+        XCTAssertEqual(eligibility.verdict(title: "通知中心", role: kAXWindowRole as String,
+            subrole: kAXStandardWindowSubrole as String, bounds: frame, alpha: 0, isMinimized: false,
+            isBelowNormalLayer: false, application: app.eligibilityApplication), .transparent)
+    }
+
+    private func assertVerdicts(
+        _ input: DockWindowEligibilityPolicy.Candidate, _ expected: DockWindowEligibilityPolicy.Verdict,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let application = AppTrackerWindowEligibility.Application(bundleIdentifier: input.bundleIdentifier,
+            appName: input.appName, activationPolicy: input.activationPolicy, executablePath: input.executablePath)
+        let cached = AppTrackerWindowEligibility().verdict(title: input.title, role: kAXWindowRole as String,
+            subrole: input.subrole, bounds: input.bounds, alpha: input.alpha, isMinimized: false,
+            isBelowNormalLayer: false, application: application)
+        let raw = policy.verdict(input)
+        let path = input.executablePath ?? "nil"
+        XCTAssertEqual(raw, expected, path, file: file, line: line)
+        XCTAssertEqual(cached, raw, path, file: file, line: line)
     }
 
     func testEveryInventoryReasonAndBoolAdapter() {
