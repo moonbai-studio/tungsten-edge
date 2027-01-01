@@ -126,6 +126,7 @@ final class IconRenditionChoiceTests: XCTestCase {
         // Inserting "d" must evict only "b", keeping "a", "c", and "d".
         _ = cache.image(name: "d", points: 40, displayScale: 2, appearance: appearance, allowsRendering: true, source: load)
         XCTAssertEqual(cache.count, 3)
+        XCTAssertEqual(cache.evictionCount, 1)
         XCTAssertEqual(sourceCalls, 4)
         XCTAssertTrue(cache.hasCached(name: "a", points: 40, displayScale: 2, appearance: appearance))
         XCTAssertFalse(cache.hasCached(name: "b", points: 40, displayScale: 2, appearance: appearance))
@@ -181,5 +182,99 @@ final class IconRenditionChoiceTests: XCTestCase {
         cache.removeAll(name: "a")
         XCTAssertFalse(cache.hasCached(name: "a", points: 36, displayScale: 2, appearance: appearance))
         XCTAssertTrue(cache.hasCached(name: "c", points: 40, displayScale: 2, appearance: appearance))
+    }
+
+    // MARK: - AppIconBitmapStore Stale-Bitmap Invalidation
+
+    private func makeStamp(inode: UInt64, modSec: Int) -> AppIconStamp {
+        AppIconStamp(
+            bundleInode: inode,
+            bundleChangeSeconds: modSec,
+            bundleChangeNanoseconds: 0,
+            infoPlistExists: true,
+            infoPlistInode: inode + 1,
+            infoPlistModificationSeconds: modSec,
+            infoPlistModificationNanoseconds: 0
+        )
+    }
+
+    @MainActor
+    func testOtherSizeBitmapsClearedWhenAppPathOrStampChanges() {
+        let appearance = NSAppearance(named: .darkAqua)
+        let bundleID = "com.test.moved"
+        var activePath: String? = "/Applications/Old.app"
+        var existingPaths: Set<String> = ["/Applications/Old.app"]
+        var stamps: [String: AppIconStamp] = ["/Applications/Old.app": makeStamp(inode: 10, modSec: 100)]
+        var invalidations = 0
+
+        let store = AppIconBitmapStore(
+            bitmaps: IconBitmapCache(capacity: 16),
+            resolvePath: { _ in activePath },
+            fileExists: { existingPaths.contains($0) },
+            stampAtPath: { stamps[$0] },
+            loadFileIcon: { _ in self.makeSyntheticIcon() },
+            loadGenericIcon: { self.makeSyntheticIcon() },
+            onStaleBitmapsInvalidated: { invalidations += 1 }
+        )
+
+        // Initial bar-size render caches 40pt@2x and records Old.app metadata.
+        _ = store.image(for: bundleID, points: 40, displayScale: 2, appearance: appearance, allowsRendering: true)
+        XCTAssertTrue(store.bitmaps.hasCached(name: bundleID, points: 40, displayScale: 2, appearance: appearance))
+        XCTAssertEqual(invalidations, 0)
+
+        // App moves to a new path; requesting drawer size 76pt@2x must evict the stale 40pt@2x bitmap.
+        activePath = "/Applications/New.app"
+        existingPaths = ["/Applications/New.app"]
+        stamps["/Applications/New.app"] = makeStamp(inode: 20, modSec: 200)
+
+        _ = store.image(for: bundleID, points: 76, displayScale: 2, appearance: appearance, allowsRendering: true)
+        XCTAssertFalse(store.bitmaps.hasCached(name: bundleID, points: 40, displayScale: 2, appearance: appearance))
+        XCTAssertTrue(store.bitmaps.hasCached(name: bundleID, points: 76, displayScale: 2, appearance: appearance))
+        XCTAssertEqual(store.metadata[bundleID]?.path, "/Applications/New.app")
+        XCTAssertEqual(invalidations, 1)
+
+        // App updates in place (same path, newer stamp); requesting 18pt@2x must evict the stale 76pt@2x bitmap.
+        stamps["/Applications/New.app"] = makeStamp(inode: 20, modSec: 300)
+        _ = store.image(for: bundleID, points: 18, displayScale: 2, appearance: appearance, allowsRendering: true)
+        XCTAssertFalse(store.bitmaps.hasCached(name: bundleID, points: 76, displayScale: 2, appearance: appearance))
+        XCTAssertTrue(store.bitmaps.hasCached(name: bundleID, points: 18, displayScale: 2, appearance: appearance))
+        XCTAssertEqual(invalidations, 2)
+    }
+
+    @MainActor
+    func testOtherSizeBitmapsClearedWhenGenericIconBecomesRealApp() {
+        let appearance = NSAppearance(named: .darkAqua)
+        let bundleID = "com.test.lateinstall"
+        var activePath: String? = nil
+        var existingPaths: Set<String> = []
+        var stamps: [String: AppIconStamp] = [:]
+        var invalidations = 0
+
+        let store = AppIconBitmapStore(
+            bitmaps: IconBitmapCache(capacity: 16),
+            resolvePath: { _ in activePath },
+            fileExists: { existingPaths.contains($0) },
+            stampAtPath: { stamps[$0] },
+            loadFileIcon: { _ in self.makeSyntheticIcon() },
+            loadGenericIcon: { self.makeSyntheticIcon() },
+            onStaleBitmapsInvalidated: { invalidations += 1 }
+        )
+
+        // First lookup cannot resolve the bundle, so a generic 40pt@2x bitmap is cached with nil path/stamp.
+        _ = store.image(for: bundleID, points: 40, displayScale: 2, appearance: appearance, allowsRendering: true)
+        XCTAssertTrue(store.bitmaps.hasCached(name: bundleID, points: 40, displayScale: 2, appearance: appearance))
+        XCTAssertNil(store.metadata[bundleID]?.path)
+        XCTAssertEqual(invalidations, 0)
+
+        // Bundle later resolves to a real app; requesting 76pt@2x must evict the generic 40pt@2x bitmap.
+        activePath = "/Applications/Real.app"
+        existingPaths = ["/Applications/Real.app"]
+        stamps["/Applications/Real.app"] = makeStamp(inode: 30, modSec: 400)
+
+        _ = store.image(for: bundleID, points: 76, displayScale: 2, appearance: appearance, allowsRendering: true)
+        XCTAssertFalse(store.bitmaps.hasCached(name: bundleID, points: 40, displayScale: 2, appearance: appearance))
+        XCTAssertTrue(store.bitmaps.hasCached(name: bundleID, points: 76, displayScale: 2, appearance: appearance))
+        XCTAssertEqual(store.metadata[bundleID]?.path, "/Applications/Real.app")
+        XCTAssertEqual(invalidations, 1)
     }
 }

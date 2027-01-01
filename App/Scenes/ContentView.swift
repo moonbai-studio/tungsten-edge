@@ -442,15 +442,6 @@ struct DebugConsoleView: View {
 
 @MainActor
 enum AppIconResolver {
-    /// Holds only path + filesystem stamp per tracked bundle id for freshness invalidation —
-    /// never retains the multi-representation `NSImage` after `IconBitmapCache` renders the
-    /// exact-pixel bitmap. All UI call sites read `bitmaps` first in O(1); releasing the source
-    /// `NSImage` immediately inside `autoreleasepool` avoids piling up decoded reps during bursts.
-    private struct IconMetadata {
-        let path: String?
-        let stamp: AppIconStamp?
-    }
-
     @MainActor
     final class PrewarmToken {
         fileprivate private(set) var isCancelled = false
@@ -460,30 +451,32 @@ enum AppIconResolver {
         }
     }
 
-    private static var metadata: [String: IconMetadata] = [:]
-    private static var lastKnownPaths: [String: String] = [:]
-    @MainActor private static let bitmaps = IconBitmapCache()
     private static let logger = Logger(subsystem: "com.caye.macosdockcc.v2", category: "AppIconResolver")
     private static var activationObserver: NSObjectProtocol?
-    private static let freshnessChecker = AppIconFreshnessChecker(
-        snapshot: {
-            metadata.compactMap { bundleID, entry in
-                guard let path = entry.path else { return nil }
-                return AppIconFreshnessChecker.Entry(key: bundleID, path: path, stamp: entry.stamp)
+    private static let store = AppIconBitmapStore(
+        resolvePath: { bundleIdentifier in
+            if bundleIdentifier == Bundle.main.bundleIdentifier,
+               FileManager.default.fileExists(atPath: Bundle.main.bundleURL.path) {
+                return Bundle.main.bundleURL.path
             }
+            return NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier)?.path
         },
+        fileExists: { FileManager.default.fileExists(atPath: $0) },
+        stampAtPath: { AppIconStamp.stamp(atPath: $0) },
+        loadFileIcon: { NSWorkspace.shared.icon(forFile: $0) },
+        loadGenericIcon: { NSWorkspace.shared.icon(for: .applicationBundle) },
+        onStaleBitmapsInvalidated: {
+            DispatchQueue.main.async { AppIconRevision.shared.advance() }
+        }
+    )
+    private static let freshnessChecker = AppIconFreshnessChecker(
+        snapshot: { store.freshnessSnapshot() },
         didCheck: { entries in
-            var invalidated = false
-            for entry in entries {
-                // A cache miss may have replaced this entry while the filesystem check ran.
-                guard let current = metadata[entry.key], current.path == entry.path,
-                      current.stamp != entry.stamp else { continue }
-                metadata.removeValue(forKey: entry.key)
-                bitmaps.removeAll(name: entry.key)
-                logger.debug("图标变了：\(entry.key, privacy: .public)")
-                invalidated = true
+            let invalidated = store.applyFreshnessCheck(entries)
+            for key in invalidated {
+                logger.debug("图标变了：\(key, privacy: .public)")
             }
-            if invalidated { AppIconRevision.shared.advance() }
+            if !invalidated.isEmpty { AppIconRevision.shared.advance() }
         }
     )
 
@@ -504,14 +497,19 @@ enum AppIconResolver {
     @MainActor
     static func icon(for bundleIdentifier: String, points: CGFloat, displayScale: CGFloat,
                      colorScheme: ColorScheme, allowsRendering: Bool) -> NSImage {
-        bitmaps.image(name: bundleIdentifier, points: points, displayScale: displayScale,
-                      appearance: NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua),
-                      allowsRendering: allowsRendering) { loadSourceIcon(for: bundleIdentifier) }
+        observeActivationIfNeeded()
+        return store.image(
+            for: bundleIdentifier,
+            points: points,
+            displayScale: displayScale,
+            appearance: NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua),
+            allowsRendering: allowsRendering
+        )
     }
 
     /// Warms drawer cell bitmaps across the actual connected display scales in time-budgeted
     /// main-thread slices, draining per-icon rendering temporaries via `autoreleasepool` before
-    /// the drawer hosting tree lays out.
+    /// the drawer hosting tree lays out. Always invokes `onComplete` asynchronously.
     @MainActor
     @discardableResult
     static func prewarmDrawerIcons(
@@ -520,6 +518,7 @@ enum AppIconResolver {
         batchBudget: TimeInterval = 0.004,
         onComplete: @escaping @MainActor () -> Void
     ) -> PrewarmToken {
+        observeActivationIfNeeded()
         let token = PrewarmToken()
         let orderedIDs = DrawerIconPrewarmPlan.orderedUniqueBundleIDs(bundleIDs)
         let targetScales = DrawerIconPrewarmPlan.targetScales(connectedScales: connectedScales)
@@ -529,11 +528,14 @@ enum AppIconResolver {
         // Filter up front so a second screen unit finishes in one turn with zero extra work.
         let pending = orderedIDs.filter { id in
             targetScales.contains { scale in
-                !bitmaps.hasCached(name: id, points: points, displayScale: scale, appearance: darkAppearance)
+                !store.bitmaps.hasCached(name: id, points: points, displayScale: scale, appearance: darkAppearance)
             }
         }
         guard !pending.isEmpty else {
-            onComplete()
+            DispatchQueue.main.async {
+                guard !token.isCancelled else { return }
+                onComplete()
+            }
             return token
         }
 
@@ -544,9 +546,7 @@ enum AppIconResolver {
             while cursor < pending.count {
                 let id = pending[cursor]
                 cursor += 1
-                bitmaps.warm(name: id, points: points, displayScales: targetScales, appearance: darkAppearance) {
-                    loadSourceIcon(for: id)
-                }
+                store.warm(for: id, points: points, displayScales: targetScales, appearance: darkAppearance)
                 if CFAbsoluteTimeGetCurrent() >= deadline { break }
             }
             if cursor < pending.count {
@@ -558,83 +558,5 @@ enum AppIconResolver {
 
         DispatchQueue.main.async { runBatch() }
         return token
-    }
-
-    /// The system icon with its small plated renditions removed — loaded on demand for rendering
-    /// and released immediately once the exact-pixel bitmap is cached.
-    static func icon(for bundleIdentifier: String) -> NSImage {
-        loadSourceIcon(for: bundleIdentifier)
-    }
-
-    private static func loadSourceIcon(for bundleIdentifier: String) -> NSImage {
-        observeActivationIfNeeded()
-
-        let shared: NSImage
-        let path: String?
-        let stamp: AppIconStamp?
-
-        if let existing = metadata[bundleIdentifier],
-           let existingPath = existing.path,
-           FileManager.default.fileExists(atPath: existingPath) {
-            // Reuse the tracked path on multi-size renders without an extra LaunchServices lookup;
-            // activation freshness checks still validate the stamp on disk.
-            path = existingPath
-            stamp = existing.stamp
-            shared = NSWorkspace.shared.icon(forFile: existingPath)
-        } else {
-            let resolvedURL: URL? = {
-                if bundleIdentifier == Bundle.main.bundleIdentifier,
-                   FileManager.default.fileExists(atPath: Bundle.main.bundleURL.path) {
-                    return Bundle.main.bundleURL
-                }
-                return NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier)
-            }()
-            if let appURL = resolvedURL {
-                if lastKnownPaths[bundleIdentifier] == nil, lastKnownPaths.count >= 512 {
-                    lastKnownPaths.removeAll()
-                }
-                lastKnownPaths[bundleIdentifier] = appURL.path
-                path = appURL.path
-                stamp = AppIconStamp.stamp(atPath: appURL.path)
-                logger.debug("取图标：\(bundleIdentifier, privacy: .public)")
-                shared = NSWorkspace.shared.icon(forFile: appURL.path)
-            } else if let lastPath = lastKnownPaths[bundleIdentifier],
-                      FileManager.default.fileExists(atPath: lastPath) {
-                // LaunchServices may briefly miss a just-modified bundle; without this fallback,
-                // a pathless generic icon would never be checked again.
-                path = lastPath
-                stamp = AppIconStamp.stamp(atPath: lastPath)
-                logger.debug("取图标（按上次路径）：\(bundleIdentifier, privacy: .public)")
-                shared = NSWorkspace.shared.icon(forFile: lastPath)
-            } else {
-                path = nil
-                stamp = nil
-                shared = NSWorkspace.shared.icon(for: .applicationBundle)
-            }
-            if metadata[bundleIdentifier] == nil, metadata.count >= 512 {
-                metadata.removeAll()
-            }
-            metadata[bundleIdentifier] = IconMetadata(path: path, stamp: stamp)
-        }
-
-        // copy() first: `icon(forFile:)` hands out a shared cached NSImage.
-        let icon = (shared.copy() as? NSImage) ?? shared
-        removePlatedRepresentations(from: icon)
-        icon.size = NSSize(width: 32, height: 32)
-        return icon
-    }
-
-    /// Drops the small @1x representations (16 / 18 / 24 / 32pt at 1x). For an app icon that does not
-    /// follow the system icon shape, IconServices draws exactly those on a grey rounded plate while
-    /// the @2x and ≥128pt ones stay clean, and an 18px draw (the drawer capsule preview on Retina, any
-    /// small icon on a 1x display) picks them by exact pixel match — a white ring around the icon.
-    /// The @2x representations cover the same pixel sizes, so nothing is lost.
-    private static func removePlatedRepresentations(from icon: NSImage) {
-        let plated = icon.representations.filter {
-            $0.size.width < 128 && CGFloat($0.pixelsWide) <= $0.size.width
-        }
-        // Never strip an image down to nothing.
-        guard plated.count < icon.representations.count else { return }
-        plated.forEach(icon.removeRepresentation)
     }
 }

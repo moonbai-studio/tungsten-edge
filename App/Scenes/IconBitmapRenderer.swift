@@ -73,7 +73,7 @@ final class IconBitmapCache {
     private final class Node {
         let key: Key
         var image: NSImage
-        var prev: Node?
+        weak var prev: Node?
         var next: Node?
 
         init(key: Key, image: NSImage) {
@@ -88,6 +88,8 @@ final class IconBitmapCache {
     private var tail: Node? // LRU
     /// Rendered pixel sizes per icon, for the stand-in lookup while rendering is paused.
     private var renderedSizes: [String: [Int]] = [:]
+    /// Total LRU evictions since init (diagnostic metric for observing capacity headroom).
+    private(set) var evictionCount: Int = 0
 
     var count: Int { nodesByKey.count }
 
@@ -195,6 +197,7 @@ final class IconBitmapCache {
         guard let victim = tail else { return }
         unlink(victim)
         nodesByKey.removeValue(forKey: victim.key)
+        evictionCount += 1
         let sKey = sizesKey(for: victim.key)
         if var sizes = renderedSizes[sKey] {
             sizes.removeAll { $0 == victim.key.pixels }
@@ -227,5 +230,161 @@ final class IconBitmapCache {
         if let next { next.prev = prev } else { tail = prev }
         node.prev = nil
         node.next = nil
+    }
+}
+
+/// Tracks lightweight `(path, stamp)` metadata alongside `IconBitmapCache` so an app moving,
+/// updating, or transitioning from a generic placeholder to a real app bundle evicts stale
+/// bitmaps of *other* sizes before storing the new metadata.
+@MainActor
+final class AppIconBitmapStore {
+    struct Metadata: Equatable {
+        let path: String?
+        let stamp: AppIconStamp?
+    }
+
+    let bitmaps: IconBitmapCache
+    private(set) var metadata: [String: Metadata] = [:]
+    private var lastKnownPaths: [String: String] = [:]
+    private let resolvePath: (String) -> String?
+    private let fileExists: (String) -> Bool
+    private let stampAtPath: (String) -> AppIconStamp?
+    private let loadFileIcon: (String) -> NSImage
+    private let loadGenericIcon: () -> NSImage
+    private let onStaleBitmapsInvalidated: () -> Void
+
+    init(
+        bitmaps: IconBitmapCache? = nil,
+        resolvePath: @escaping (String) -> String?,
+        fileExists: @escaping (String) -> Bool,
+        stampAtPath: @escaping (String) -> AppIconStamp?,
+        loadFileIcon: @escaping (String) -> NSImage,
+        loadGenericIcon: @escaping () -> NSImage,
+        onStaleBitmapsInvalidated: @escaping () -> Void
+    ) {
+        self.bitmaps = bitmaps ?? IconBitmapCache()
+        self.resolvePath = resolvePath
+        self.fileExists = fileExists
+        self.stampAtPath = stampAtPath
+        self.loadFileIcon = loadFileIcon
+        self.loadGenericIcon = loadGenericIcon
+        self.onStaleBitmapsInvalidated = onStaleBitmapsInvalidated
+    }
+
+    func freshnessSnapshot() -> [AppIconFreshnessChecker.Entry] {
+        metadata.compactMap { bundleID, entry in
+            guard let path = entry.path else { return nil }
+            return AppIconFreshnessChecker.Entry(key: bundleID, path: path, stamp: entry.stamp)
+        }
+    }
+
+    func applyFreshnessCheck(_ entries: [AppIconFreshnessChecker.Entry]) -> [String] {
+        var invalidatedKeys: [String] = []
+        for entry in entries {
+            // A cache miss may have replaced this entry while the filesystem check ran.
+            guard let current = metadata[entry.key], current.path == entry.path,
+                  current.stamp != entry.stamp else { continue }
+            metadata.removeValue(forKey: entry.key)
+            bitmaps.removeAll(name: entry.key)
+            invalidatedKeys.append(entry.key)
+        }
+        return invalidatedKeys
+    }
+
+    func image(
+        for bundleIdentifier: String,
+        points: CGFloat,
+        displayScale: CGFloat,
+        appearance: NSAppearance?,
+        allowsRendering: Bool
+    ) -> NSImage {
+        bitmaps.image(
+            name: bundleIdentifier,
+            points: points,
+            displayScale: displayScale,
+            appearance: appearance,
+            allowsRendering: allowsRendering
+        ) { loadSourceIcon(for: bundleIdentifier) }
+    }
+
+    func warm(
+        for bundleIdentifier: String,
+        points: CGFloat,
+        displayScales: [CGFloat],
+        appearance: NSAppearance?
+    ) {
+        bitmaps.warm(
+            name: bundleIdentifier,
+            points: points,
+            displayScales: displayScales,
+            appearance: appearance
+        ) { loadSourceIcon(for: bundleIdentifier) }
+    }
+
+    func loadSourceIcon(for bundleIdentifier: String) -> NSImage {
+        let shared: NSImage
+        let path: String?
+        let stamp: AppIconStamp?
+
+        if let existing = metadata[bundleIdentifier],
+           let existingPath = existing.path,
+           fileExists(existingPath) {
+            // Fast path on multi-size misses: avoid a LaunchServices lookup while still catching
+            // in-place bundle updates via a single stat.
+            let currentStamp = stampAtPath(existingPath)
+            path = existingPath
+            stamp = currentStamp
+            if existing.stamp != currentStamp {
+                bitmaps.removeAll(name: bundleIdentifier)
+                metadata[bundleIdentifier] = Metadata(path: path, stamp: stamp)
+                onStaleBitmapsInvalidated()
+            }
+            shared = loadFileIcon(existingPath)
+        } else {
+            if let resolvedPath = resolvePath(bundleIdentifier) {
+                if lastKnownPaths[bundleIdentifier] == nil, lastKnownPaths.count >= 512 {
+                    lastKnownPaths.removeAll()
+                }
+                lastKnownPaths[bundleIdentifier] = resolvedPath
+                path = resolvedPath
+                stamp = stampAtPath(resolvedPath)
+                shared = loadFileIcon(resolvedPath)
+            } else if let lastPath = lastKnownPaths[bundleIdentifier], fileExists(lastPath) {
+                // LaunchServices may briefly miss a just-modified bundle; without this fallback,
+                // a pathless generic icon would never be checked again.
+                path = lastPath
+                stamp = stampAtPath(lastPath)
+                shared = loadFileIcon(lastPath)
+            } else {
+                path = nil
+                stamp = nil
+                shared = loadGenericIcon()
+            }
+
+            if let old = metadata[bundleIdentifier], old.path != path || old.stamp != stamp {
+                bitmaps.removeAll(name: bundleIdentifier)
+                onStaleBitmapsInvalidated()
+            }
+            if metadata[bundleIdentifier] == nil, metadata.count >= 512 {
+                metadata.removeAll()
+            }
+            metadata[bundleIdentifier] = Metadata(path: path, stamp: stamp)
+        }
+
+        // copy() first: `icon(forFile:)` hands out a shared cached NSImage.
+        let icon = (shared.copy() as? NSImage) ?? shared
+        Self.removePlatedRepresentations(from: icon)
+        icon.size = NSSize(width: 32, height: 32)
+        return icon
+    }
+
+    /// Drops the small @1x representations (16 / 18 / 24 / 32pt at 1x) that IconServices draws on
+    /// a grey rounded plate; the @2x and ≥128pt ones cover the same pixel sizes cleanly.
+    private static func removePlatedRepresentations(from icon: NSImage) {
+        let plated = icon.representations.filter {
+            $0.size.width < 128 && CGFloat($0.pixelsWide) <= $0.size.width
+        }
+        guard plated.count < icon.representations.count else { return }
+        plated.forEach(icon.removeRepresentation)
     }
 }

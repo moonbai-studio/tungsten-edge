@@ -176,11 +176,10 @@ extension PanelCoordinator {
 
     /// 抽屉面板 + SwiftUI 宿主，**只建一次**；之后只在行列上限变了才换 rootView。
     /// 2026-09-04 之前每次打开都现建一棵视图树，主线程停顿 55～135ms 压在淡入开头（弹开掉帧主因）。
-    private func ensureDrawerHost(limits: StackGridLayout.Limits, screen: NSScreen? = nil) -> (NSPanel, NSHostingView<DrawerRootView>)? {
+    private func ensureDrawerHost(limits: StackGridLayout.Limits, screen: NSScreen) -> (NSPanel, NSHostingView<DrawerRootView>)? {
         if drawerPanel == nil {
-            let initialOrigin = screen?.visibleFrame.origin ?? .zero
             let panel = makeFloatingPanel(
-                contentRect: NSRect(origin: initialOrigin, size: lastDrawerSize),
+                contentRect: NSRect(origin: screen.visibleFrame.origin, size: lastDrawerSize),
                 usesLiquidGlass: usesLiquidGlass
             )
             configurePanel(panel, backgroundColor: NSColor(white: 1.0, alpha: 0.0), appliesLevelOverride: false)
