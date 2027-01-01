@@ -1,9 +1,10 @@
 import CoreGraphics
 import XCTest
 
-/// Pure decision locks for CG full-table reuse: split structural/title generations,
-/// probe comparisons, nil-failure fallback, alpha/layer/bounds vetoes, trailing source
-/// structural priority, shadow diffing, and hit-rate metrics.
+/// Pure decision locks for CG full-table reuse: quiet vs title-only boundaries,
+/// split structural/title generations, per-pid geometry invalidation, probe comparisons,
+/// nil-failure fallback, alpha/layer/bounds/off-screen-tab guards, trailing-source coalescing,
+/// shadow diffing, and hit-rate metrics.
 final class CGSnapshotReuseDecisionTests: XCTestCase {
     private func input(
         reuseEnabled: Bool = true,
@@ -14,6 +15,7 @@ final class CGSnapshotReuseDecisionTests: XCTestCase {
         cacheAge: TimeInterval = 0.5,
         structuralGenerationMatches: Bool = true,
         titleGenerationMatches: Bool = true,
+        pidGeometryChangedSinceCache: Bool = false,
         hasAbsenceClock: Bool = false,
         hasPhantomCandidate: Bool = false,
         hasAbsentProbe: Bool = false,
@@ -28,6 +30,7 @@ final class CGSnapshotReuseDecisionTests: XCTestCase {
             cacheAge: cacheAge,
             structuralGenerationMatches: structuralGenerationMatches,
             titleGenerationMatches: titleGenerationMatches,
+            pidGeometryChangedSinceCache: pidGeometryChangedSinceCache,
             hasAbsenceClock: hasAbsenceClock,
             hasPhantomCandidate: hasPhantomCandidate,
             hasAbsentProbe: hasAbsentProbe,
@@ -46,13 +49,15 @@ final class CGSnapshotReuseDecisionTests: XCTestCase {
         )
     }
 
-    func testTitleKillSwitchForcesCaptureOnTitleEventOnly() {
+    func testTitleKillSwitchForcesCaptureOnTitleEventOnlyAndIgnoresPerPidGeometry() {
         XCTAssertEqual(
             CGSnapshotReuseDecision.preVerdict(input(titleReuseEnabled: false, titleGenerationMatches: false)),
             .captureAndPrime(.titleEventSinceCacheDisabled)
         )
         XCTAssertEqual(
-            CGSnapshotReuseDecision.preVerdict(input(titleReuseEnabled: false, titleGenerationMatches: true)),
+            CGSnapshotReuseDecision.preVerdict(
+                input(titleReuseEnabled: false, titleGenerationMatches: true, pidGeometryChangedSinceCache: true)
+            ),
             .probeThenCompare(.quiet)
         )
     }
@@ -110,6 +115,19 @@ final class CGSnapshotReuseDecisionTests: XCTestCase {
         )
     }
 
+    func testPerPidGeometryChangeForcesCaptureWhenTitleReuseEnabled() {
+        XCTAssertEqual(
+            CGSnapshotReuseDecision.preVerdict(input(pidGeometryChangedSinceCache: true)),
+            .captureAndPrime(.geometryChangedSinceCache)
+        )
+        XCTAssertEqual(
+            CGSnapshotReuseDecision.preVerdict(
+                input(titleGenerationMatches: false, pidGeometryChangedSinceCache: true)
+            ),
+            .captureAndPrime(.geometryChangedSinceCache)
+        )
+    }
+
     func testAbsenceClockForcesCapture() {
         XCTAssertEqual(
             CGSnapshotReuseDecision.preVerdict(input(hasAbsenceClock: true)),
@@ -124,10 +142,10 @@ final class CGSnapshotReuseDecisionTests: XCTestCase {
         )
     }
 
-    func testActiveAbsentProbeForcesCapture() {
+    func testActiveAbsentProbeBlocksTitleOnlyReuseWithoutChangingQuietBoundary() {
         XCTAssertEqual(
-            CGSnapshotReuseDecision.preVerdict(input(hasAbsentProbe: true)),
-            .captureAndPrime(.absentProbeActive)
+            CGSnapshotReuseDecision.preVerdict(input(titleGenerationMatches: true, hasAbsentProbe: true)),
+            .probeThenCompare(.quiet)
         )
         XCTAssertEqual(
             CGSnapshotReuseDecision.preVerdict(input(titleGenerationMatches: false, hasAbsentProbe: true)),
@@ -172,7 +190,6 @@ final class CGSnapshotReuseDecisionTests: XCTestCase {
             ),
             .reuse
         )
-        // Tab switch disguised as rename: allWindowIDs unchanged, onScreen changed.
         XCTAssertEqual(
             CGSnapshotReuseDecision.probeVerdict(
                 mode: .titleOnly,
@@ -183,7 +200,6 @@ final class CGSnapshotReuseDecisionTests: XCTestCase {
             ),
             .captureAndPrime(.onScreenProbeChanged)
         )
-        // Background tab created or transient window added: onScreen unchanged, allWindowIDs changed.
         XCTAssertEqual(
             CGSnapshotReuseDecision.probeVerdict(
                 mode: .titleOnly,
@@ -270,7 +286,22 @@ final class CGSnapshotReuseDecisionTests: XCTestCase {
         ))
     }
 
-    func testCoalescedTrailingSourceGivesStructuralPriorityOverTitleAndPoll() {
+    func testOffScreenTabSwitchSuspectedOnlyWhenSeatLeavesAndNewUnseatedIDAppears() {
+        XCTAssertTrue(CGSnapshotReuseDecision.offScreenTabSwitchSuspected(
+            axWindowIDs: [11], seatCGIDs: [10]
+        ))
+        XCTAssertFalse(CGSnapshotReuseDecision.offScreenTabSwitchSuspected(
+            axWindowIDs: [10], seatCGIDs: [10]
+        ))
+        XCTAssertFalse(CGSnapshotReuseDecision.offScreenTabSwitchSuspected(
+            axWindowIDs: [10, 11], seatCGIDs: [10]
+        ))
+        XCTAssertFalse(CGSnapshotReuseDecision.offScreenTabSwitchSuspected(
+            axWindowIDs: [], seatCGIDs: [10]
+        ))
+    }
+
+    func testCoalescedTrailingSourceGivesStructuralPriorityAndKeepsNewerStructural() {
         XCTAssertEqual(
             CGSnapshotReuseDecision.coalescedTrailingSource(existing: .focusChanged, incoming: .titleChanged),
             .focusChanged
@@ -284,6 +315,10 @@ final class CGSnapshotReuseDecisionTests: XCTestCase {
             .windowCreated
         )
         XCTAssertEqual(
+            CGSnapshotReuseDecision.coalescedTrailingSource(existing: .windowCreated, incoming: .windowDestroyed),
+            .windowDestroyed
+        )
+        XCTAssertEqual(
             CGSnapshotReuseDecision.coalescedTrailingSource(existing: .titleChanged, incoming: .focusChanged),
             .focusChanged
         )
@@ -293,49 +328,53 @@ final class CGSnapshotReuseDecisionTests: XCTestCase {
         )
     }
 
-    func testShadowDiffReportsZeroOnMatchAndDetailsOnDivergence() {
+    func testShadowDiffCoversSeatsAXWindowsAndBackgroundTabs() {
         let rectA = CGRect(x: 0, y: 0, width: 500, height: 400)
         let rectB = CGRect(x: 1920, y: 0, width: 500, height: 400)
         let reused = AppTrackerCGWindowSnapshot(
-            allWindowIDs: [10],
+            allWindowIDs: [10, 11],
             onScreenWindowIDs: [10],
-            windowIDsByPID: [100: [10]],
-            alphaByWindowID: [10: 1.0],
-            boundsByWindowID: [10: rectA]
+            windowIDsByPID: [100: [10, 11]],
+            alphaByWindowID: [10: 1.0, 11: 1.0],
+            boundsByWindowID: [10: rectA, 11: rectA]
         )
-        let identical = reused
         XCTAssertTrue(CGSnapshotShadowDiff.mismatches(
-            pid: 100, seatCGIDs: [10], axWindowIDs: [10], reused: reused, fresh: identical
+            pid: 100, seatCGIDs: [10], axWindowIDs: [10], reused: reused, fresh: reused
         ).isEmpty)
 
-        let drifted = AppTrackerCGWindowSnapshot(
+        // Background tab 11 (not in seats or AX) changed bounds -> must be caught by expanded scope.
+        let bgDrifted = AppTrackerCGWindowSnapshot(
             allWindowIDs: [10, 11],
-            onScreenWindowIDs: [11],
+            onScreenWindowIDs: [10],
             windowIDsByPID: [100: [10, 11]],
-            alphaByWindowID: [10: 0.0],
-            boundsByWindowID: [10: rectB]
+            alphaByWindowID: [10: 1.0, 11: 1.0],
+            boundsByWindowID: [10: rectA, 11: rectB]
         )
-        let diffs = CGSnapshotShadowDiff.mismatches(
-            pid: 100, seatCGIDs: [10], axWindowIDs: [10], reused: reused, fresh: drifted
+        let bgDiffs = CGSnapshotShadowDiff.mismatches(
+            pid: 100, seatCGIDs: [10], axWindowIDs: [10], reused: reused, fresh: bgDrifted
         )
-        XCTAssertEqual(diffs.count, 4)
+        XCTAssertEqual(bgDiffs.count, 1)
+        XCTAssertTrue(bgDiffs[0].contains("bounds(11)"))
     }
 
-    func testMetricsTracksDenominatorsHitRateChurnAndShadowCounts() {
+    func testMetricsTracksTitleTriggeredRateOnScreenChangedAndShadowRaceSeparately() {
         var metrics = CGSnapshotReuseMetrics()
-        metrics.recordFresh(reason: .noCache, attemptedProbeMode: nil)
-        metrics.recordReuse(mode: .titleOnly)
-        metrics.recordShadowCheck(mode: .titleOnly, freshCaptureFailed: false, mismatches: [])
-        metrics.recordFresh(reason: .allWindowIDsProbeChanged, attemptedProbeMode: .titleOnly)
+        metrics.recordFresh(reason: .noCache, attemptedProbeMode: nil, source: .frontmostPoll)
+        metrics.recordFresh(reason: .cacheExpired, attemptedProbeMode: nil, source: .titleChanged)
+        metrics.recordReuse(mode: .titleOnly, source: .titleChanged)
+        metrics.recordShadowCheck(mode: .titleOnly, freshCaptureFailed: false, isRace: true, mismatches: ["race"])
+        metrics.recordFresh(reason: .onScreenProbeChanged, attemptedProbeMode: .titleOnly, source: .titleChanged)
+        metrics.recordFresh(reason: .allWindowIDsProbeChanged, attemptedProbeMode: .titleOnly, source: .titleChanged)
 
-        XCTAssertEqual(metrics.totalEventReads, 3)
-        XCTAssertEqual(metrics.titleProbeAttempts, 2)
-        XCTAssertEqual(metrics.reusedTitle, 1)
-        XCTAssertEqual(metrics.titleProbeHitRate, 0.5)
+        XCTAssertEqual(metrics.titleTriggeredReads, 4)
+        XCTAssertEqual(metrics.titleTriggeredReused, 1)
+        XCTAssertEqual(metrics.titleTriggeredHitRate, 0.25)
+        XCTAssertEqual(metrics.onScreenProbeChangedCount, 1)
         XCTAssertEqual(metrics.allIDsChurnMissCount, 1)
-        XCTAssertEqual(metrics.shadowCheckedTitle, 1)
+        XCTAssertEqual(metrics.shadowRaceTitle, 1)
         XCTAssertEqual(metrics.shadowMismatchTotal, 0)
-        XCTAssertTrue(metrics.summaryLine.contains("title=1/2"))
-        XCTAssertTrue(metrics.summaryLine.contains("allIDsChurn=1"))
+        XCTAssertTrue(metrics.summaryLine.contains("titleTriggered=1/4"))
+        XCTAssertTrue(metrics.summaryLine.contains("onScreenChanged=1"))
+        XCTAssertTrue(metrics.summaryLine.contains("shadowRace=1"))
     }
 }

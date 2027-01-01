@@ -2,27 +2,28 @@ import CoreGraphics
 import Foundation
 
 /// Event-read CG full-table reuse gate (`DOCK_CG_SNAPSHOT_REUSE=0` disables all reuse;
-/// `DOCK_TITLE_CG_REUSE=0` disables title-only reuse while keeping quiet polling reuse).
+/// `DOCK_TITLE_CG_REUSE=0` disables title-only reuse and restores legacy quiet-only behavior).
 ///
 /// Design:
 /// - Generations are split into **structural** (`cgStructuralGeneration`) and **title**
-///   (`cgTitleGeneration`). Only `handleTitleChanged` advances title generation alone; every
-///   other AX/workspace/geometry/screen/Space/lifecycle event advances structural generation.
-///   Reuse decisions NEVER inspect `source` (a coalesced trailing burst can overwrite a
-///   structural source with `.titleChanged`).
+///   (`cgTitleGeneration`). Only `handleTitleChanged` advances title generation alone;
+///   window move/resize/seat-bounds edits are tracked per-pid (`lastGeometryChangeByPID`) so an
+///   unrelated app moving never invalidates the global cache.
 /// - Both generations and the cache timestamp are sampled on MainActor **before** dispatching
-///   the background CG capture so events arriving mid-capture invalidate the newly primed cache.
-/// - Cache age (`defaultMaxCacheAge = 2.0s`) is measured from the last **real** full capture;
-///   reuse hits never extend the TTL.
-/// - Ordering invariant: **probes always run before a fresh full capture**, never after.
-///   Probes compare only against same-kind cached probes; `nil` (API failure) forces a fresh
-///   capture immediately so consecutive failures never compare equal (`[] == []`).
-/// - Title-only reuse (`.titleOnly`) requires BOTH the layer-0 on-screen probe AND the raw
-///   `.optionAll` window-ID probe (`CGWindowListCreate`) to match, plus zero-alpha, below-normal-
-///   layer, AX bounds-drift, and `absentProbe` guards.
+///   the background capture. Cache age (`defaultMaxCacheAge = 2.0s`) is measured from the last
+///   real capture (never extended by reuse hits) and is re-checked after the background AX read
+///   before committing a reuse hit.
+/// - Ordering invariant: the on-screen probe always runs **before** any fresh full capture;
+///   the cached all-layer ID set is extracted directly from that fresh full capture's
+///   `allLayerWindowIDs` (exact same WindowServer window universe as `CGWindowListCreate(.optionAll)`),
+///   eliminating both a redundant IPC call and any inter-call race.
+/// - Quiet reuse (`.quiet`) preserves the original boundary (on-screen probe + `belowNormalLayer`
+///   veto). Title-only reuse (`.titleOnly`) adds the raw `.optionAll` ID probe, `absentProbe`,
+///   `alpha <= 0` veto, AX bounds drift, per-pid geometry-change stamp, and off-screen tab-switch
+///   guards.
 enum CGSnapshotReuseDecision {
-    /// Maximum cache age in seconds (monotonic clock), measured from the last real full capture.
-    /// Must remain below the 3s destroy tombstone TTL.
+    /// Maximum cache age in seconds (monotonic clock), measured from the last real full capture
+    /// and re-verified after the background AX read completes. Must stay below the 3s tombstone TTL.
     static let defaultMaxCacheAge: TimeInterval = 2.0
 
     enum ReuseMode: String, Equatable, Sendable {
@@ -37,19 +38,21 @@ enum CGSnapshotReuseDecision {
         case noCache
         case cachedCaptureFailed
         case cacheExpired
-        case structuralEventSinceCache    // Any non-title AX/workspace/geometry/screen/Space event
+        case structuralEventSinceCache    // Non-title structural AX/workspace/screen/Space/lifecycle event
+        case geometryChangedSinceCache    // This pid moved, resized, or had seat bounds updated since cache
         case titleEventSinceCacheDisabled // Title event since cache with DOCK_TITLE_CG_REUSE=0
-        case missingAllWindowIDsCache     // Title event since cache but cached all-IDs probe is nil
+        case missingAllWindowIDsCache     // Title event since cache but cached all-IDs set is nil
         case absenceClockRunning
         case phantomCandidate
-        case absentProbeActive            // Seat has an active AbsentSeatProbeState
+        case absentProbeActive            // Title-only guard: seat has an active AbsentSeatProbeState
         case observerInactive             // No active AXObserver for this pid
         case probeFailed                  // On-screen or all-IDs probe returned nil
-        case onScreenProbeChanged
+        case onScreenProbeChanged         // Layer-0 on-screen set changed (e.g. visible tab switch, minimize)
         case allWindowIDsProbeChanged     // Raw .optionAll ID set changed (e.g. background tab or transient window)
         case cachedLayerVeto              // AX listed an ID in cached belowNormalLayerWindowIDs
-        case cachedAlphaVeto              // AX listed an ID with cached alpha <= 0
-        case axBoundsChanged              // AX bounds diverged from seat's last known AX bounds
+        case cachedAlphaVeto              // Title-only guard: AX listed an ID with cached alpha <= 0
+        case axBoundsChanged              // Title-only guard: AX bounds diverged from seat's last AX bounds
+        case offScreenTabSwitch           // Title-only guard: seat ID left AX while an unseated ID appeared
     }
 
     /// Static pre-check evaluated on MainActor when minting a ticket (before background probes).
@@ -68,6 +71,7 @@ enum CGSnapshotReuseDecision {
         let cacheAge: TimeInterval
         let structuralGenerationMatches: Bool
         let titleGenerationMatches: Bool
+        let pidGeometryChangedSinceCache: Bool
         let hasAbsenceClock: Bool
         let hasPhantomCandidate: Bool
         let hasAbsentProbe: Bool
@@ -84,19 +88,23 @@ enum CGSnapshotReuseDecision {
         if !input.structuralGenerationMatches {
             return .captureAndPrime(.structuralEventSinceCache)
         }
-        if !input.titleGenerationMatches {
-            guard input.titleReuseEnabled else {
-                return .captureAndPrime(.titleEventSinceCacheDisabled)
-            }
-            guard input.hasAllWindowIDsCache else {
-                return .captureAndPrime(.missingAllWindowIDsCache)
-            }
-        }
         if input.hasAbsenceClock { return .captureAndPrime(.absenceClockRunning) }
         if input.hasPhantomCandidate { return .captureAndPrime(.phantomCandidate) }
-        if input.hasAbsentProbe { return .captureAndPrime(.absentProbeActive) }
         if !input.observerActive { return .captureAndPrime(.observerInactive) }
-        return .probeThenCompare(input.titleGenerationMatches ? .quiet : .titleOnly)
+        if input.titleReuseEnabled && input.pidGeometryChangedSinceCache {
+            return .captureAndPrime(.geometryChangedSinceCache)
+        }
+        if input.titleGenerationMatches {
+            return .probeThenCompare(.quiet)
+        }
+        guard input.titleReuseEnabled else {
+            return .captureAndPrime(.titleEventSinceCacheDisabled)
+        }
+        guard input.hasAllWindowIDsCache else {
+            return .captureAndPrime(.missingAllWindowIDsCache)
+        }
+        if input.hasAbsentProbe { return .captureAndPrime(.absentProbeActive) }
+        return .probeThenCompare(.titleOnly)
     }
 
     enum ProbeVerdict: Equatable, Sendable {
@@ -133,8 +141,8 @@ enum CGSnapshotReuseDecision {
         }
     }
 
-    /// A cached table may never veto a window AX just listed as eligible: if the cache marks an
-    /// AX window as below normal layer (`layer < 0`), force a fresh capture.
+    /// A cached table may never veto a window AX just listed: if the cache marks an AX window as
+    /// below normal layer (`layer < 0`), force a fresh capture.
     static func cachedLayerVetoApplies(
         axWindowIDs: Set<CGWindowID>,
         cachedBelowNormalLayerIDs: Set<CGWindowID>
@@ -142,8 +150,8 @@ enum CGSnapshotReuseDecision {
         !axWindowIDs.isDisjoint(with: cachedBelowNormalLayerIDs)
     }
 
-    /// A cached table may never veto a window fading in from `alpha == 0`: if the cache holds
-    /// `alpha <= 0` for any AX-listed window, force a fresh capture.
+    /// Title-only guard: if the cache holds `alpha <= 0` for any AX-listed window, force a fresh
+    /// capture so a window fading in is never vetoed by a stale cache.
     static func cachedAlphaVetoApplies(
         axWindowIDs: Set<CGWindowID>,
         cachedAlphaByWindowID: [CGWindowID: Double]
@@ -154,9 +162,8 @@ enum CGSnapshotReuseDecision {
         }
     }
 
-    /// Detects window move/resize/cross-display drag even if the app did not emit
-    /// `AXWindowMoved` / `AXWindowResized`: compares fresh AX bounds against the seat's previously
-    /// recorded AX bounds (AX-vs-AX avoids false positives from CG shadow/frame differences).
+    /// Title-only guard: detects window move/resize/cross-display drag even if the app suppressed
+    /// move/resize notifications, comparing fresh AX bounds against the seat's stored AX bounds.
     static func axBoundsChanged(
         axBoundsByWindowID: [CGWindowID: CGRect],
         knownSeatBoundsByWindowID: [CGWindowID: CGRect]
@@ -170,9 +177,21 @@ enum CGSnapshotReuseDecision {
         return false
     }
 
+    /// Title-only second guard for off-screen / hidden tab switches where both `onScreen` and
+    /// `.optionAll` ID sets stay unchanged: an existing seat ID disappeared from AX while an
+    /// unseated ID appeared in the same read.
+    static func offScreenTabSwitchSuspected(
+        axWindowIDs: Set<CGWindowID>,
+        seatCGIDs: Set<CGWindowID>
+    ) -> Bool {
+        guard !seatCGIDs.isEmpty, !axWindowIDs.isEmpty else { return false }
+        return !seatCGIDs.isSubset(of: axWindowIDs) && !axWindowIDs.isSubset(of: seatCGIDs)
+    }
+
     /// Structural-priority coalescing when a burst arrives while an event read is in flight.
-    /// Any unknown/non-title, non-poll source is treated as structural and cannot be downgraded to
-    /// `.titleChanged` or `.frontmostPoll`.
+    /// `existing` is the older source and `incoming` is the newer source: a structural `existing`
+    /// cannot be downgraded to `.titleChanged` or `.frontmostPoll`, whereas two structural sources
+    /// retain the newer `incoming`.
     static func coalescedTrailingSource(
         existing: InventoryReconcileSource?,
         incoming: InventoryReconcileSource
@@ -196,7 +215,8 @@ enum CGSnapshotReuseDecision {
 }
 
 /// Shadow-verification comparison between a reused CG snapshot and an immediately captured fresh
-/// CG snapshot for the same pid and AX read. Used only when `DOCK_TITLE_CG_REUSE_SHADOW=1`.
+/// CG snapshot for the same pid and AX read. Covers seats, AX-listed windows, and all per-pid
+/// CG windows (including background tabs). Used only when `DOCK_TITLE_CG_REUSE_SHADOW=1`.
 enum CGSnapshotShadowDiff {
     static func mismatches(
         pid: pid_t,
@@ -212,7 +232,7 @@ enum CGSnapshotShadowDiff {
             diffs.append("windowIDsByPID(\(pid)): reused=\(reusedPidIDs.sorted()) fresh=\(freshPidIDs.sorted())")
         }
 
-        let relevant = seatCGIDs.union(axWindowIDs)
+        let relevant = seatCGIDs.union(axWindowIDs).union(reusedPidIDs).union(freshPidIDs)
         let reusedPresent = reused.allWindowIDs.intersection(relevant)
         let freshPresent = fresh.allWindowIDs.intersection(relevant)
         if reusedPresent != freshPresent {
@@ -238,7 +258,7 @@ enum CGSnapshotShadowDiff {
             }
         }
 
-        for id in seatCGIDs.sorted() {
+        for id in relevant.sorted() {
             if reused.boundsByWindowID[id] != fresh.boundsByWindowID[id] {
                 diffs.append("bounds(\(id)): reused=\(String(describing: reused.boundsByWindowID[id])) fresh=\(String(describing: fresh.boundsByWindowID[id]))")
             }
@@ -247,9 +267,13 @@ enum CGSnapshotShadowDiff {
     }
 }
 
-/// Hit-rate, probe-churn, and shadow-verification counters (with explicit denominators).
+/// Hit-rate, probe-churn, race, and shadow-verification counters with explicit denominators.
 struct CGSnapshotReuseMetrics: Equatable, Sendable {
     var totalEventReads: Int = 0
+    /// End-to-end denominator for reads triggered by `.titleChanged` (includes expired/structural
+    /// misses; never mixed with 2Hz `.frontmostPoll` reads).
+    var titleTriggeredReads: Int = 0
+    var titleTriggeredReused: Int = 0
     var quietProbeAttempts: Int = 0
     var titleProbeAttempts: Int = 0
     var reusedTotal: Int = 0
@@ -261,24 +285,47 @@ struct CGSnapshotReuseMetrics: Equatable, Sendable {
     var shadowCheckedTotal: Int = 0
     var shadowCheckedQuiet: Int = 0
     var shadowCheckedTitle: Int = 0
+    var shadowRaceTotal: Int = 0
+    var shadowRaceQuiet: Int = 0
+    var shadowRaceTitle: Int = 0
     var shadowMismatchTotal: Int = 0
     var shadowMismatchQuiet: Int = 0
     var shadowMismatchTitle: Int = 0
     var shadowFreshCaptureFailed: Int = 0
     var shadowMismatchSamples: [String] = []
 
+    var titleTriggeredHitRate: Double? {
+        guard titleTriggeredReads > 0 else { return nil }
+        return Double(titleTriggeredReused) / Double(titleTriggeredReads)
+    }
+
     var titleProbeHitRate: Double? {
         guard titleProbeAttempts > 0 else { return nil }
         return Double(reusedTitle) / Double(titleProbeAttempts)
+    }
+
+    var onScreenProbeChangedCount: Int {
+        freshByReason[.onScreenProbeChanged, default: 0]
     }
 
     var allIDsChurnMissCount: Int {
         freshByReason[.allWindowIDsProbeChanged, default: 0]
     }
 
-    mutating func recordReuse(mode: CGSnapshotReuseDecision.ReuseMode) {
+    var offScreenTabSwitchMissCount: Int {
+        freshByReason[.offScreenTabSwitch, default: 0]
+    }
+
+    mutating func recordReuse(
+        mode: CGSnapshotReuseDecision.ReuseMode,
+        source: InventoryReconcileSource
+    ) {
         totalEventReads += 1
         reusedTotal += 1
+        if source == .titleChanged {
+            titleTriggeredReads += 1
+            titleTriggeredReused += 1
+        }
         switch mode {
         case .quiet:
             quietProbeAttempts += 1
@@ -291,11 +338,15 @@ struct CGSnapshotReuseMetrics: Equatable, Sendable {
 
     mutating func recordFresh(
         reason: CGSnapshotReuseDecision.FreshReason,
-        attemptedProbeMode: CGSnapshotReuseDecision.ReuseMode?
+        attemptedProbeMode: CGSnapshotReuseDecision.ReuseMode?,
+        source: InventoryReconcileSource
     ) {
         totalEventReads += 1
         freshTotal += 1
         freshByReason[reason, default: 0] += 1
+        if source == .titleChanged {
+            titleTriggeredReads += 1
+        }
         if let mode = attemptedProbeMode {
             switch mode {
             case .quiet: quietProbeAttempts += 1
@@ -307,6 +358,7 @@ struct CGSnapshotReuseMetrics: Equatable, Sendable {
     mutating func recordShadowCheck(
         mode: CGSnapshotReuseDecision.ReuseMode,
         freshCaptureFailed: Bool,
+        isRace: Bool,
         mismatches: [String]
     ) {
         if freshCaptureFailed {
@@ -318,24 +370,32 @@ struct CGSnapshotReuseMetrics: Equatable, Sendable {
         case .quiet: shadowCheckedQuiet += 1
         case .titleOnly: shadowCheckedTitle += 1
         }
-        if !mismatches.isEmpty {
-            shadowMismatchTotal += 1
+        guard !mismatches.isEmpty else { return }
+        if isRace {
+            shadowRaceTotal += 1
             switch mode {
-            case .quiet: shadowMismatchQuiet += 1
-            case .titleOnly: shadowMismatchTitle += 1
+            case .quiet: shadowRaceQuiet += 1
+            case .titleOnly: shadowRaceTitle += 1
             }
-            if shadowMismatchSamples.count < 20 {
-                shadowMismatchSamples.append("[\(mode.rawValue)] " + mismatches.joined(separator: "; "))
-            }
+            return
+        }
+        shadowMismatchTotal += 1
+        switch mode {
+        case .quiet: shadowMismatchQuiet += 1
+        case .titleOnly: shadowMismatchTitle += 1
+        }
+        if shadowMismatchSamples.count < 20 {
+            shadowMismatchSamples.append("[\(mode.rawValue)] " + mismatches.joined(separator: "; "))
         }
     }
 
     var summaryLine: String {
-        let hitRateText = titleProbeHitRate.map { String(format: "%.1f%%", $0 * 100) } ?? "n/a"
+        let triggeredRate = titleTriggeredHitRate.map { String(format: "%.1f%%", $0 * 100) } ?? "n/a"
+        let probeRate = titleProbeHitRate.map { String(format: "%.1f%%", $0 * 100) } ?? "n/a"
         let reasons = freshByReason
             .sorted { $0.key.rawValue < $1.key.rawValue }
             .map { "\($0.key.rawValue)=\($0.value)" }
             .joined(separator: ",")
-        return "total=\(totalEventReads) reused=\(reusedTotal) (title=\(reusedTitle)/\(titleProbeAttempts) \(hitRateText), quiet=\(reusedQuiet)/\(quietProbeAttempts)) fresh=\(freshTotal) allIDsChurn=\(allIDsChurnMissCount) shadowChecked=\(shadowCheckedTotal) (title=\(shadowCheckedTitle), quiet=\(shadowCheckedQuiet)) shadowMismatch=\(shadowMismatchTotal) (title=\(shadowMismatchTitle), quiet=\(shadowMismatchQuiet), freshFailed=\(shadowFreshCaptureFailed)) reasons=[\(reasons)]"
+        return "total=\(totalEventReads) titleTriggered=\(titleTriggeredReused)/\(titleTriggeredReads) (\(triggeredRate)) reused=\(reusedTotal) (titleProbe=\(reusedTitle)/\(titleProbeAttempts) \(probeRate), quiet=\(reusedQuiet)/\(quietProbeAttempts)) fresh=\(freshTotal) onScreenChanged=\(onScreenProbeChangedCount) allIDsChurn=\(allIDsChurnMissCount) offScreenTab=\(offScreenTabSwitchMissCount) shadowChecked=\(shadowCheckedTotal) (title=\(shadowCheckedTitle), quiet=\(shadowCheckedQuiet)) shadowRace=\(shadowRaceTotal) shadowMismatch=\(shadowMismatchTotal) (title=\(shadowMismatchTitle), quiet=\(shadowMismatchQuiet), freshFailed=\(shadowFreshCaptureFailed)) reasons=[\(reasons)]"
     }
 }

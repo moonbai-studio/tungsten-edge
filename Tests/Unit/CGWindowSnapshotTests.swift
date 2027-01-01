@@ -219,16 +219,28 @@ final class CGWindowSnapshotTests: XCTestCase {
         XCTAssertEqual(AppTrackerCGWindowSnapshot.extractRawWindowIDs(from: emptyRaw), [])
     }
 
-    func testCaptureAllRawWindowIDsContainsAllLayerZeroWindowIDsOnLiveSession() throws {
-        guard let rawIDs = AppTrackerCGWindowSnapshot.captureAllRawWindowIDs(), !rawIDs.isEmpty else {
-            throw XCTSkip("This test requires a WindowServer session with windows.")
+    func testCaptureAllRawWindowIDsMatchesFullWindowListOnLiveSession() throws {
+        // Retry briefly to tolerate microsecond window churn between the two WindowServer calls.
+        var matchedFullSet = false
+        var lastRawCount = 0
+        var lastFullCount = 0
+        for _ in 0..<5 {
+            guard let rawIDs = AppTrackerCGWindowSnapshot.captureAllRawWindowIDs(), !rawIDs.isEmpty else {
+                throw XCTSkip("This test requires a WindowServer session with windows.")
+            }
+            let full = AppTrackerCGWindowSnapshot.capture()
+            XCTAssertFalse(full.captureFailed)
+            lastRawCount = rawIDs.count
+            lastFullCount = full.allLayerWindowIDs.count
+            if rawIDs == full.allLayerWindowIDs && full.allWindowIDs.isSubset(of: rawIDs) {
+                matchedFullSet = true
+                break
+            }
         }
-        let full = AppTrackerCGWindowSnapshot.capture()
-        XCTAssertFalse(full.captureFailed)
-        // Every layer-0 window present in `.optionAll` full info (and not transient across the
-        // microsecond gap) should appear in `captureAllRawWindowIDs`.
-        let overlap = rawIDs.intersection(full.allWindowIDs)
-        XCTAssertGreaterThan(overlap.count, 0)
+        XCTAssertTrue(
+            matchedFullSet,
+            "captureAllRawWindowIDs (\(lastRawCount)) should match full capture allLayerWindowIDs (\(lastFullCount))"
+        )
     }
 
     func testCFParseMatchesSwiftParseForSystemWindowLists() throws {

@@ -25,6 +25,15 @@ final class AppWindowObserver {
     private var subscriptions = WindowSubscriptionLedger<AXElementKey>(instanceIDs: AppWindowObserver.instanceIDs)
     private static let instanceIDs = WindowSubscriptionInstanceIDs()
     private let clock: () -> TimeInterval
+    private let observeGeometryNotifications: Bool
+    /// Geometry notifications (`AXWindowMoved` / `AXWindowResized`) are only needed by title-only
+    /// CG reuse and are registered off the main thread with a 100ms timeout so a hung app cannot
+    /// block the taskbar on `start()`.
+    private static let geometryRegistrationQueue = DispatchQueue(
+        label: "com.caye.macosdockcc.v2.app-observer.geometry-registration",
+        qos: .utility
+    )
+    private let geometryRegistrar: (@Sendable (AXObserver, pid_t, UnsafeMutableRawPointer?) -> Void)?
 
     /// AXObserverCreate 可能失败（观察器根本没建起来）。周期对账的跳读门控用它判断
     /// 该 pid 有没有事件覆盖——没有覆盖的 pid 永不跳读。
@@ -53,10 +62,14 @@ final class AppWindowObserver {
     private static let dropsDestroyNotifications = DebugSwitch.simulateNoDestroy.isEnabled()
 
     init(pid: pid_t, clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-         registerNotification: RegistrationOperation? = nil) {
+         observeGeometryNotifications: Bool = true,
+         registerNotification: RegistrationOperation? = nil,
+         geometryRegistrar: (@Sendable (AXObserver, pid_t, UnsafeMutableRawPointer?) -> Void)? = nil) {
         self.pid = pid
         self.clock = clock
+        self.observeGeometryNotifications = observeGeometryNotifications
         self.registerNotification = registerNotification
+        self.geometryRegistrar = geometryRegistrar
     }
 
     deinit {
@@ -75,15 +88,45 @@ final class AppWindowObserver {
 
         AXObserverAddNotification(obs, appElement, kAXWindowCreatedNotification as CFString, selfPtr)
         AXObserverAddNotification(obs, appElement, kAXFocusedWindowChangedNotification as CFString, selfPtr)
-        AXObserverAddNotification(obs, appElement, kAXWindowMovedNotification as CFString, selfPtr)
-        AXObserverAddNotification(obs, appElement, kAXWindowResizedNotification as CFString, selfPtr)
 
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
         observer = obs
         registerNotification = { element, item in
             AXObserverAddNotification(obs, element, item.notificationName, selfPtr)
         }
+        if observeGeometryNotifications {
+            scheduleGeometryNotificationRegistration(observer: obs)
+        }
     }
+
+    private func scheduleGeometryNotificationRegistration(observer obs: AXObserver) {
+        let targetPID = pid
+        let customRegistrar = geometryRegistrar
+        Self.geometryRegistrationQueue.async { [weak self] in
+            guard let self else { return }
+            let ptr = Unmanaged.passUnretained(self).toOpaque()
+            if let customRegistrar {
+                customRegistrar(obs, targetPID, ptr)
+                return
+            }
+            let bgAppElement = AXUIElementCreateApplication(targetPID)
+            _ = AXUIElementSetMessagingTimeout(bgAppElement, 0.1)
+            AXObserverAddNotification(obs, bgAppElement, kAXWindowMovedNotification as CFString, ptr)
+            AXObserverAddNotification(obs, bgAppElement, kAXWindowResizedNotification as CFString, ptr)
+        }
+    }
+
+    /// Names registered for geometry notifications; empty when `observeGeometryNotifications` is false.
+    var registeredGeometryNotificationNames: [CFString] {
+        guard observeGeometryNotifications else { return [] }
+        return [kAXWindowMovedNotification as CFString, kAXWindowResizedNotification as CFString]
+    }
+
+    #if DEBUG
+    func dispatchNotificationForTesting(element: AXUIElement, notification: CFString) {
+        handleNotification(element: element, notification: notification)
+    }
+    #endif
 
     func stop() {
         if let obs = observer {
