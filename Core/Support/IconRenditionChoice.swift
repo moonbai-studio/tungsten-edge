@@ -50,3 +50,26 @@ enum IconRenditionChoice {
         return rendered.max()
     }
 }
+
+/// Pure planning helper for drawer icon prewarming across connected displays.
+enum DrawerIconPrewarmPlan {
+    /// Unique positive backing scale factors of connected displays, sorted highest-first.
+    /// Falls back to `[fallback]` only when no valid display scale is available.
+    static func targetScales(connectedScales: [CGFloat], fallback: CGFloat = 2.0) -> [CGFloat] {
+        var seen = Set<Int>()
+        var unique: [CGFloat] = []
+        for raw in connectedScales where raw.isFinite && raw > 0 {
+            let quantized = Int((raw * 100).rounded())
+            guard quantized > 0, seen.insert(quantized).inserted else { continue }
+            unique.append(CGFloat(quantized) / 100.0)
+        }
+        guard !unique.isEmpty else { return [fallback] }
+        return unique.sorted(by: >)
+    }
+
+    /// Deduplicates bundle identifiers preserving drawer order and skipping empty entries.
+    static func orderedUniqueBundleIDs(_ bundleIDs: [String]) -> [String] {
+        var seen = Set<String>()
+        return bundleIDs.filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+}

@@ -23,8 +23,10 @@ extension PanelCoordinator {
 
         // 宿主只建一次；之后打开只在可用高度变了才换 rootView。
         // 各阶段打 `HoverTrace.action("drawerOpen")` 标记：打开这一转的主线程停顿由哪段贡献，只有它能分出来。
+        drawerIconPrewarmToken?.cancel()
+        drawerIconPrewarmToken = nil
         HoverTrace.action("drawerOpen", phase: "begin")
-        guard let host = ensureDrawerHost(limits: limits) else { return }
+        guard let host = ensureDrawerHost(limits: limits, screen: screen) else { return }
         let (panel, hosting) = host
         HoverTrace.action("drawerOpen", phase: "host")
         // Before the first measurement: that render captures the count the columns hold to.
@@ -174,10 +176,10 @@ extension PanelCoordinator {
 
     /// 抽屉面板 + SwiftUI 宿主，**只建一次**；之后只在行列上限变了才换 rootView。
     /// 2026-09-04 之前每次打开都现建一棵视图树，主线程停顿 55～135ms 压在淡入开头（弹开掉帧主因）。
-    private func ensureDrawerHost(limits: StackGridLayout.Limits) -> (NSPanel, NSHostingView<DrawerRootView>)? {
+    private func ensureDrawerHost(limits: StackGridLayout.Limits, screen: NSScreen) -> (NSPanel, NSHostingView<DrawerRootView>)? {
         if drawerPanel == nil {
             let panel = makeFloatingPanel(
-                contentRect: NSRect(origin: .zero, size: lastDrawerSize),
+                contentRect: NSRect(origin: screen.visibleFrame.origin, size: lastDrawerSize),
                 usesLiquidGlass: usesLiquidGlass
             )
             configurePanel(panel, backgroundColor: NSColor(white: 1.0, alpha: 0.0), appliesLevelOverride: false)
@@ -213,17 +215,38 @@ extension PanelCoordinator {
         return (panel, hosting)
     }
 
-    /// 启动后把抽屉宿主预热出来（不 orderFront、不动任何开合状态），让本次会话**第一次**打开也不用现建。
-    /// 排在启动首帧事务之后 1 秒，不碰它。关着的抽屉视图活着不是新状态（③④ 下本来就有），拖拽回调都先问 `isDrawerOpen()`。
+    /// Prewarms the drawer host after the launch transaction settles (without ordering it front)
+    /// so the first open skips view-tree construction. Warms drawer icon bitmaps in budgeted
+    /// main-thread batches across the connected display scales first so per-icon 64-bpp source
+    /// temporaries drain via `autoreleasepool` before layout runs.
     func prewarmDrawerHost() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             guard let self, !self.isSuspendedForPermissionLoss, self.drawerHosting == nil,
-                  let mainPanel = self.dockPanel, self.capsulePanel != nil else { return }
-            let anchor = self.drawerAnchor(on: self.panelCurrentScreen(panel: mainPanel))
-            guard let host = self.ensureDrawerHost(limits: anchor.limits) else { return }
-            let (panel, hosting) = host
-            panel.layoutIfNeeded()
-            _ = hosting.fittingSize
+                  self.dockPanel != nil, self.capsulePanel != nil else { return }
+            let members = AppMembershipProjection.drawerMembers(drawerIDs: self.drawerStore.bundleIDs)
+            let ordered = self.drawerOrderStore.reconciled(members: members)
+            let visibleIDs = AppMembershipProjection.visibleDrawerIDs(
+                drawerIDs: ordered,
+                keptIDs: self.keptAppStore.bundleIDs,
+                runningIDs: self.runningApplicationStore.runningBundleIDs
+            )
+            let connectedScales = NSScreen.screens.map(\.backingScaleFactor)
+            self.drawerIconPrewarmToken?.cancel()
+            self.drawerIconPrewarmToken = AppIconResolver.prewarmDrawerIcons(
+                bundleIDs: visibleIDs,
+                connectedScales: connectedScales
+            ) { [weak self] in
+                guard let self else { return }
+                self.drawerIconPrewarmToken = nil
+                guard !self.isSuspendedForPermissionLoss, self.drawerHosting == nil,
+                      let mainPanel = self.dockPanel, self.capsulePanel != nil else { return }
+                let screen = self.panelCurrentScreen(panel: mainPanel)
+                let anchor = self.drawerAnchor(on: screen)
+                guard let host = self.ensureDrawerHost(limits: anchor.limits, screen: screen) else { return }
+                let (panel, hosting) = host
+                panel.layoutIfNeeded()
+                _ = hosting.fittingSize
+            }
         }
     }
 
