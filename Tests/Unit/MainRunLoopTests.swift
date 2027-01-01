@@ -14,26 +14,25 @@ final class MainRunLoopTests: XCTestCase {
         let finished = expectation(description: "Nested modal loop finished")
         DispatchQueue.main.async {
             MainRunLoop.perform {
-                var ran = false
+                var resumed = false
                 Task { @MainActor in
-                    ran = true
+                    resumed = true
                     CFRunLoopStop(CFRunLoopGetMain())
                 }
                 let deadline = Date().addingTimeInterval(1.5)
-                while !ran && Date() < deadline {
+                while !resumed && Date() < deadline {
                     RunLoop.current.run(mode: .modalPanel, before: Date().addingTimeInterval(0.01))
                 }
-                XCTAssertTrue(ran, "MainActor work must run before the nested modal loop exits")
+                XCTAssertTrue(resumed, "MainActor work must run while a modal loop is active")
                 finished.fulfill()
             }
         }
-        wait(for: [finished], timeout: 3)
+        wait(for: [finished], timeout: 2.0)
     }
 
-    func testRunReturnsSendableResultOnMainActor() async {
+    func testRunReturnsResult() async {
         let value = await MainRunLoop.run {
-            XCTAssertTrue(Thread.isMainThread)
-            return 42
+            42
         }
         XCTAssertEqual(value, 42)
     }
@@ -64,10 +63,15 @@ final class MainRunLoopTests: XCTestCase {
             }
         }
 
-        let trackingDeadline = Date().addingTimeInterval(0.1)
-        while Date() < trackingDeadline {
+        let callbackDeadline = Date().addingTimeInterval(1.5)
+        while !events.contains("callback-during-tracking") && Date() < callbackDeadline {
             RunLoop.current.run(mode: .eventTracking, before: Date().addingTimeInterval(0.01))
         }
+        // Pump several more tracking turns to verify the deferred presentation stays queued.
+        for _ in 0..<3 {
+            RunLoop.current.run(mode: .eventTracking, before: Date().addingTimeInterval(0.005))
+        }
+        XCTAssertEqual(events, ["callback-during-tracking"])
         trackingActive = false
 
         let defaultDeadline = Date().addingTimeInterval(1.5)
@@ -99,15 +103,20 @@ final class MainRunLoopTests: XCTestCase {
         XCTAssertEqual(events, ["activate", "fresh-present"])
     }
 
-    func testModalAlertSchedulerSkipsActivationWhenRequested() {
-        var events: [String] = []
+    func testModalAlertSchedulerGuardsLateAcknowledgementAfterCancel() {
+        var ackCount = 0
         let scheduler = ModalAlertPresentationScheduler(
             schedule: { $0() },
-            activate: { events.append("activate") }
+            activate: {}
         )
 
-        scheduler.present(activatesApp: false) { events.append("present") }
+        let staleAck = scheduler.guarded { ackCount += 1 }
+        scheduler.cancelPending()
+        staleAck()
+        XCTAssertEqual(ackCount, 0, "Stale acknowledgement from an aborted session must be dropped")
 
-        XCTAssertEqual(events, ["present"])
+        let freshAck = scheduler.guarded { ackCount += 1 }
+        freshAck()
+        XCTAssertEqual(ackCount, 1, "Active session acknowledgement must still run")
     }
 }

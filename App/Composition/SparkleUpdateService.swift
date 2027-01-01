@@ -117,10 +117,14 @@ final class SparkleUpdateService: NSObject, ObservableObject, UpdateControlling 
     /// 不向系统申请权限是同一条理由。
     func start() {
         guard updater == nil else { return }
+        // updaterDelegate 也是自己：状态栏那个提示要在**用户做出选择之后**才撤，
+        // 而「装了 / 跳过了」「这一轮没找到更新」只有 updater 侧的回调会说。
         // Use a thin SPUStandardUserDriver subclass with SPUUpdater directly instead of
         // SPUStandardUpdaterController so Sparkle's three NSAlert.runModal entry points hop onto a
         // `.default`-mode run-loop turn (out of SPUDownloadDriver's main-queue callback and any
         // active NSMenuTrackingSession) and bring the `.accessory` app forward before showing.
+        // Verified against Sparkle 2.9.6 (re-check dismissUpdateInstallation -> core driver abort
+        // contract when upgrading Sparkle).
         let hostBundle = Bundle.main
         let userDriver = DeferredModalStandardUserDriver(
             hostBundle: hostBundle,
@@ -179,7 +183,17 @@ private final class DeferredModalStandardUserDriver: SPUStandardUserDriver {
         self.logger = logger
         self.modalScheduler = ModalAlertPresentationScheduler(
             schedule: MainRunLoop.perform,
-            activate: { NSApp.activate(ignoringOtherApps: true) }
+            activate: {
+                NSApp.activate(ignoringOtherApps: true)
+                // Runs inside the modal loop once NSAlert presents its window so an `.accessory`
+                // app's modal alert stays above normal app windows instead of hiding behind them
+                // while still blocking taskbar clicks.
+                DispatchQueue.main.async {
+                    guard let window = NSApp.modalWindow else { return }
+                    window.level = .modalPanel
+                    window.orderFrontRegardless()
+                }
+            }
         )
         super.init(hostBundle: hostBundle, delegate: delegate)
     }
@@ -189,8 +203,9 @@ private final class DeferredModalStandardUserDriver: SPUStandardUserDriver {
         acknowledgement: @escaping () -> Void
     ) {
         logIfDeferredOutsideDefaultMode(kind: "updateNotFound")
+        let guardedAck = modalScheduler.guarded(acknowledgement)
         modalScheduler.present { [weak self] in
-            self?.presentSuperUpdateNotFound(error: error, acknowledgement: acknowledgement)
+            self?.presentSuperUpdateNotFound(error: error, acknowledgement: guardedAck)
         }
     }
 
@@ -199,8 +214,9 @@ private final class DeferredModalStandardUserDriver: SPUStandardUserDriver {
         acknowledgement: @escaping () -> Void
     ) {
         logIfDeferredOutsideDefaultMode(kind: "updaterError")
+        let guardedAck = modalScheduler.guarded(acknowledgement)
         modalScheduler.present { [weak self] in
-            self?.presentSuperUpdaterError(error: error, acknowledgement: acknowledgement)
+            self?.presentSuperUpdaterError(error: error, acknowledgement: guardedAck)
         }
     }
 
@@ -213,8 +229,9 @@ private final class DeferredModalStandardUserDriver: SPUStandardUserDriver {
             return
         }
         logIfDeferredOutsideDefaultMode(kind: "updateInstalled")
+        let guardedAck = modalScheduler.guarded(acknowledgement)
         modalScheduler.present { [weak self] in
-            self?.presentSuperUpdateInstalled(acknowledgement: acknowledgement)
+            self?.presentSuperUpdateInstalled(acknowledgement: guardedAck)
         }
     }
 
