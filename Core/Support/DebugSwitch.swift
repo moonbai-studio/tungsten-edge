@@ -23,6 +23,8 @@ enum DebugSwitch: String, CaseIterable, Sendable {
     case frontmostCache = "DOCK_FRONTMOST_CACHE"
     /// 事件读的 CG 全表复用门（CGSnapshotReuseDecision）
     case cgSnapshotReuse = "DOCK_CG_SNAPSHOT_REUSE"
+    /// Title-change event reads may reuse the cached CG full table when structural state and ID probes match; =0 forces fresh capture
+    case titleCgReuse = "DOCK_TITLE_CG_REUSE"
     /// AX 元素缓存（AXElementCache）
     case axElementCache = "DOCK_AX_ELEMENT_CACHE"
     /// Releases the seat of a window hidden without a destroy notification (`AbsentSeatReleaseDecision`)
@@ -124,6 +126,10 @@ enum DebugSwitch: String, CaseIterable, Sendable {
     /// Acceptance aid: drop every per-window destroy notification, imitating an app that hides
     /// windows without posting one (B站 1.18), so `DOCK_ABSENT_SEAT_RELEASE` can be exercised locally
     case simulateNoDestroy = "DOCK_SIMULATE_NO_DESTROY"
+    /// Shadow verification for CG snapshot reuse: captures a fresh table on reuse hits to count denominators and mismatches (off by default)
+    case titleCgReuseShadow = "DOCK_TITLE_CG_REUSE_SHADOW"
+    /// Hit-rate and probe-churn logging for CG snapshot reuse without shadow-capture overhead
+    case titleCgReuseTrace = "DOCK_TITLE_CG_REUSE_TRACE"
 
     // MARK: 取值型（调用点自己解析）
     case tombstoneTTLMS = "DOCK_TOMBSTONE_TTL_MS"
@@ -185,7 +191,7 @@ enum DebugSwitch: String, CaseIterable, Sendable {
     var kind: Kind {
         switch self {
         case .issueLog, .eventAxAsync, .reconcileSkip, .scanGate, .frontmostCache,
-             .cgSnapshotReuse, .axElementCache, .absentSeatRelease, .skylightFocus, .fastWindowHandle,
+             .cgSnapshotReuse, .titleCgReuse, .axElementCache, .absentSeatRelease, .skylightFocus, .fastWindowHandle,
              .badgeTargeted, .badgePause, .minimizeSettleGate, .handoffActiveGrace,
              .handoffActivePrediction, .staleActiveGuard, .dragLanding, .liquidGlass, .liquidGlassDockRefraction,
              .liquidGlassDiagonalHighlight, .liquidGlassHighlightBoost, .stripBalancedInsets,
@@ -197,7 +203,7 @@ enum DebugSwitch: String, CaseIterable, Sendable {
         case .displayTrace, .launchTrace, .chipProbe, .clickTrace,
              .hoverTrace, .edgehoverTrace, .stripWheelTrace, .chipAnimTrace, .labelProbe,
              .spaceIntentTrace, .scrollReverserTrace, .windowLiftTrace, .minimizeAppFallback,
-             .simulateNoDestroy:
+             .simulateNoDestroy, .titleCgReuseShadow, .titleCgReuseTrace:
             return .trace
         case .reconcileAxTimeoutMs, .seedAxTimeoutMs, .dragFlightMs, .labelAnim, .inventoryLog, .tombstoneTTLMS,
              .panelLevel, .panelMaterial, .panelSaturation, .panelThickness,

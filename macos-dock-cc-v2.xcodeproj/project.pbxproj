@@ -565,6 +565,8 @@
 		A00000000000000000009A42 /* WindowLiftCGWindowProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009A40 /* WindowLiftCGWindowProbe.swift */; };
 		A00000000000000000009A51 /* CGWindowList.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009A50 /* CGWindowList.swift */; };
 		A00000000000000000009A52 /* CGWindowList.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009A50 /* CGWindowList.swift */; };
+		C2A000000000000000000003 /* CGRawWindowList.c in Sources */ = {isa = PBXBuildFile; fileRef = C2A000000000000000000002 /* CGRawWindowList.c */; };
+		C2A000000000000000000004 /* CGRawWindowList.c in Sources */ = {isa = PBXBuildFile; fileRef = C2A000000000000000000002 /* CGRawWindowList.c */; };
 		A00000000000000000009810 /* CGWindowSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009800 /* CGWindowSnapshot.swift */; };
 		A00000000000000000009811 /* CGWindowSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009800 /* CGWindowSnapshot.swift */; };
 		A00000000000000000009812 /* CGWindowSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000009801 /* CGWindowSnapshotTests.swift */; };
@@ -765,6 +767,8 @@
 		A00000000000000000009A30 /* FrontmostWindowGeometryObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrontmostWindowGeometryObserver.swift; sourceTree = "<group>"; };
 		A00000000000000000009A40 /* WindowLiftCGWindowProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowLiftCGWindowProbe.swift; sourceTree = "<group>"; };
 		A00000000000000000009A50 /* CGWindowList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CGWindowList.swift; sourceTree = "<group>"; };
+		C2A000000000000000000001 /* CGRawWindowList.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CGRawWindowList.h; sourceTree = "<group>"; };
+		C2A000000000000000000002 /* CGRawWindowList.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = CGRawWindowList.c; sourceTree = "<group>"; };
 		A00000000000000000009800 /* CGWindowSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CGWindowSnapshot.swift; sourceTree = "<group>"; };
 		A00000000000000000009801 /* CGWindowSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CGWindowSnapshotTests.swift; sourceTree = "<group>"; };
 		B10000000000000000000101 /* AppTrackerPeriodicBatchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTrackerPeriodicBatchTests.swift; sourceTree = "<group>"; };
@@ -1438,6 +1442,8 @@
 				A00000000000000000000010 /* CoreGraphicsSource.swift */,
 				A00000000000000000009A40 /* WindowLiftCGWindowProbe.swift */,
 				A00000000000000000009A50 /* CGWindowList.swift */,
+				C2A000000000000000000001 /* CGRawWindowList.h */,
+				C2A000000000000000000002 /* CGRawWindowList.c */,
 				A00000000000000000000061 /* DockWindowEligibilityPolicy.swift */,
 			);
 			path = CoreGraphics;
@@ -2070,6 +2076,7 @@
 				A00000000000000000009810 /* CGWindowSnapshot.swift in Sources */,
 				A00000000000000000009A41 /* WindowLiftCGWindowProbe.swift in Sources */,
 				A00000000000000000009A51 /* CGWindowList.swift in Sources */,
+				C2A000000000000000000003 /* CGRawWindowList.c in Sources */,
 				A00000000000000000009610 /* TabFoldDecision.swift in Sources */,
 				A00000000000000000009E10 /* WindowInventoryAnomalyLog.swift in Sources */,
 				E10A00000000000000000001 /* IssueLog.swift in Sources */,
@@ -2359,6 +2366,7 @@
 					A00000000000000000009811 /* CGWindowSnapshot.swift in Sources */,
 					A00000000000000000009A42 /* WindowLiftCGWindowProbe.swift in Sources */,
 					A00000000000000000009A52 /* CGWindowList.swift in Sources */,
+					C2A000000000000000000004 /* CGRawWindowList.c in Sources */,
 					A00000000000000000009812 /* CGWindowSnapshotTests.swift in Sources */,
 					B10000000000000000000001 /* AppTrackerPeriodicBatchTests.swift in Sources */,
 					44F1B3C1201A90FAAA69A625 /* AppTrackerAbsentSeatTests.swift in Sources */,
@@ -2598,6 +2606,7 @@
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.caye.macosdockcc.v2.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_OBJC_BRIDGING_HEADER = "Platform/CoreGraphics/CGRawWindowList.h";
 				SWIFT_STRICT_CONCURRENCY = targeted;
 				SWIFT_VERSION = 5.0;
 			};
@@ -2618,6 +2627,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_OBJC_BRIDGING_HEADER = "Platform/CoreGraphics/CGRawWindowList.h";
 				SWIFT_STRICT_CONCURRENCY = targeted;
 				SWIFT_VERSION = 5.0;
 			};

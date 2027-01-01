@@ -93,21 +93,94 @@ struct AppTrackerCGWindowSnapshot: Equatable {
         )
     }
 
-    static func captureOnScreenWindowIDs() -> Set<CGWindowID> {
-        layerZeroWindowIDs(in: CGWindowListCopyWindowInfo(
+    static func captureOnScreenWindowIDs() -> Set<CGWindowID>? {
+        layerZeroWindowIDsOrNil(in: CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID
         ))
     }
 
-    static func layerZeroWindowIDs(in windowInfo: CFArray?) -> Set<CGWindowID> {
-        guard let rows = CGWindowList(windowInfo) else { return [] }
+    /// Captures all raw CGWindowIDs from `CGWindowListCreate(.optionAll, kCGNullWindowID)` via
+    /// the C bridge without touching `CFGetTypeID` or Swift/ObjC bridging. Returns `nil` when the
+    /// WindowServer API returns `NULL` or allocation fails so callers immediately fall back to a
+    /// fresh full capture.
+    static func captureAllRawWindowIDs() -> Set<CGWindowID>? {
+        var result: Set<CGWindowID>?
+        _ = ContiguousArray<UInt32>(unsafeUninitializedCapacity: 2048) { buf, initializedCount in
+            var heapBuffer: UnsafeMutablePointer<UInt32>?
+            let count = cg_copy_all_raw_window_ids(buf.baseAddress, buf.count, &heapBuffer)
+            defer {
+                if let heapBuffer { free(heapBuffer) }
+            }
+            guard count >= 0 else {
+                initializedCount = 0
+                return
+            }
+            let total = Int(count)
+            var ids = Set<CGWindowID>()
+            ids.reserveCapacity(total)
+            if let heapBuffer {
+                initializedCount = 0
+                for index in 0..<total {
+                    ids.insert(CGWindowID(heapBuffer[index]))
+                }
+            } else {
+                initializedCount = total
+                for index in 0..<total {
+                    ids.insert(CGWindowID(buf[index]))
+                }
+            }
+            result = ids
+        }
+        return result
+    }
+
+    static func extractRawWindowIDs(from array: CFArray?, inlineCapacity: Int = 2048) -> Set<CGWindowID>? {
+        var result: Set<CGWindowID>?
+        let cap = max(0, inlineCapacity)
+        _ = ContiguousArray<UInt32>(unsafeUninitializedCapacity: cap) { buf, initializedCount in
+            var heapBuffer: UnsafeMutablePointer<UInt32>?
+            let count = cg_extract_raw_window_ids(array, cap > 0 ? buf.baseAddress : nil, cap, &heapBuffer)
+            defer {
+                if let heapBuffer { free(heapBuffer) }
+            }
+            guard count >= 0 else {
+                initializedCount = 0
+                return
+            }
+            let total = Int(count)
+            var ids = Set<CGWindowID>()
+            ids.reserveCapacity(total)
+            if let heapBuffer {
+                initializedCount = 0
+                for index in 0..<total {
+                    ids.insert(CGWindowID(heapBuffer[index]))
+                }
+            } else {
+                initializedCount = total
+                for index in 0..<total {
+                    ids.insert(CGWindowID(buf[index]))
+                }
+            }
+            result = ids
+        }
+        return result
+    }
+
+    /// Distinguishes API failure (`nil`) from a genuinely empty window list (`[]`) so consecutive
+    /// probe failures never compare equal (`[] == []`).
+    static func layerZeroWindowIDsOrNil(in windowInfo: CFArray?) -> Set<CGWindowID>? {
+        guard let rows = CGWindowList(windowInfo) else { return nil }
         var ids: Set<CGWindowID> = []
         for row in rows {
             guard row.layer == 0, let number = row.number, let id = CGWindowID(exactly: number) else { continue }
             ids.insert(id)
         }
         return ids
+    }
+
+    static func layerZeroWindowIDs(in windowInfo: CFArray?) -> Set<CGWindowID> {
+        layerZeroWindowIDsOrNil(in: windowInfo) ?? []
     }
 
     static func parse(

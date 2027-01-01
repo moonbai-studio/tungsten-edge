@@ -36,6 +36,8 @@ final class AppWindowObserver {
     var onWindowDeminiaturized: ((pid_t, CGWindowID) -> Void)?
     var onFocusedWindowChanged: ((pid_t) -> Void)?
     var onTitleChanged: ((pid_t, CGWindowID) -> Void)?
+    var onWindowMoved: ((pid_t) -> Void)?
+    var onWindowResized: ((pid_t) -> Void)?
     /// Diagnostics only: a destroy notification matched the current subscription instance, if any.
     var onSubscriptionDestroyNotified: ((pid_t, CGWindowID, UInt64?) -> Void)?
 
@@ -73,6 +75,8 @@ final class AppWindowObserver {
 
         AXObserverAddNotification(obs, appElement, kAXWindowCreatedNotification as CFString, selfPtr)
         AXObserverAddNotification(obs, appElement, kAXFocusedWindowChangedNotification as CFString, selfPtr)
+        AXObserverAddNotification(obs, appElement, kAXWindowMovedNotification as CFString, selfPtr)
+        AXObserverAddNotification(obs, appElement, kAXWindowResizedNotification as CFString, selfPtr)
 
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
         observer = obs
@@ -242,6 +246,10 @@ final class AppWindowObserver {
                 ?? subscriptions.cgWindowID(forElement: AXElementKey(e: element)) {
                 onTitleChanged?(pid, cgID)
             }
+        } else if notifStr == (kAXWindowMovedNotification as String) {
+            onWindowMoved?(pid)
+        } else if notifStr == (kAXWindowResizedNotification as String) {
+            onWindowResized?(pid)
         }
     }
 }
