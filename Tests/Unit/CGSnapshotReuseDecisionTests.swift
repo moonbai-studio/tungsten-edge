@@ -115,10 +115,12 @@ final class CGSnapshotReuseDecisionTests: XCTestCase {
         )
     }
 
-    func testPerPidGeometryChangeForcesCaptureWhenTitleReuseEnabled() {
+    func testPerPidGeometryChangeBlocksTitleOnlyWithoutBlockingQuiet() {
         XCTAssertEqual(
-            CGSnapshotReuseDecision.preVerdict(input(pidGeometryChangedSinceCache: true)),
-            .captureAndPrime(.geometryChangedSinceCache)
+            CGSnapshotReuseDecision.preVerdict(
+                input(titleGenerationMatches: true, pidGeometryChangedSinceCache: true)
+            ),
+            .probeThenCompare(.quiet)
         )
         XCTAssertEqual(
             CGSnapshotReuseDecision.preVerdict(
@@ -323,6 +325,22 @@ final class CGSnapshotReuseDecisionTests: XCTestCase {
             .focusChanged
         )
         XCTAssertEqual(
+            CGSnapshotReuseDecision.coalescedTrailingSource(existing: .periodicReconcile, incoming: .titleChanged),
+            .titleChanged
+        )
+        XCTAssertEqual(
+            CGSnapshotReuseDecision.coalescedTrailingSource(existing: .periodicReconcile, incoming: .frontmostPoll),
+            .frontmostPoll
+        )
+        XCTAssertEqual(
+            CGSnapshotReuseDecision.coalescedTrailingSource(existing: .focusChanged, incoming: .periodicReconcile),
+            .focusChanged
+        )
+        XCTAssertEqual(
+            CGSnapshotReuseDecision.coalescedTrailingSource(existing: .periodicReconcile, incoming: .focusChanged),
+            .focusChanged
+        )
+        XCTAssertEqual(
             CGSnapshotReuseDecision.coalescedTrailingSource(existing: nil, incoming: .titleChanged),
             .titleChanged
         )
@@ -357,24 +375,96 @@ final class CGSnapshotReuseDecisionTests: XCTestCase {
         XCTAssertTrue(bgDiffs[0].contains("bounds(11)"))
     }
 
-    func testMetricsTracksTitleTriggeredRateOnScreenChangedAndShadowRaceSeparately() {
+    func testShadowDiffClassifySeparatesRaceNeedsReviewAndGenuineMismatch() {
+        let relevantRace = CGSnapshotShadowDiff.classify(
+            onScreenRelevantChanged: false,
+            allIDsRelevantChanged: true,
+            pidGeometryChanged: false,
+            globalStructuralGenerationChanged: true,
+            globalTitleGenerationChanged: false,
+            recheckProbeFailed: false
+        )
+        XCTAssertEqual(relevantRace.verdict, .race)
+        XCTAssertEqual(relevantRace.reasons, [.allIDsRelevantChanged, .globalStructuralGenChanged])
+
+        let pidGeometryRace = CGSnapshotShadowDiff.classify(
+            onScreenRelevantChanged: false,
+            allIDsRelevantChanged: false,
+            pidGeometryChanged: true,
+            globalStructuralGenerationChanged: false,
+            globalTitleGenerationChanged: false,
+            recheckProbeFailed: false
+        )
+        XCTAssertEqual(pidGeometryRace.verdict, .race)
+        XCTAssertEqual(pidGeometryRace.reasons, [.pidGeometryChanged])
+
+        // Explained ONLY by global structural generation -> needs manual review, NOT race.
+        let globalOnlyReview = CGSnapshotShadowDiff.classify(
+            onScreenRelevantChanged: false,
+            allIDsRelevantChanged: false,
+            pidGeometryChanged: false,
+            globalStructuralGenerationChanged: true,
+            globalTitleGenerationChanged: false,
+            recheckProbeFailed: false
+        )
+        XCTAssertEqual(globalOnlyReview.verdict, .needsReview)
+        XCTAssertEqual(globalOnlyReview.reasons, [.globalStructuralGenChanged])
+
+        // Unexplained divergence -> genuine mismatch.
+        let genuineMismatch = CGSnapshotShadowDiff.classify(
+            onScreenRelevantChanged: false,
+            allIDsRelevantChanged: false,
+            pidGeometryChanged: false,
+            globalStructuralGenerationChanged: false,
+            globalTitleGenerationChanged: false,
+            recheckProbeFailed: false
+        )
+        XCTAssertEqual(genuineMismatch.verdict, .mismatch)
+        XCTAssertTrue(genuineMismatch.reasons.isEmpty)
+    }
+
+    func testMetricsTracksTitleTriggeredFreshReasonsAndShadowClassificationSeparately() {
         var metrics = CGSnapshotReuseMetrics()
         metrics.recordFresh(reason: .noCache, attemptedProbeMode: nil, source: .frontmostPoll)
-        metrics.recordFresh(reason: .cacheExpired, attemptedProbeMode: nil, source: .titleChanged)
+        metrics.recordFresh(reason: .onScreenProbeChanged, attemptedProbeMode: .quiet, source: .frontmostPoll)
+        metrics.recordFresh(reason: .cacheExpiredAfterAX, attemptedProbeMode: nil, source: .titleChanged)
         metrics.recordReuse(mode: .titleOnly, source: .titleChanged)
-        metrics.recordShadowCheck(mode: .titleOnly, freshCaptureFailed: false, isRace: true, mismatches: ["race"])
+        metrics.recordShadowCheck(
+            mode: .titleOnly,
+            freshCaptureFailed: false,
+            classification: .init(verdict: .race, reasons: [.allIDsRelevantChanged]),
+            mismatches: ["windowIDsByPID(100): diff"]
+        )
+        metrics.recordShadowCheck(
+            mode: .titleOnly,
+            freshCaptureFailed: false,
+            classification: .init(verdict: .needsReview, reasons: [.globalStructuralGenChanged]),
+            mismatches: ["bounds(10): diff"]
+        )
         metrics.recordFresh(reason: .onScreenProbeChanged, attemptedProbeMode: .titleOnly, source: .titleChanged)
         metrics.recordFresh(reason: .allWindowIDsProbeChanged, attemptedProbeMode: .titleOnly, source: .titleChanged)
+        metrics.recordFresh(reason: .absentProbeActive, attemptedProbeMode: nil, source: .titleChanged)
 
-        XCTAssertEqual(metrics.titleTriggeredReads, 4)
+        XCTAssertEqual(metrics.titleTriggeredReads, 5)
         XCTAssertEqual(metrics.titleTriggeredReused, 1)
-        XCTAssertEqual(metrics.titleTriggeredHitRate, 0.25)
-        XCTAssertEqual(metrics.onScreenProbeChangedCount, 1)
-        XCTAssertEqual(metrics.allIDsChurnMissCount, 1)
+        XCTAssertEqual(metrics.titleTriggeredHitRate, 0.2)
+        XCTAssertEqual(metrics.onScreenProbeChangedCount, 2)
+        XCTAssertEqual(metrics.titleOnScreenProbeChangedCount, 1)
+        XCTAssertNil(metrics.titleTriggeredFreshByReason[.noCache], "quiet poll misses must not pollute titleTriggeredFreshByReason")
+        XCTAssertEqual(metrics.titleAllIDsChurnMissCount, 1)
+        XCTAssertEqual(metrics.titleAbsentProbeActiveCount, 1)
+        XCTAssertEqual(metrics.titleCacheExpiredAfterAXCount, 1)
         XCTAssertEqual(metrics.shadowRaceTitle, 1)
+        XCTAssertEqual(metrics.shadowRaceByReason[.allIDsRelevantChanged], 1)
+        XCTAssertEqual(metrics.shadowRaceSamples.count, 1)
+        XCTAssertEqual(metrics.shadowNeedsReviewTitle, 1)
+        XCTAssertEqual(metrics.shadowNeedsReviewByReason[.globalStructuralGenChanged], 1)
+        XCTAssertEqual(metrics.shadowNeedsReviewSamples.count, 1)
         XCTAssertEqual(metrics.shadowMismatchTotal, 0)
-        XCTAssertTrue(metrics.summaryLine.contains("titleTriggered=1/4"))
-        XCTAssertTrue(metrics.summaryLine.contains("onScreenChanged=1"))
+        XCTAssertTrue(metrics.summaryLine.contains("titleTriggered=1/5"))
+        XCTAssertTrue(metrics.summaryLine.contains("titleOnScreenChanged=1"))
+        XCTAssertTrue(metrics.summaryLine.contains("titleExpiredAfterAX=1"))
         XCTAssertTrue(metrics.summaryLine.contains("shadowRace=1"))
+        XCTAssertTrue(metrics.summaryLine.contains("shadowNeedsReview=1"))
     }
 }

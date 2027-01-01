@@ -17,9 +17,37 @@ enum WindowSubscriptionDiagnosticStatus: String {
 @MainActor
 final class AppWindowObserver {
     typealias RegistrationOperation = (AXUIElement, WindowSubscriptionItem) -> AXError
+    typealias GeometryRegistrationOperation = @Sendable (AXObserver?, pid_t, CFString, UnsafeMutableRawPointer?) -> AXError
+
+    private final class GeometryCancelFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cancelled = false
+
+        var isCancelled: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return cancelled
+        }
+
+        func cancel() {
+            lock.lock()
+            cancelled = true
+            lock.unlock()
+        }
+    }
+
+    private final class SendableAXObserverBox: @unchecked Sendable {
+        let observer: AXObserver
+        init(_ observer: AXObserver) { self.observer = observer }
+    }
 
     let pid: pid_t
     private var observer: AXObserver?
+    /// Dedicated `AXObserver` for background `AXWindowMoved` / `AXWindowResized` registration so
+    /// off-main registration never mutates the main-thread `observer` concurrently.
+    private var geometryObserver: AXObserver?
+    private var geometryRegistrationToken: UInt64 = 0
+    private var geometryCancelFlag: GeometryCancelFlag?
     private var registerNotification: RegistrationOperation?
     /// Per-window subscriptions, keyed by cgWindowID **and element** (`WindowSubscriptionLedger`).
     private var subscriptions = WindowSubscriptionLedger<AXElementKey>(instanceIDs: AppWindowObserver.instanceIDs)
@@ -27,13 +55,19 @@ final class AppWindowObserver {
     private let clock: () -> TimeInterval
     private let observeGeometryNotifications: Bool
     /// Geometry notifications (`AXWindowMoved` / `AXWindowResized`) are only needed by title-only
-    /// CG reuse and are registered off the main thread with a 100ms timeout so a hung app cannot
-    /// block the taskbar on `start()`.
+    /// CG reuse and are registered off the main thread on a dedicated `AXObserver` with a 100ms
+    /// timeout so a hung app cannot block the taskbar on `start()`.
     private static let geometryRegistrationQueue = DispatchQueue(
         label: "com.caye.macosdockcc.v2.app-observer.geometry-registration",
-        qos: .utility
+        qos: .utility,
+        attributes: .concurrent
     )
-    private let geometryRegistrar: (@Sendable (AXObserver, pid_t, UnsafeMutableRawPointer?) -> Void)?
+    private let geometryRegistrar: GeometryRegistrationOperation?
+
+    /// Count of geometry notification registrations that failed even after retry (or failed to
+    /// create the dedicated `AXObserver`).
+    private(set) var geometryRegistrationFailureCount: Int = 0
+    private(set) var geometryRegistrationCompleted: Bool = false
 
     /// AXObserverCreate 可能失败（观察器根本没建起来）。周期对账的跳读门控用它判断
     /// 该 pid 有没有事件覆盖——没有覆盖的 pid 永不跳读。
@@ -64,7 +98,7 @@ final class AppWindowObserver {
     init(pid: pid_t, clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          observeGeometryNotifications: Bool = true,
          registerNotification: RegistrationOperation? = nil,
-         geometryRegistrar: (@Sendable (AXObserver, pid_t, UnsafeMutableRawPointer?) -> Void)? = nil) {
+         geometryRegistrar: GeometryRegistrationOperation? = nil) {
         self.pid = pid
         self.clock = clock
         self.observeGeometryNotifications = observeGeometryNotifications
@@ -95,40 +129,130 @@ final class AppWindowObserver {
             AXObserverAddNotification(obs, element, item.notificationName, selfPtr)
         }
         if observeGeometryNotifications {
-            scheduleGeometryNotificationRegistration(observer: obs)
+            var geoObs: AXObserver?
+            let geoResult = AXObserverCreate(pid, appWindowObserverCallback, &geoObs)
+            if geoResult == .success, let geoObs {
+                scheduleGeometryNotificationRegistration(geometryObserver: geoObs)
+            } else {
+                geometryRegistrationFailureCount += 1
+            }
         }
     }
 
-    private func scheduleGeometryNotificationRegistration(observer obs: AXObserver) {
+    nonisolated private static let geometryNotificationNames: [String] = [
+        kAXWindowMovedNotification as String,
+        kAXWindowResizedNotification as String,
+    ]
+
+    nonisolated private static func isGeometryRegistrationAcceptable(_ error: AXError) -> Bool {
+        error == .success || error == .notificationAlreadyRegistered
+    }
+
+    private func scheduleGeometryNotificationRegistration(geometryObserver geoObs: AXObserver?) {
+        geometryCancelFlag?.cancel()
+        let cancelFlag = GeometryCancelFlag()
+        geometryCancelFlag = cancelFlag
+        geometryRegistrationToken &+= 1
+        geometryRegistrationCompleted = false
+        let token = geometryRegistrationToken
         let targetPID = pid
         let customRegistrar = geometryRegistrar
+        let selfAddress = UInt(bitPattern: Unmanaged.passUnretained(self).toOpaque())
+        let observerBox = geoObs.map(SendableAXObserverBox.init)
+
+        // Never bind `self` strongly on the background queue so `AppWindowObserver.deinit`
+        // (`MainActor.assumeIsolated`) can never run off the main actor. The dedicated
+        // `AXObserver`'s run-loop source is attached only back on MainActor if still live.
         Self.geometryRegistrationQueue.async { [weak self] in
-            guard let self else { return }
-            let ptr = Unmanaged.passUnretained(self).toOpaque()
-            if let customRegistrar {
-                customRegistrar(obs, targetPID, ptr)
-                return
+            guard !cancelFlag.isCancelled else { return }
+            let ptr = UnsafeMutableRawPointer(bitPattern: selfAddress)
+            let bgAppElement: AXUIElement? = customRegistrar == nil ? {
+                let el = AXUIElementCreateApplication(targetPID)
+                _ = AXUIElementSetMessagingTimeout(el, 0.1)
+                return el
+            }() : nil
+
+            var failures = 0
+            var succeededAny = false
+            for name in Self.geometryNotificationNames {
+                guard !cancelFlag.isCancelled else { return }
+                let cfName = name as CFString
+                let attempt: () -> AXError = {
+                    if let customRegistrar {
+                        return customRegistrar(observerBox?.observer, targetPID, cfName, ptr)
+                    }
+                    guard let obs = observerBox?.observer, let bgAppElement else { return .failure }
+                    return AXObserverAddNotification(obs, bgAppElement, cfName, ptr)
+                }
+                var err = attempt()
+                if !Self.isGeometryRegistrationAcceptable(err),
+                   err != .notificationUnsupported,
+                   !cancelFlag.isCancelled {
+                    err = attempt()
+                }
+                if Self.isGeometryRegistrationAcceptable(err) {
+                    succeededAny = true
+                } else {
+                    failures += 1
+                }
             }
-            let bgAppElement = AXUIElementCreateApplication(targetPID)
-            _ = AXUIElementSetMessagingTimeout(bgAppElement, 0.1)
-            AXObserverAddNotification(obs, bgAppElement, kAXWindowMovedNotification as CFString, ptr)
-            AXObserverAddNotification(obs, bgAppElement, kAXWindowResizedNotification as CFString, ptr)
+            guard !cancelFlag.isCancelled else { return }
+            let finalSucceededAny = succeededAny
+            let finalFailures = failures
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.finishGeometryRegistration(
+                        token: token,
+                        observerBox: observerBox,
+                        succeededAny: finalSucceededAny,
+                        failureCount: finalFailures
+                    )
+                }
+            }
+        }
+    }
+
+    private func finishGeometryRegistration(
+        token: UInt64,
+        observerBox: SendableAXObserverBox?,
+        succeededAny: Bool,
+        failureCount: Int
+    ) {
+        guard geometryRegistrationToken == token,
+              geometryCancelFlag?.isCancelled != true else { return }
+        geometryRegistrationFailureCount += failureCount
+        geometryRegistrationCompleted = true
+        if succeededAny, let geoObs = observerBox?.observer {
+            CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(geoObs), .defaultMode)
+            geometryObserver = geoObs
         }
     }
 
     /// Names registered for geometry notifications; empty when `observeGeometryNotifications` is false.
     var registeredGeometryNotificationNames: [CFString] {
         guard observeGeometryNotifications else { return [] }
-        return [kAXWindowMovedNotification as CFString, kAXWindowResizedNotification as CFString]
+        return Self.geometryNotificationNames.map { $0 as CFString }
     }
 
     #if DEBUG
     func dispatchNotificationForTesting(element: AXUIElement, notification: CFString) {
         handleNotification(element: element, notification: notification)
     }
+
+    func startGeometryRegistrationForTesting() {
+        guard observeGeometryNotifications else { return }
+        scheduleGeometryNotificationRegistration(geometryObserver: nil)
+    }
     #endif
 
     func stop() {
+        geometryCancelFlag?.cancel()
+        geometryCancelFlag = nil
+        geometryRegistrationToken &+= 1
+        if let geoObs = geometryObserver {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(geoObs), .defaultMode)
+            geometryObserver = nil
+        }
         if let obs = observer {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
             observer = nil

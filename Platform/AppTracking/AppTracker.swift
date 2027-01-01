@@ -261,14 +261,15 @@ final class AppTracker: ObservableObject {
 
     /// Event-read CG full-table reuse gate (`DOCK_CG_SNAPSHOT_REUSE=0` disables all reuse;
     /// `DOCK_TITLE_CG_REUSE=0` disables title-only reuse while keeping quiet polling reuse).
-    /// Only fresh captures refresh the cache (reuse hits never extend `cachedCGAtUptime`).
+    /// Only fresh captures refresh the cache (reuse hits never extend `cachedCGStamp`).
     /// The 5s periodic batch always captures fresh and neither reads nor writes this cache.
     private let cgSnapshotReuseEnabled: Bool
     private let titleCGReuseEnabled: Bool
     private let titleCGReuseShadowEnabled: Bool
     private let titleCGReuseTraceEnabled: Bool
-    /// Structural generation: bumped by every non-title AX/workspace/geometry/screen/Space/lifecycle
-    /// event. Any mismatch forces a fresh capture regardless of event source.
+    private var shouldObserveGeometryNotifications: Bool {
+        cgSnapshotReuseEnabled && titleCGReuseEnabled
+    }
     /// Monotonic ordering stamp pairing `uptimeProvider()` with a tie-breaking sequence so
     /// per-pid geometry updates and cache captures remain strictly ordered even within one tick.
     private struct CGTimelineStamp: Equatable, Sendable {
@@ -288,6 +289,9 @@ final class AppTracker: ObservableObject {
         }
     }
 
+    /// Structural generation: bumped by every non-title AX/workspace/screen/Space/lifecycle event
+    /// (window move/resize and seat bounds/ID changes are tracked per-pid in
+    /// `lastGeometryChangeByPID` instead). Any mismatch forces a fresh capture regardless of source.
     private var cgStructuralGeneration: UInt64 = 0
     /// Title generation: bumped only by `handleTitleChanged`. When structural generation matches
     /// and title generation advances, strict `.titleOnly` reuse applies.
@@ -529,7 +533,8 @@ final class AppTracker: ObservableObject {
         preloadedReadOutcome: InventoryAXReadOutcome? = nil,
         preloadedReadMode: InventoryReconcileReadMode? = nil,
         rawAXCgIDs: Set<CGWindowID>? = nil,
-        absenceEvidence: [CGWindowID: AbsentSeatProbeEvidence] = [:]
+        absenceEvidence: [CGWindowID: AbsentSeatProbeEvidence] = [:],
+        cgSnapshotRefreshedCache: Bool = false
     ) -> Bool {
         guard var app = apps[pid] else { return false }
         let cgIDs = cgSnapshot.allWindowIDs
@@ -1097,6 +1102,7 @@ final class AppTracker: ObservableObject {
         }
 
         let hadSeats = !app.windowOrder.isEmpty
+        let seatIDsChanged = Set(app.windowOrder) != Set(newOrder)
         let anySeatBoundsChanged = newOrder.contains { id in
             guard let seat = newByID[id],
                   let previousBounds = previousBoundsByToken[seat.token] else { return false }
@@ -1105,7 +1111,7 @@ final class AppTracker: ObservableObject {
         app.windowOrder = newOrder
         app.windowsByID = newByID
         apps[pid] = app
-        if anySeatBoundsChanged {
+        if (anySeatBoundsChanged || seatIDsChanged) && !cgSnapshotRefreshedCache {
             noteGeometryChanged(pid: pid, markGateDirty: false)
         }
         let changed = seatSignature(app) != before
@@ -1808,7 +1814,7 @@ final class AppTracker: ObservableObject {
         if AXIsProcessTrusted() {
             let observer = AppWindowObserver(
                 pid: pid,
-                observeGeometryNotifications: titleCGReuseEnabled
+                observeGeometryNotifications: shouldObserveGeometryNotifications
             )
             attachWindowObserver(observer)
             observer.start()
@@ -1820,6 +1826,7 @@ final class AppTracker: ObservableObject {
     }
 
     private func attachWindowObserver(_ observer: AppWindowObserver) {
+        observers[observer.pid]?.stop()
         observer.onWindowCreated = { [weak self] pid in self?.handleWindowCreated(pid: pid) }
         observer.onWindowDestroyed = { [weak self] pid, cgID in self?.handleWindowDestroyed(pid: pid, cgWindowID: cgID) }
         observer.onWindowMinimized = { [weak self] pid, cgID in self?.handleWindowMinimized(pid: pid, cgWindowID: cgID) }
@@ -2128,7 +2135,8 @@ final class AppTracker: ObservableObject {
     }
 
     /// Window move or resize changes CG bounds without changing window IDs; record per-pid
-    /// geometry change so only this pid captures fresh without invalidating other apps' cache.
+    /// geometry change so only this pid captures fresh on `.titleOnly` reads without invalidating
+    /// other apps' cache or `.quiet` polling reuse.
     private func handleWindowGeometryChanged(pid: pid_t) {
         noteGeometryChanged(pid: pid, markGateDirty: true)
     }
@@ -2161,8 +2169,8 @@ final class AppTracker: ObservableObject {
     private func invalidateEventReads(pid: pid_t) {
         mutationGenerations[pid, default: 0] &+= 1
         // The in-flight read now lands as `.skipped`, so whatever it was fetching must be fetched
-        // again. `inFlight.source` is older than any already-queued trailing source, so pass it as
-        // `existing` and keep a newer structural trailing source when both are structural.
+        // again. Pass `inFlight.source` as `existing` and any queued trailing source as `incoming`
+        // so structural sources outrank polling/title sources and the newer source wins ties.
         if let inFlight = pendingEventReads[pid] {
             if let existingTrailing = trailingEventSources[pid] {
                 trailingEventSources[pid] = CGSnapshotReuseDecision.coalescedTrailingSource(
@@ -2183,7 +2191,7 @@ final class AppTracker: ObservableObject {
         }
         if pendingEventReads[pid] != nil {
             // Coalesce any burst while a read is in flight, preserving structural sources over
-            // `.titleChanged` / `.frontmostPoll`.
+            // polling/title sources (`.titleChanged` / `.frontmostPoll` / `.periodicReconcile`).
             trailingEventSources[pid] = CGSnapshotReuseDecision.coalescedTrailingSource(
                 existing: trailingEventSources[pid],
                 incoming: source
@@ -2253,7 +2261,9 @@ final class AppTracker: ObservableObject {
                     probeFailed: false,
                     shadowChecked: false,
                     shadowFreshCaptureFailed: false,
-                    shadowProbeChangedAfter: false,
+                    shadowRecheckOnScreenChanged: false,
+                    shadowRecheckAllChanged: false,
+                    shadowRecheckProbeFailed: false,
                     shadowMismatches: [],
                     ticket: ticket
                 )
@@ -2274,7 +2284,9 @@ final class AppTracker: ObservableObject {
                     probeFailed: onScreen == nil,
                     shadowChecked: false,
                     shadowFreshCaptureFailed: false,
-                    shadowProbeChangedAfter: false,
+                    shadowRecheckOnScreenChanged: false,
+                    shadowRecheckAllChanged: false,
+                    shadowRecheckProbeFailed: false,
                     shadowMismatches: [],
                     ticket: ticket
                 )
@@ -2294,12 +2306,14 @@ final class AppTracker: ObservableObject {
                         allWindowIDsProbe: cachedAllIDs,
                         fresh: true,
                         reusedMode: nil,
-                        freshReason: .cacheExpired,
-                        attemptedProbeMode: mode,
+                        freshReason: .cacheExpiredAfterAX,
+                        attemptedProbeMode: nil,
                         probeFailed: onScreen == nil,
                         shadowChecked: false,
                         shadowFreshCaptureFailed: false,
-                        shadowProbeChangedAfter: false,
+                        shadowRecheckOnScreenChanged: false,
+                        shadowRecheckAllChanged: false,
+                        shadowRecheckProbeFailed: false,
                         shadowMismatches: [],
                         ticket: ticket
                     )
@@ -2361,14 +2375,18 @@ final class AppTracker: ObservableObject {
                             probeFailed: false,
                             shadowChecked: false,
                             shadowFreshCaptureFailed: false,
-                            shadowProbeChangedAfter: false,
+                            shadowRecheckOnScreenChanged: false,
+                            shadowRecheckAllChanged: false,
+                            shadowRecheckProbeFailed: false,
                             shadowMismatches: [],
                             ticket: ticket
                         )
                     } else if let cached = ticket.cachedSnapshot {
                         var shadowChecked = false
                         var shadowFailed = false
-                        var shadowProbeChangedAfter = false
+                        var shadowRecheckOnScreenChanged = false
+                        var shadowRecheckAllChanged = false
+                        var shadowRecheckProbeFailed = false
                         var shadowMismatches: [String] = []
                         if shadowEnabled {
                             shadowChecked = true
@@ -2384,15 +2402,29 @@ final class AppTracker: ObservableObject {
                                     fresh: shadowFresh
                                 )
                                 if !shadowMismatches.isEmpty {
-                                    // Re-probe to distinguish a genuine cache mismatch from a
-                                    // concurrent window state change right after the reuse decision.
-                                    let recheckOnScreen = onScreenProvider()
-                                    if recheckOnScreen == nil || recheckOnScreen != onScreen {
-                                        shadowProbeChangedAfter = true
-                                    } else if mode == .titleOnly {
-                                        let recheckAll = allIDsProvider()
-                                        if recheckAll == nil || recheckAll != allIDs {
-                                            shadowProbeChangedAfter = true
+                                    // Scope re-probes to `relevant` so unrelated apps popping
+                                    // menus or windows never mask a real mismatch as a race.
+                                    let relevant = CGSnapshotShadowDiff.relevantWindowIDs(
+                                        pid: pid,
+                                        seatCGIDs: ticket.seatCGIDs,
+                                        axWindowIDs: axWindowIDs,
+                                        reused: cached,
+                                        fresh: shadowFresh
+                                    )
+                                    if let recheckOnScreen = onScreenProvider(), let onScreen {
+                                        if recheckOnScreen.intersection(relevant) != onScreen.intersection(relevant) {
+                                            shadowRecheckOnScreenChanged = true
+                                        }
+                                    } else {
+                                        shadowRecheckProbeFailed = true
+                                    }
+                                    if mode == .titleOnly {
+                                        if let recheckAll = allIDsProvider(), let allIDs {
+                                            if recheckAll.intersection(relevant) != allIDs.intersection(relevant) {
+                                                shadowRecheckAllChanged = true
+                                            }
+                                        } else {
+                                            shadowRecheckProbeFailed = true
                                         }
                                     }
                                 }
@@ -2409,7 +2441,9 @@ final class AppTracker: ObservableObject {
                             probeFailed: false,
                             shadowChecked: shadowChecked,
                             shadowFreshCaptureFailed: shadowFailed,
-                            shadowProbeChangedAfter: shadowProbeChangedAfter,
+                            shadowRecheckOnScreenChanged: shadowRecheckOnScreenChanged,
+                            shadowRecheckAllChanged: shadowRecheckAllChanged,
+                            shadowRecheckProbeFailed: shadowRecheckProbeFailed,
                             shadowMismatches: shadowMismatches,
                             ticket: ticket
                         )
@@ -2429,7 +2463,9 @@ final class AppTracker: ObservableObject {
                             probeFailed: false,
                             shadowChecked: false,
                             shadowFreshCaptureFailed: false,
-                            shadowProbeChangedAfter: false,
+                            shadowRecheckOnScreenChanged: false,
+                            shadowRecheckAllChanged: false,
+                            shadowRecheckProbeFailed: false,
                             shadowMismatches: [],
                             ticket: ticket
                         )
@@ -2454,7 +2490,9 @@ final class AppTracker: ObservableObject {
                         probeFailed: probeReason == .probeFailed,
                         shadowChecked: false,
                         shadowFreshCaptureFailed: false,
-                        shadowProbeChangedAfter: false,
+                        shadowRecheckOnScreenChanged: false,
+                        shadowRecheckAllChanged: false,
+                        shadowRecheckProbeFailed: false,
                         shadowMismatches: [],
                         ticket: ticket
                     )
@@ -2462,13 +2500,15 @@ final class AppTracker: ObservableObject {
             }
             let landedEvidence = evidence
             await MainActor.run { [weak self] in
-                self?.noteCGSnapshotAcquisition(acquisition)
-                self?.completeEventRead(
+                guard let self else { return }
+                let refreshedCache = self.noteCGSnapshotAcquisition(acquisition)
+                self.completeEventRead(
                     pid: pid,
                     request: request,
                     result: result,
                     cgSnapshot: acquisition.snapshot,
-                    absenceEvidence: landedEvidence
+                    absenceEvidence: landedEvidence,
+                    cgSnapshotRefreshedCache: refreshedCache
                 )
             }
         }
@@ -2487,7 +2527,9 @@ final class AppTracker: ObservableObject {
         let probeFailed: Bool
         let shadowChecked: Bool
         let shadowFreshCaptureFailed: Bool
-        let shadowProbeChangedAfter: Bool
+        let shadowRecheckOnScreenChanged: Bool
+        let shadowRecheckAllChanged: Bool
+        let shadowRecheckProbeFailed: Bool
         let shadowMismatches: [String]
         let ticket: CGSnapshotReuseTicket
     }
@@ -2566,8 +2608,10 @@ final class AppTracker: ObservableObject {
     /// Only **fresh** captures refresh the cache (reuse hits never renew `cachedCGStamp` or
     /// generations). Out-of-order landings are rejected by ticket stamp. Generations stored in
     /// the cache are those sampled at ticket minting (before capture), so mid-capture events stay
-    /// visible as generation mismatches.
-    private func noteCGSnapshotAcquisition(_ acquisition: CGSnapshotAcquisition) {
+    /// visible as generation mismatches. Returns `true` when this landing refreshed the cache
+    /// with a usable fresh snapshot.
+    @discardableResult
+    private func noteCGSnapshotAcquisition(_ acquisition: CGSnapshotAcquisition) -> Bool {
         if acquisition.fresh {
             cgReuseMetrics.recordFresh(
                 reason: acquisition.freshReason ?? .noCache,
@@ -2577,19 +2621,31 @@ final class AppTracker: ObservableObject {
         } else if let mode = acquisition.reusedMode {
             cgReuseMetrics.recordReuse(mode: mode, source: acquisition.ticket.source)
             if acquisition.shadowChecked {
-                let mainActorMoved = cgStructuralGeneration != acquisition.ticket.structuralGeneration
-                    || (mode == .quiet && cgTitleGeneration != acquisition.ticket.titleGeneration)
-                    || (lastGeometryChangeByPID[acquisition.ticket.pid]?.isAfter(acquisition.ticket.stamp) ?? false)
-                let isRace = acquisition.shadowProbeChangedAfter || mainActorMoved
+                let classification = CGSnapshotShadowDiff.classify(
+                    onScreenRelevantChanged: acquisition.shadowRecheckOnScreenChanged,
+                    allIDsRelevantChanged: acquisition.shadowRecheckAllChanged,
+                    pidGeometryChanged: lastGeometryChangeByPID[acquisition.ticket.pid]?.isAfter(acquisition.ticket.stamp) ?? false,
+                    globalStructuralGenerationChanged: cgStructuralGeneration != acquisition.ticket.structuralGeneration,
+                    globalTitleGenerationChanged: mode == .quiet && cgTitleGeneration != acquisition.ticket.titleGeneration,
+                    recheckProbeFailed: acquisition.shadowRecheckProbeFailed
+                )
                 cgReuseMetrics.recordShadowCheck(
                     mode: mode,
                     freshCaptureFailed: acquisition.shadowFreshCaptureFailed,
-                    isRace: isRace,
+                    classification: classification,
                     mismatches: acquisition.shadowMismatches
                 )
-                if !acquisition.shadowMismatches.isEmpty && !isRace {
+                if !acquisition.shadowMismatches.isEmpty {
                     let detail = acquisition.shadowMismatches.joined(separator: "; ")
-                    logger.error("[cg-reuse-shadow] MISMATCH mode=\(mode.rawValue, privacy: .public) \(detail, privacy: .public)")
+                    switch classification.verdict {
+                    case .mismatch:
+                        logger.error("[cg-reuse-shadow] MISMATCH mode=\(mode.rawValue, privacy: .public) \(detail, privacy: .public)")
+                    case .needsReview:
+                        let reasons = classification.reasons.map(\.rawValue).joined(separator: ",")
+                        logger.warning("[cg-reuse-shadow] NEEDS_REVIEW mode=\(mode.rawValue, privacy: .public) reasons=\(reasons, privacy: .public) \(detail, privacy: .public)")
+                    case .race:
+                        break
+                    }
                 }
             }
         }
@@ -2601,7 +2657,7 @@ final class AppTracker: ObservableObject {
         }
 
         guard cgSnapshotReuseEnabled, acquisition.fresh,
-              acquisition.ticket.stamp.isAtOrAfter(cachedCGStamp) else { return }
+              acquisition.ticket.stamp.isAtOrAfter(cachedCGStamp) else { return false }
         if let onScreenProbe = acquisition.onScreenProbeIDs {
             cachedCGSnapshot = acquisition.snapshot
             cachedCGProbeIDs = onScreenProbe
@@ -2609,6 +2665,7 @@ final class AppTracker: ObservableObject {
             cachedCGStamp = acquisition.ticket.stamp
             cachedCGStructuralGeneration = acquisition.ticket.structuralGeneration
             cachedCGTitleGeneration = acquisition.ticket.titleGeneration
+            return !acquisition.snapshot.captureFailed
         } else if acquisition.probeFailed {
             // Invalidate cache on probe failure so consecutive failures never fall back to an
             // older snapshot.
@@ -2616,6 +2673,7 @@ final class AppTracker: ObservableObject {
             cachedCGProbeIDs = nil
             cachedCGAllWindowIDs = nil
         }
+        return false
     }
 
     private enum EventReadLanding {
@@ -2632,7 +2690,8 @@ final class AppTracker: ObservableObject {
         request: PendingEventRead,
         result: AXWindowReadResult,
         cgSnapshot: AppTrackerCGWindowSnapshot,
-        absenceEvidence: [AbsentSeatProbeEvidence] = []
+        absenceEvidence: [AbsentSeatProbeEvidence] = [],
+        cgSnapshotRefreshedCache: Bool = false
     ) -> EventReadLanding {
         guard pendingEventReads[pid]?.token == request.token else { return .staleToken }
         pendingEventReads.removeValue(forKey: pid)
@@ -2671,7 +2730,8 @@ final class AppTracker: ObservableObject {
             preloadedReadOutcome: readOutcome,
             preloadedReadMode: .timed,
             rawAXCgIDs: rawAXCgIDs,
-            absenceEvidence: evidenceByCgID
+            absenceEvidence: evidenceByCgID,
+            cgSnapshotRefreshedCache: cgSnapshotRefreshedCache
         )
         return .reconciled(seatsChanged: seatsChanged)
     }
@@ -2681,11 +2741,13 @@ final class AppTracker: ObservableObject {
         request: PendingEventRead,
         result: AXWindowReadResult,
         cgSnapshot: AppTrackerCGWindowSnapshot,
-        absenceEvidence: [AbsentSeatProbeEvidence] = []
+        absenceEvidence: [AbsentSeatProbeEvidence] = [],
+        cgSnapshotRefreshedCache: Bool = false
     ) {
         let landing = landEventRead(
             pid: pid, request: request, result: result, cgSnapshot: cgSnapshot,
-            absenceEvidence: absenceEvidence
+            absenceEvidence: absenceEvidence,
+            cgSnapshotRefreshedCache: cgSnapshotRefreshedCache
         )
         if case .reconciled = landing {} else {
             for item in absenceEvidence {
@@ -3357,13 +3419,15 @@ final class AppTracker: ObservableObject {
     #if DEBUG
     func installWindowObserverForTesting(
         pid: pid_t,
-        register: @escaping AppWindowObserver.RegistrationOperation
+        register: @escaping AppWindowObserver.RegistrationOperation,
+        geometryRegistrar: AppWindowObserver.GeometryRegistrationOperation? = nil
     ) -> AppWindowObserver {
         let observer = AppWindowObserver(
             pid: pid,
             clock: uptimeProvider,
-            observeGeometryNotifications: titleCGReuseEnabled,
-            registerNotification: register
+            observeGeometryNotifications: shouldObserveGeometryNotifications,
+            registerNotification: register,
+            geometryRegistrar: geometryRegistrar
         )
         attachWindowObserver(observer)
         return observer

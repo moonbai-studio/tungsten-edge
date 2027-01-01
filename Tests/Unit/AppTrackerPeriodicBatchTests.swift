@@ -619,7 +619,11 @@ final class AppTrackerPeriodicBatchTests: XCTestCase {
         await waitUntil { !tracker.hasPendingEventReadForTesting(pid: self.pidA) }
 
         XCTAssertEqual(counters.captures, 2)
-        XCTAssertEqual(tracker.cgReuseMetricsForTesting().freshByReason[.cacheExpired], 1)
+        let metrics = tracker.cgReuseMetricsForTesting()
+        XCTAssertEqual(metrics.freshByReason[.cacheExpiredAfterAX], 1)
+        XCTAssertEqual(metrics.titleTriggeredFreshByReason[.cacheExpiredAfterAX], 1)
+        XCTAssertEqual(metrics.titleCacheExpiredAfterAXCount, 1)
+        XCTAssertEqual(metrics.titleProbeAttempts, 0, "post-AX expiry fires before probing and must not inflate titleProbeAttempts")
     }
 
     /// Native tab switch emitting only titleChanged: all-window-IDs stays identical ([10, 11]),
@@ -1104,10 +1108,89 @@ final class AppTrackerPeriodicBatchTests: XCTestCase {
         XCTAssertEqual(tracker.cgReuseMetricsForTesting().freshByReason[.geometryChangedSinceCache], 1)
     }
 
-    /// Continuous move/resize on an unrelated app must not invalidate this app's quiet reuse (or
-    /// title reuse), and quiet reuse keeps its original boundary (unaffected by `absentProbe`,
-    /// `alpha == 0`, or AX bounds drift).
-    func testUnrelatedAppContinuousMovePreservesQuietReuseForOtherApp() async {
+    /// If a 5s periodic batch or a quiet reused read changes a pid's seat ID set (e.g. off-screen
+    /// tab switch 10 -> 11 with identical bounds, or adding a new seat) without refreshing the
+    /// event-read CG cache, the next title event must still capture fresh rather than reusing stale CG.
+    func testOffScreenSeatIDChangeInBatchOrQuietReadForcesFreshCaptureOnNextTitleEvent() async {
+        let tabA: CGWindowID = 10
+        let tabB: CGWindowID = 11
+        let newWin: CGWindowID = 12
+        let frame = CGRect(x: 100, y: 120, width: 700, height: 500)
+        let frameNew = CGRect(x: 200, y: 220, width: 500, height: 400)
+        let counters = CGCallCounters()
+        let reader = MutableBatchReader(resultsByPID: [
+            pidA: .success([makeSnapshot(pid: pidA, cgWindowID: tabA, title: "Tab A", bounds: frame)]),
+        ])
+        let snapshotBox = SnapshotBox(value: AppTrackerCGWindowSnapshot(
+            allWindowIDs: [tabA, tabB, newWin],
+            onScreenWindowIDs: [],
+            windowIDsByPID: [pidA: [tabA, tabB, newWin]],
+            alphaByWindowID: [tabA: 1.0, tabB: 1.0, newWin: 1.0],
+            boundsByWindowID: [tabA: frame, tabB: frame, newWin: frameNew]
+        ))
+        let uptime = UptimeBox(value: 1000.0)
+        let tracker = makeCountingTracker(
+            reconcileSkipEnabled: false,
+            probeBox: ProbeBox(value: []),
+            allIDsBox: OptionalProbeBox(value: [tabA, tabB, newWin]),
+            counters: counters,
+            uptime: uptime,
+            reader: reader,
+            snapshotBox: snapshotBox
+        )
+        var app = makeApp(pid: pidA, cgWindowID: tabA)
+        app.isHidden = true
+        app.windowsByID[tabA]?.bounds = frame
+        tracker.installFixtureForTesting(app)
+        tracker.setObserverActiveForTesting(pid: pidA, active: true)
+
+        // Prime cache at t=1000.0 with seat [tabA].
+        await runEventRead(tracker)
+        XCTAssertEqual(counters.captures, 1)
+
+        // Part 1: 5s periodic batch switches seat 10 -> 11 (same bounds, off-screen).
+        uptime.value = 1000.4
+        reader.setResult(.success([makeSnapshot(pid: pidA, cgWindowID: tabB, title: "Tab B", bounds: frame)]), for: pidA)
+        tracker.runPeriodicBatchForTesting(cgSnapshot: snapshotBox.value)
+        await waitUntil { !tracker.hasPendingEventReadForTesting(pid: self.pidA) }
+        XCTAssertEqual(tracker.fixtureAppForTesting(pid: pidA)?.windowOrder, [tabB])
+        XCTAssertEqual(counters.captures, 1)
+
+        // Next title event sees seatCGIDs == [tabB] == axWindowIDs (offScreenTabSwitch would not
+        // fire), yet per-pid stamp recorded on seat-ID change forces fresh capture.
+        uptime.value = 1000.6
+        reader.setResult(.success([makeSnapshot(pid: pidA, cgWindowID: tabB, title: "Tab B2", bounds: frame)]), for: pidA)
+        tracker.titleChangedForTesting(pid: pidA, cgWindowID: tabB)
+        await waitUntil { !tracker.hasPendingEventReadForTesting(pid: self.pidA) }
+        XCTAssertEqual(counters.captures, 2, "title event after 5s batch seat-ID swap must capture fresh")
+        XCTAssertEqual(tracker.cgReuseMetricsForTesting().titleTriggeredFreshByReason[.geometryChangedSinceCache], 1)
+
+        // Part 2: Quiet reused read adds a brand-new seat (newWin) without refreshing CG cache.
+        uptime.value = 1000.8
+        reader.setResult(.success([
+            makeSnapshot(pid: pidA, cgWindowID: tabB, title: "Tab B2", bounds: frame),
+            makeSnapshot(pid: pidA, cgWindowID: newWin, title: "New", bounds: frameNew),
+        ]), for: pidA)
+        await runEventRead(tracker) // quiet reuse (captures stays 2)
+        XCTAssertEqual(counters.captures, 2)
+        XCTAssertEqual(Set(tracker.fixtureAppForTesting(pid: pidA)?.windowOrder ?? []), [tabB, newWin])
+
+        // Next title event sees [tabB, newWin] already seated -> per-pid stamp forces fresh capture.
+        uptime.value = 1001.0
+        reader.setResult(.success([
+            makeSnapshot(pid: pidA, cgWindowID: tabB, title: "Tab B3", bounds: frame),
+            makeSnapshot(pid: pidA, cgWindowID: newWin, title: "New", bounds: frameNew),
+        ]), for: pidA)
+        tracker.titleChangedForTesting(pid: pidA, cgWindowID: tabB)
+        await waitUntil { !tracker.hasPendingEventReadForTesting(pid: self.pidA) }
+        XCTAssertEqual(counters.captures, 3, "title event after quiet read adding a new seat must capture fresh")
+        XCTAssertEqual(tracker.cgReuseMetricsForTesting().titleTriggeredFreshByReason[.geometryChangedSinceCache], 2)
+    }
+
+    /// Move/resize on either an unrelated app or this pid itself must never block `.quiet` reuse
+    /// (including consecutive quiet polls); geometry stamps only gate `.titleOnly` reads, and
+    /// quiet reuse keeps its original boundary (unaffected by `absentProbe`, `alpha == 0`, or AX bounds drift).
+    func testUnrelatedAppAndOwnPidMovePreserveQuietReuseAcrossConsecutivePolls() async {
         let frameA = CGRect(x: 10, y: 20, width: 500, height: 400)
         let frameAMoved = CGRect(x: 90, y: 20, width: 500, height: 400)
         let hiddenID: CGWindowID = 99
@@ -1168,6 +1251,26 @@ final class AppTrackerPeriodicBatchTests: XCTestCase {
         await runEventRead(tracker)
         XCTAssertEqual(counters.captures, 1, "unrelated app moving and title-only guards must not block quiet reuse")
         XCTAssertEqual(tracker.cgReuseMetricsForTesting().reusedQuiet, 1)
+
+        // pidA itself moves & resizes -> quiet polls (first and second) MUST still reuse!
+        uptime.value = 1000.6
+        tracker.windowMovedForTesting(pid: pidA)
+        tracker.windowResizedForTesting(pid: pidA)
+        await runEventRead(tracker)
+        XCTAssertEqual(counters.captures, 1, "pidA moving must not block first quiet reuse poll")
+        XCTAssertEqual(tracker.cgReuseMetricsForTesting().reusedQuiet, 2)
+
+        uptime.value = 1000.9
+        await runEventRead(tracker)
+        XCTAssertEqual(counters.captures, 1, "pidA moving must not block second consecutive quiet reuse poll")
+        XCTAssertEqual(tracker.cgReuseMetricsForTesting().reusedQuiet, 3)
+
+        // Once a title event arrives on pidA, the per-pid geometry stamp DOES gate `.titleOnly`.
+        uptime.value = 1001.1
+        tracker.titleChangedForTesting(pid: pidA, cgWindowID: cgWindowA)
+        await waitUntil { !tracker.hasPendingEventReadForTesting(pid: self.pidA) }
+        XCTAssertEqual(counters.captures, 2, "title event after pidA move must still capture fresh")
+        XCTAssertEqual(tracker.cgReuseMetricsForTesting().titleTriggeredFreshByReason[.geometryChangedSinceCache], 1)
     }
 
     /// Real `AppWindowObserver` move/resize notification dispatch and real
@@ -1355,6 +1458,64 @@ final class AppTrackerPeriodicBatchTests: XCTestCase {
         XCTAssertEqual(counters.captures, 2)
         XCTAssertEqual(counters.allIDsProbes, 0, "DOCK_TITLE_CG_REUSE=0 must never invoke all-window-IDs probe")
         XCTAssertEqual(tracker.cgReuseMetricsForTesting().freshByReason[.titleEventSinceCacheDisabled], 1)
+
+        // Master kill switch `DOCK_CG_SNAPSHOT_REUSE=0` must also disable move/resize subscriptions
+        // even when `DOCK_TITLE_CG_REUSE` is left enabled.
+        let masterOffTracker = makeCountingTracker(
+            reuseEnabled: false,
+            titleReuseEnabled: true,
+            probeBox: ProbeBox(value: [cgWindowA]),
+            allIDsBox: OptionalProbeBox(value: [cgWindowA]),
+            counters: CGCallCounters()
+        )
+        masterOffTracker.installFixtureForTesting(makeApp(pid: pidA, cgWindowID: cgWindowA))
+        let masterOffObserver = masterOffTracker.installWindowObserverForTesting(pid: pidA) { _, _ in .success }
+        XCTAssertTrue(
+            masterOffObserver.registeredGeometryNotificationNames.isEmpty,
+            "DOCK_CG_SNAPSHOT_REUSE=0 must not subscribe move/resize notifications even when title reuse is on"
+        )
+    }
+
+    /// Background geometry notification registration runs off the main thread on the dedicated
+    /// geometry observer path, retries once on transient failure, and counts persistent failures.
+    func testAppWindowObserverBackgroundGeometryRegistrationRetriesOnceAndCountsFailures() async {
+        final class RegistrationRecorder: @unchecked Sendable {
+            private let lock = NSLock()
+            var calls: [(name: String, isMainThread: Bool)] = []
+            private var movedAttempts = 0
+
+            func record(name: CFString) -> AXError {
+                lock.lock()
+                defer { lock.unlock() }
+                let str = name as String
+                calls.append((str, Thread.isMainThread))
+                if str == (kAXWindowMovedNotification as String) {
+                    movedAttempts += 1
+                    return movedAttempts == 1 ? .cannotComplete : .success
+                }
+                // AXWindowResized fails both initial attempt and retry.
+                return .cannotComplete
+            }
+        }
+
+        let recorder = RegistrationRecorder()
+        let observer = AppWindowObserver(
+            pid: pidA,
+            observeGeometryNotifications: true,
+            geometryRegistrar: { _, _, name, _ in
+                recorder.record(name: name)
+            }
+        )
+        observer.startGeometryRegistrationForTesting()
+        await waitUntil { observer.geometryRegistrationCompleted }
+
+        let movedCalls = recorder.calls.filter { $0.name == (kAXWindowMovedNotification as String) }
+        let resizedCalls = recorder.calls.filter { $0.name == (kAXWindowResizedNotification as String) }
+        XCTAssertEqual(movedCalls.count, 2, "transient failure on AXWindowMoved should retry once and succeed")
+        XCTAssertEqual(resizedCalls.count, 2, "persistent failure on AXWindowResized should retry once then stop")
+        XCTAssertTrue(recorder.calls.allSatisfy { !$0.isMainThread }, "geometry registration must run off the main thread")
+        XCTAssertEqual(observer.geometryRegistrationFailureCount, 1, "only persistent failure should increment failure count")
+        observer.stop()
     }
 
     /// Active `absentProbe` on a sibling hidden seat forces fresh capture on title events.
@@ -1467,8 +1628,8 @@ final class AppTrackerPeriodicBatchTests: XCTestCase {
         XCTAssertEqual(metrics.allIDsChurnMissCount, 1)
         XCTAssertEqual(metrics.titleTriggeredReads, 2)
 
-        // 3. Concurrent window change right after reuse decision (re-probe sees updated allIDs)
-        // -> classified as shadowRace, NOT shadowMismatch.
+        // 3. Concurrent relevant-scoped change right after reuse decision (re-probe sees updated
+        // pidA window 777 in `relevant`) -> classified as shadowRace with sample + reason.
         snapshotBox.value = AppTrackerCGWindowSnapshot(
             allWindowIDs: [cgWindowA, cgWindowB, 777],
             onScreenWindowIDs: [cgWindowA, cgWindowB],
@@ -1482,9 +1643,14 @@ final class AppTrackerPeriodicBatchTests: XCTestCase {
         metrics = tracker.cgReuseMetricsForTesting()
         XCTAssertEqual(metrics.shadowCheckedTitle, 2)
         XCTAssertEqual(metrics.shadowRaceTitle, 1)
+        XCTAssertEqual(metrics.shadowRaceByReason[.allIDsRelevantChanged], 1)
+        XCTAssertEqual(metrics.shadowRaceSamples.count, 1)
+        XCTAssertEqual(metrics.shadowNeedsReviewTotal, 0)
         XCTAssertEqual(metrics.shadowMismatchTotal, 0)
 
-        // 4. Genuine hidden divergence where re-probe still matches cached IDs -> real shadowMismatch.
+        // 4. Unrelated app window (888, NOT in `relevant`) churns in global probes at the exact
+        // same time as a real mismatch on pidA (555): re-probes are intersected with `relevant`,
+        // so unrelated churn MUST NOT mask the real mismatch as `race`.
         allIDsBox.value = [cgWindowA, cgWindowB, 999]
         snapshotBox.value = AppTrackerCGWindowSnapshot(
             allWindowIDs: [cgWindowA, cgWindowB, 555],
@@ -1493,13 +1659,69 @@ final class AppTrackerPeriodicBatchTests: XCTestCase {
             alphaByWindowID: [:],
             allLayerWindowIDs: [cgWindowA, cgWindowB, 999]
         )
+        recheckBox.value = [cgWindowA, cgWindowB, 999, 888]
         tracker.titleChangedForTesting(pid: pidA, cgWindowID: cgWindowA)
         await waitUntil { !tracker.hasPendingEventReadForTesting(pid: self.pidA) }
         metrics = tracker.cgReuseMetricsForTesting()
         XCTAssertEqual(metrics.shadowCheckedTitle, 3)
-        XCTAssertEqual(metrics.shadowRaceTitle, 1)
+        XCTAssertEqual(metrics.shadowRaceTitle, 1, "unrelated app churn outside relevant must NOT be classified as race")
+        XCTAssertEqual(metrics.shadowNeedsReviewTotal, 0)
         XCTAssertEqual(metrics.shadowMismatchTitle, 1)
         XCTAssertFalse(metrics.shadowMismatchSamples.isEmpty)
+    }
+
+    /// When a shadow diff has no relevant-scoped probe or pid-geometry explanation and ONLY the
+    /// global structural generation moved (e.g. an unrelated app event), classify it as
+    /// `shadowNeedsReview` rather than silently washing it away as `shadowRace`.
+    func testShadowModeGlobalStructuralOnlyChangeIsClassifiedAsNeedsReviewNotRace() async {
+        let counters = CGCallCounters()
+        let reader = MutableBatchReader(
+            resultsByPID: [pidA: .success([makeSnapshot(pid: pidA, cgWindowID: cgWindowA, title: "W")])],
+            blocksTimedReads: false
+        )
+        let snapshotBox = SnapshotBox(value: cgSnapshot())
+        let tracker = AppTracker(
+            reader: reader,
+            processProvider: BatchFixedProcessProvider(),
+            cgSnapshotProvider: { counters.noteCapture(); return snapshotBox.value },
+            onScreenWindowIDsProvider: { counters.noteProbe(); return [self.cgWindowA] },
+            allWindowIDsProvider: { counters.noteAllIDsProbe(); return [self.cgWindowA, self.cgWindowB] },
+            eventAXAsyncEnabled: true,
+            cgSnapshotReuseEnabled: true,
+            titleCGReuseEnabled: true,
+            titleCGReuseShadowEnabled: true,
+            uptimeProvider: { 1000 }
+        )
+        tracker.installFixtureForTesting(makeApp(pid: pidA, cgWindowID: cgWindowA))
+        tracker.setObserverActiveForTesting(pid: pidA, active: true)
+
+        await runEventRead(tracker) // prime cache
+        XCTAssertEqual(counters.captures, 1)
+
+        // Inject a real pidA divergence while blocking AX so we can bump global structural gen
+        // mid-flight (simulating an unrelated app structural event) without changing relevant probes.
+        snapshotBox.value = AppTrackerCGWindowSnapshot(
+            allWindowIDs: [cgWindowA, cgWindowB, 666],
+            onScreenWindowIDs: [cgWindowA, cgWindowB],
+            windowIDsByPID: [pidA: [cgWindowA, 666], pidB: [cgWindowB]],
+            alphaByWindowID: [:],
+            allLayerWindowIDs: [cgWindowA, cgWindowB]
+        )
+        reader.setBlocking(true)
+        tracker.titleChangedForTesting(pid: pidA, cgWindowID: cgWindowA)
+        await waitUntil { reader.readCount == 2 }
+        tracker.bumpCGEventGenerationForTesting()
+        reader.setBlocking(false)
+        reader.releaseOne()
+        await waitUntil { !tracker.hasPendingEventReadForTesting(pid: self.pidA) }
+
+        let metrics = tracker.cgReuseMetricsForTesting()
+        XCTAssertEqual(metrics.shadowCheckedTitle, 1)
+        XCTAssertEqual(metrics.shadowRaceTotal, 0, "global-only structural bump must not be classified as race")
+        XCTAssertEqual(metrics.shadowNeedsReviewTitle, 1)
+        XCTAssertEqual(metrics.shadowNeedsReviewByReason[.globalStructuralGenChanged], 1)
+        XCTAssertEqual(metrics.shadowNeedsReviewSamples.count, 1)
+        XCTAssertEqual(metrics.shadowMismatchTotal, 0)
     }
 
     // MARK: - Fixtures

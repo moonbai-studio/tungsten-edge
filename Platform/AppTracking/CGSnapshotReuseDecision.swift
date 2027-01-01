@@ -38,8 +38,9 @@ enum CGSnapshotReuseDecision {
         case noCache
         case cachedCaptureFailed
         case cacheExpired
+        case cacheExpiredAfterAX          // Cache crossed 2s TTL while background AX read ran
         case structuralEventSinceCache    // Non-title structural AX/workspace/screen/Space/lifecycle event
-        case geometryChangedSinceCache    // This pid moved, resized, or had seat bounds updated since cache
+        case geometryChangedSinceCache    // Title-only guard: pid moved/resized or had seat bounds/IDs updated without refreshing cache
         case titleEventSinceCacheDisabled // Title event since cache with DOCK_TITLE_CG_REUSE=0
         case missingAllWindowIDsCache     // Title event since cache but cached all-IDs set is nil
         case absenceClockRunning
@@ -91,14 +92,14 @@ enum CGSnapshotReuseDecision {
         if input.hasAbsenceClock { return .captureAndPrime(.absenceClockRunning) }
         if input.hasPhantomCandidate { return .captureAndPrime(.phantomCandidate) }
         if !input.observerActive { return .captureAndPrime(.observerInactive) }
-        if input.titleReuseEnabled && input.pidGeometryChangedSinceCache {
-            return .captureAndPrime(.geometryChangedSinceCache)
-        }
         if input.titleGenerationMatches {
             return .probeThenCompare(.quiet)
         }
         guard input.titleReuseEnabled else {
             return .captureAndPrime(.titleEventSinceCacheDisabled)
+        }
+        if input.pidGeometryChangedSinceCache {
+            return .captureAndPrime(.geometryChangedSinceCache)
         }
         guard input.hasAllWindowIDsCache else {
             return .captureAndPrime(.missingAllWindowIDsCache)
@@ -190,8 +191,8 @@ enum CGSnapshotReuseDecision {
 
     /// Structural-priority coalescing when a burst arrives while an event read is in flight.
     /// `existing` is the older source and `incoming` is the newer source: a structural `existing`
-    /// cannot be downgraded to `.titleChanged` or `.frontmostPoll`, whereas two structural sources
-    /// retain the newer `incoming`.
+    /// cannot be downgraded to a polling/title source (`.titleChanged` / `.frontmostPoll` /
+    /// `.periodicReconcile`), whereas two structural or two polling/title sources retain `incoming`.
     static func coalescedTrailingSource(
         existing: InventoryReconcileSource?,
         incoming: InventoryReconcileSource
@@ -205,10 +206,10 @@ enum CGSnapshotReuseDecision {
 
     static func isStructuralSource(_ source: InventoryReconcileSource) -> Bool {
         switch source {
-        case .titleChanged, .frontmostPoll:
+        case .titleChanged, .frontmostPoll, .periodicReconcile:
             return false
         case .seed, .initialEnumeration, .windowCreated, .windowDestroyed,
-             .focusChanged, .periodicReconcile, .absenceProbe:
+             .focusChanged, .absenceProbe:
             return true
         }
     }
@@ -218,6 +219,69 @@ enum CGSnapshotReuseDecision {
 /// CG snapshot for the same pid and AX read. Covers seats, AX-listed windows, and all per-pid
 /// CG windows (including background tabs). Used only when `DOCK_TITLE_CG_REUSE_SHADOW=1`.
 enum CGSnapshotShadowDiff {
+    enum ResolutionReason: String, Equatable, Hashable, CaseIterable, Sendable {
+        case onScreenRelevantChanged   // Relevant-scoped on-screen probe changed right after reuse
+        case allIDsRelevantChanged     // Relevant-scoped raw .optionAll probe changed right after reuse
+        case pidGeometryChanged        // This pid recorded a geometry/seat-set stamp after ticket mint
+        case globalStructuralGenChanged // Global structural generation moved (may be an unrelated app)
+        case globalTitleGenChanged     // Global title generation moved during a .quiet shadow check
+        case recheckProbeFailed        // Recheck probe returned nil; cannot confirm or rule out race
+    }
+
+    enum Verdict: String, Equatable, Sendable {
+        /// Confirmed concurrent change scoped to this pid / relevant window set.
+        case race
+        /// Explained only by global generations or a failed recheck probe; requires manual review.
+        case needsReview
+        /// Unexplained divergence between reused and fresh snapshots.
+        case mismatch
+    }
+
+    struct Classification: Equatable, Sendable {
+        let verdict: Verdict
+        let reasons: [ResolutionReason]
+    }
+
+    static func relevantWindowIDs(
+        pid: pid_t,
+        seatCGIDs: Set<CGWindowID>,
+        axWindowIDs: Set<CGWindowID>,
+        reused: AppTrackerCGWindowSnapshot,
+        fresh: AppTrackerCGWindowSnapshot
+    ) -> Set<CGWindowID> {
+        let reusedPidIDs = reused.windowIDsByPID[pid] ?? []
+        let freshPidIDs = fresh.windowIDsByPID[pid] ?? []
+        return seatCGIDs.union(axWindowIDs).union(reusedPidIDs).union(freshPidIDs)
+    }
+
+    /// Classifies a non-empty shadow diff into `.race` (definitive pid/relevant-scoped concurrent
+    /// change), `.needsReview` (global-only generation bump or failed recheck probe), or `.mismatch`
+    /// (genuine unexplained divergence).
+    static func classify(
+        onScreenRelevantChanged: Bool,
+        allIDsRelevantChanged: Bool,
+        pidGeometryChanged: Bool,
+        globalStructuralGenerationChanged: Bool,
+        globalTitleGenerationChanged: Bool,
+        recheckProbeFailed: Bool
+    ) -> Classification {
+        var reasons: [ResolutionReason] = []
+        if onScreenRelevantChanged { reasons.append(.onScreenRelevantChanged) }
+        if allIDsRelevantChanged { reasons.append(.allIDsRelevantChanged) }
+        if pidGeometryChanged { reasons.append(.pidGeometryChanged) }
+        if globalStructuralGenerationChanged { reasons.append(.globalStructuralGenChanged) }
+        if globalTitleGenerationChanged { reasons.append(.globalTitleGenChanged) }
+        if recheckProbeFailed { reasons.append(.recheckProbeFailed) }
+
+        if onScreenRelevantChanged || allIDsRelevantChanged || pidGeometryChanged {
+            return Classification(verdict: .race, reasons: reasons)
+        }
+        if globalStructuralGenerationChanged || globalTitleGenerationChanged || recheckProbeFailed {
+            return Classification(verdict: .needsReview, reasons: reasons)
+        }
+        return Classification(verdict: .mismatch, reasons: [])
+    }
+
     static func mismatches(
         pid: pid_t,
         seatCGIDs: Set<CGWindowID>,
@@ -232,7 +296,13 @@ enum CGSnapshotShadowDiff {
             diffs.append("windowIDsByPID(\(pid)): reused=\(reusedPidIDs.sorted()) fresh=\(freshPidIDs.sorted())")
         }
 
-        let relevant = seatCGIDs.union(axWindowIDs).union(reusedPidIDs).union(freshPidIDs)
+        let relevant = relevantWindowIDs(
+            pid: pid,
+            seatCGIDs: seatCGIDs,
+            axWindowIDs: axWindowIDs,
+            reused: reused,
+            fresh: fresh
+        )
         let reusedPresent = reused.allWindowIDs.intersection(relevant)
         let freshPresent = fresh.allWindowIDs.intersection(relevant)
         if reusedPresent != freshPresent {
@@ -281,6 +351,9 @@ struct CGSnapshotReuseMetrics: Equatable, Sendable {
     var reusedTitle: Int = 0
     var freshTotal: Int = 0
     var freshByReason: [CGSnapshotReuseDecision.FreshReason: Int] = [:]
+    /// Fresh-capture reasons strictly for reads triggered by `.titleChanged` (never mixed with
+    /// 2Hz `.frontmostPoll` quiet reads or other sources).
+    var titleTriggeredFreshByReason: [CGSnapshotReuseDecision.FreshReason: Int] = [:]
 
     var shadowCheckedTotal: Int = 0
     var shadowCheckedQuiet: Int = 0
@@ -288,6 +361,13 @@ struct CGSnapshotReuseMetrics: Equatable, Sendable {
     var shadowRaceTotal: Int = 0
     var shadowRaceQuiet: Int = 0
     var shadowRaceTitle: Int = 0
+    var shadowRaceByReason: [CGSnapshotShadowDiff.ResolutionReason: Int] = [:]
+    var shadowRaceSamples: [String] = []
+    var shadowNeedsReviewTotal: Int = 0
+    var shadowNeedsReviewQuiet: Int = 0
+    var shadowNeedsReviewTitle: Int = 0
+    var shadowNeedsReviewByReason: [CGSnapshotShadowDiff.ResolutionReason: Int] = [:]
+    var shadowNeedsReviewSamples: [String] = []
     var shadowMismatchTotal: Int = 0
     var shadowMismatchQuiet: Int = 0
     var shadowMismatchTitle: Int = 0
@@ -314,6 +394,26 @@ struct CGSnapshotReuseMetrics: Equatable, Sendable {
 
     var offScreenTabSwitchMissCount: Int {
         freshByReason[.offScreenTabSwitch, default: 0]
+    }
+
+    var titleOnScreenProbeChangedCount: Int {
+        titleTriggeredFreshByReason[.onScreenProbeChanged, default: 0]
+    }
+
+    var titleAllIDsChurnMissCount: Int {
+        titleTriggeredFreshByReason[.allWindowIDsProbeChanged, default: 0]
+    }
+
+    var titleOffScreenTabSwitchMissCount: Int {
+        titleTriggeredFreshByReason[.offScreenTabSwitch, default: 0]
+    }
+
+    var titleAbsentProbeActiveCount: Int {
+        titleTriggeredFreshByReason[.absentProbeActive, default: 0]
+    }
+
+    var titleCacheExpiredAfterAXCount: Int {
+        titleTriggeredFreshByReason[.cacheExpiredAfterAX, default: 0]
     }
 
     mutating func recordReuse(
@@ -346,6 +446,7 @@ struct CGSnapshotReuseMetrics: Equatable, Sendable {
         freshByReason[reason, default: 0] += 1
         if source == .titleChanged {
             titleTriggeredReads += 1
+            titleTriggeredFreshByReason[reason, default: 0] += 1
         }
         if let mode = attemptedProbeMode {
             switch mode {
@@ -358,7 +459,7 @@ struct CGSnapshotReuseMetrics: Equatable, Sendable {
     mutating func recordShadowCheck(
         mode: CGSnapshotReuseDecision.ReuseMode,
         freshCaptureFailed: Bool,
-        isRace: Bool,
+        classification: CGSnapshotShadowDiff.Classification,
         mismatches: [String]
     ) {
         if freshCaptureFailed {
@@ -371,21 +472,42 @@ struct CGSnapshotReuseMetrics: Equatable, Sendable {
         case .titleOnly: shadowCheckedTitle += 1
         }
         guard !mismatches.isEmpty else { return }
-        if isRace {
+        let reasonList = classification.reasons.map(\.rawValue).joined(separator: ",")
+        let detail = mismatches.joined(separator: "; ")
+        switch classification.verdict {
+        case .race:
             shadowRaceTotal += 1
             switch mode {
             case .quiet: shadowRaceQuiet += 1
             case .titleOnly: shadowRaceTitle += 1
             }
-            return
-        }
-        shadowMismatchTotal += 1
-        switch mode {
-        case .quiet: shadowMismatchQuiet += 1
-        case .titleOnly: shadowMismatchTitle += 1
-        }
-        if shadowMismatchSamples.count < 20 {
-            shadowMismatchSamples.append("[\(mode.rawValue)] " + mismatches.joined(separator: "; "))
+            for reason in classification.reasons {
+                shadowRaceByReason[reason, default: 0] += 1
+            }
+            if shadowRaceSamples.count < 20 {
+                shadowRaceSamples.append("[\(mode.rawValue)] reasons=\(reasonList) | \(detail)")
+            }
+        case .needsReview:
+            shadowNeedsReviewTotal += 1
+            switch mode {
+            case .quiet: shadowNeedsReviewQuiet += 1
+            case .titleOnly: shadowNeedsReviewTitle += 1
+            }
+            for reason in classification.reasons {
+                shadowNeedsReviewByReason[reason, default: 0] += 1
+            }
+            if shadowNeedsReviewSamples.count < 20 {
+                shadowNeedsReviewSamples.append("[\(mode.rawValue)] reasons=\(reasonList) | \(detail)")
+            }
+        case .mismatch:
+            shadowMismatchTotal += 1
+            switch mode {
+            case .quiet: shadowMismatchQuiet += 1
+            case .titleOnly: shadowMismatchTitle += 1
+            }
+            if shadowMismatchSamples.count < 20 {
+                shadowMismatchSamples.append("[\(mode.rawValue)] \(detail)")
+            }
         }
     }
 
@@ -396,6 +518,18 @@ struct CGSnapshotReuseMetrics: Equatable, Sendable {
             .sorted { $0.key.rawValue < $1.key.rawValue }
             .map { "\($0.key.rawValue)=\($0.value)" }
             .joined(separator: ",")
-        return "total=\(totalEventReads) titleTriggered=\(titleTriggeredReused)/\(titleTriggeredReads) (\(triggeredRate)) reused=\(reusedTotal) (titleProbe=\(reusedTitle)/\(titleProbeAttempts) \(probeRate), quiet=\(reusedQuiet)/\(quietProbeAttempts)) fresh=\(freshTotal) onScreenChanged=\(onScreenProbeChangedCount) allIDsChurn=\(allIDsChurnMissCount) offScreenTab=\(offScreenTabSwitchMissCount) shadowChecked=\(shadowCheckedTotal) (title=\(shadowCheckedTitle), quiet=\(shadowCheckedQuiet)) shadowRace=\(shadowRaceTotal) shadowMismatch=\(shadowMismatchTotal) (title=\(shadowMismatchTitle), quiet=\(shadowMismatchQuiet), freshFailed=\(shadowFreshCaptureFailed)) reasons=[\(reasons)]"
+        let titleReasons = titleTriggeredFreshByReason
+            .sorted { $0.key.rawValue < $1.key.rawValue }
+            .map { "\($0.key.rawValue)=\($0.value)" }
+            .joined(separator: ",")
+        let raceReasons = shadowRaceByReason
+            .sorted { $0.key.rawValue < $1.key.rawValue }
+            .map { "\($0.key.rawValue)=\($0.value)" }
+            .joined(separator: ",")
+        let reviewReasons = shadowNeedsReviewByReason
+            .sorted { $0.key.rawValue < $1.key.rawValue }
+            .map { "\($0.key.rawValue)=\($0.value)" }
+            .joined(separator: ",")
+        return "total=\(totalEventReads) titleTriggered=\(titleTriggeredReused)/\(titleTriggeredReads) (\(triggeredRate)) reused=\(reusedTotal) (titleProbe=\(reusedTitle)/\(titleProbeAttempts) \(probeRate), quiet=\(reusedQuiet)/\(quietProbeAttempts)) fresh=\(freshTotal) titleOnScreenChanged=\(titleOnScreenProbeChangedCount) titleAllIDsChurn=\(titleAllIDsChurnMissCount) titleOffScreenTab=\(titleOffScreenTabSwitchMissCount) titleAbsentProbe=\(titleAbsentProbeActiveCount) titleExpiredAfterAX=\(titleCacheExpiredAfterAXCount) shadowChecked=\(shadowCheckedTotal) (title=\(shadowCheckedTitle), quiet=\(shadowCheckedQuiet)) shadowRace=\(shadowRaceTotal) (title=\(shadowRaceTitle), quiet=\(shadowRaceQuiet), reasons=[\(raceReasons)]) shadowNeedsReview=\(shadowNeedsReviewTotal) (title=\(shadowNeedsReviewTitle), quiet=\(shadowNeedsReviewQuiet), reasons=[\(reviewReasons)]) shadowMismatch=\(shadowMismatchTotal) (title=\(shadowMismatchTitle), quiet=\(shadowMismatchQuiet), freshFailed=\(shadowFreshCaptureFailed)) titleReasons=[\(titleReasons)] reasons=[\(reasons)]"
     }
 }

@@ -202,6 +202,8 @@ struct AppTrackerCGWindowSnapshot: Equatable {
         for row in rows {
             let layer = row.layer
             guard let number = row.number, let windowID = CGWindowID(exactly: number) else { continue }
+            // Malformed rows lacking an integer layer are ignored (locked by CGWindowSnapshotTests);
+            // real WindowServer rows always carry kCGWindowLayer.
             if layer != nil {
                 allLayerWindowIDs.insert(windowID)
             }
