@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 /// Which stored rendition feeds a chip's exact-pixel bitmap, and the stand-in used mid-drag.
@@ -63,5 +64,122 @@ final class IconRenditionChoiceTests: XCTestCase {
         XCTAssertEqual(IconRenditionChoice.standInPixels(rendered: [80, 105, 178], target: 90), 105)
         XCTAssertEqual(IconRenditionChoice.standInPixels(rendered: [80, 105, 178], target: 200), 178)
         XCTAssertNil(IconRenditionChoice.standInPixels(rendered: [], target: 90))
+    }
+
+    // MARK: - DrawerIconPrewarmPlan
+
+    func testPrewarmTargetScalesDeduplicatesSortsDescendingAndFiltersInvalid() {
+        XCTAssertEqual(DrawerIconPrewarmPlan.targetScales(connectedScales: [1.0, 2.0, 1.0, 2.0]), [2.0, 1.0])
+        XCTAssertEqual(DrawerIconPrewarmPlan.targetScales(connectedScales: [1.0]), [1.0])
+        XCTAssertEqual(DrawerIconPrewarmPlan.targetScales(connectedScales: [0, -1, .nan, .infinity]), [2.0])
+        XCTAssertEqual(DrawerIconPrewarmPlan.targetScales(connectedScales: []), [2.0])
+    }
+
+    func testPrewarmOrderedUniqueBundleIDsPreservesOrderAndDropsEmpty() {
+        XCTAssertEqual(
+            DrawerIconPrewarmPlan.orderedUniqueBundleIDs(["", "com.a", "com.b", "com.a", "", "com.c"]),
+            ["com.a", "com.b", "com.c"]
+        )
+    }
+
+    // MARK: - IconBitmapCache LRU
+
+    private func makeSyntheticIcon() -> NSImage {
+        let image = NSImage(size: NSSize(width: 128, height: 128))
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 256,
+            pixelsHigh: 256,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .calibratedRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )!
+        rep.size = NSSize(width: 128, height: 128)
+        image.addRepresentation(rep)
+        return image
+    }
+
+    @MainActor
+    func testBitmapCacheEvictsOnlyLeastRecentlyUsedEntryInsteadOfWipingAll() {
+        let cache = IconBitmapCache(capacity: 3)
+        let appearance = NSAppearance(named: .darkAqua)
+        var sourceCalls = 0
+        let load = { () -> NSImage in
+            sourceCalls += 1
+            return self.makeSyntheticIcon()
+        }
+
+        _ = cache.image(name: "a", points: 40, displayScale: 2, appearance: appearance, allowsRendering: true, source: load)
+        _ = cache.image(name: "b", points: 40, displayScale: 2, appearance: appearance, allowsRendering: true, source: load)
+        _ = cache.image(name: "c", points: 40, displayScale: 2, appearance: appearance, allowsRendering: true, source: load)
+        XCTAssertEqual(cache.count, 3)
+        XCTAssertEqual(sourceCalls, 3)
+
+        // Touch "a" so "b" becomes the least recently used entry.
+        _ = cache.image(name: "a", points: 40, displayScale: 2, appearance: appearance, allowsRendering: true, source: load)
+        XCTAssertEqual(sourceCalls, 3)
+
+        // Inserting "d" must evict only "b", keeping "a", "c", and "d".
+        _ = cache.image(name: "d", points: 40, displayScale: 2, appearance: appearance, allowsRendering: true, source: load)
+        XCTAssertEqual(cache.count, 3)
+        XCTAssertEqual(sourceCalls, 4)
+        XCTAssertTrue(cache.hasCached(name: "a", points: 40, displayScale: 2, appearance: appearance))
+        XCTAssertFalse(cache.hasCached(name: "b", points: 40, displayScale: 2, appearance: appearance))
+        XCTAssertTrue(cache.hasCached(name: "c", points: 40, displayScale: 2, appearance: appearance))
+        XCTAssertTrue(cache.hasCached(name: "d", points: 40, displayScale: 2, appearance: appearance))
+    }
+
+    @MainActor
+    func testBitmapCacheWarmLoadsSourceOnceAcrossScalesAndSkipsWhenCached() {
+        let cache = IconBitmapCache(capacity: 16)
+        let appearance = NSAppearance(named: .darkAqua)
+        var sourceCalls = 0
+
+        cache.warm(name: "com.test.app", points: 76, displayScales: [2.0, 1.0], appearance: appearance) {
+            sourceCalls += 1
+            return self.makeSyntheticIcon()
+        }
+        XCTAssertEqual(sourceCalls, 1)
+        XCTAssertEqual(cache.count, 2)
+        XCTAssertTrue(cache.hasCached(name: "com.test.app", points: 76, displayScale: 2.0, appearance: appearance))
+        XCTAssertTrue(cache.hasCached(name: "com.test.app", points: 76, displayScale: 1.0, appearance: appearance))
+
+        // A second warm call for the same scales must not invoke source at all.
+        cache.warm(name: "com.test.app", points: 76, displayScales: [2.0, 1.0], appearance: appearance) {
+            sourceCalls += 1
+            return self.makeSyntheticIcon()
+        }
+        XCTAssertEqual(sourceCalls, 1)
+    }
+
+    @MainActor
+    func testBitmapCacheStandInRespectsEvictionAndRemoveAll() {
+        let cache = IconBitmapCache(capacity: 2)
+        let appearance = NSAppearance(named: .aqua)
+        var sourceCalls = 0
+        let load = { () -> NSImage in
+            sourceCalls += 1
+            return self.makeSyntheticIcon()
+        }
+
+        _ = cache.image(name: "a", points: 40, displayScale: 2, appearance: appearance, allowsRendering: true, source: load)
+        // Height drag (allowsRendering: false) reuses the cached 80px bitmap without calling source.
+        _ = cache.image(name: "a", points: 36, displayScale: 2, appearance: appearance, allowsRendering: false, source: load)
+        XCTAssertEqual(sourceCalls, 1)
+
+        // Evict "a" by inserting two other entries; requesting a stand-in for "a" must then render cleanly.
+        _ = cache.image(name: "b", points: 40, displayScale: 2, appearance: appearance, allowsRendering: true, source: load)
+        _ = cache.image(name: "c", points: 40, displayScale: 2, appearance: appearance, allowsRendering: true, source: load)
+        XCTAssertFalse(cache.hasCached(name: "a", points: 40, displayScale: 2, appearance: appearance))
+        _ = cache.image(name: "a", points: 36, displayScale: 2, appearance: appearance, allowsRendering: false, source: load)
+        XCTAssertEqual(sourceCalls, 4)
+
+        cache.removeAll(name: "a")
+        XCTAssertFalse(cache.hasCached(name: "a", points: 36, displayScale: 2, appearance: appearance))
+        XCTAssertTrue(cache.hasCached(name: "c", points: 40, displayScale: 2, appearance: appearance))
     }
 }

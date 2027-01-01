@@ -145,6 +145,8 @@ final class PanelCoordinator: NSObject {
     /// 正压在 0.18s 淡入的开头——owner 报的「抽屉弹开掉帧」主因。关着时它和 ③④ 下
     /// 关着那块屏的抽屉一样继续活着，拖拽回调都先问 `isDrawerOpen()`，不是新状态。
     var drawerHosting: NSHostingView<DrawerRootView>?
+    /// Pending batched drawer-icon prewarm task; cancelled on tearDown or eager openDrawer.
+    var drawerIconPrewarmToken: AppIconResolver.PrewarmToken?
     /// 宿主里现在这份 rootView 用的可用高度；没变就连 rootView 都不换，打开时 SwiftUI 一次图更新都不做。
     var drawerHostedLimits: StackGridLayout.Limits?
     /// The drawer plate's arrow. One for the coordinator's lifetime: the drawer host is built once
@@ -546,6 +548,8 @@ final class PanelCoordinator: NSObject {
         StripProjectionRegistry.shared.remove(surface: stripSurfaceID)
         guard !isSuspendedForPermissionLoss else { return }
         isSuspendedForPermissionLoss = true
+        drawerIconPrewarmToken?.cancel()
+        drawerIconPrewarmToken = nil
         cancelInteractiveResize()
         tearDownResizeCursor()
         fullscreenIntentRoutingEnabled = false
