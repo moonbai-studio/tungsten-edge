@@ -70,7 +70,8 @@ final class SparkleUpdateService: NSObject, ObservableObject, UpdateControlling 
     /// refusal. Cleared together with `pendingUpdateVersion`.
     private var isPendingUpdateDownloaded = false
 
-    private var controller: SPUStandardUpdaterController?
+    private var userDriver: DeferredModalStandardUserDriver?
+    private var updater: SPUUpdater?
     private var canCheckObservation: NSKeyValueObservation?
 
     /// 已经为哪个版本抢过一次前台。**只在内存里**——不落盘就没有新的数据边界，
@@ -91,16 +92,16 @@ final class SparkleUpdateService: NSObject, ObservableObject, UpdateControlling 
     /// 真值存在 Sparkle 自己那边（`SUEnableAutomaticChecks` / 用户偏好），**不要**在
     /// `AppSettingsStore` 里另存一份镜像：两份状态一定会漂，而这个偏好 Sparkle 自己也会写。
     var automaticallyChecksForUpdates: Bool {
-        get { controller?.updater.automaticallyChecksForUpdates ?? false }
-        set { controller?.updater.automaticallyChecksForUpdates = newValue }
+        get { updater?.automaticallyChecksForUpdates ?? false }
+        set { updater?.automaticallyChecksForUpdates = newValue }
     }
 
     /// Download (and, on quit, install) updates in the background. Initial value is
     /// `SUAutomaticallyUpdate` in Info.plist; Sparkle persists the user's choice itself, so it is not
     /// mirrored into `AppSettingsStore` either.
     var automaticallyDownloadsUpdates: Bool {
-        get { controller?.updater.automaticallyDownloadsUpdates ?? false }
-        set { controller?.updater.automaticallyDownloadsUpdates = newValue }
+        get { updater?.automaticallyDownloadsUpdates ?? false }
+        set { updater?.automaticallyDownloadsUpdates = newValue }
     }
 
     /// `UpdateControlling`：把 SwiftUI 的变更通道摊平成一个普通 publisher，
@@ -115,19 +116,38 @@ final class SparkleUpdateService: NSObject, ObservableObject, UpdateControlling 
     /// （它卸载就没了），而且会在系统里留下痕迹——和 `AppDelegate` 不给临时副本注册全局热键、
     /// 不向系统申请权限是同一条理由。
     func start() {
-        guard controller == nil else { return }
+        guard updater == nil else { return }
         // updaterDelegate 也是自己：状态栏那个提示要在**用户做出选择之后**才撤，
         // 而「装了 / 跳过了」「这一轮没找到更新」只有 updater 侧的回调会说。
-        let controller = SPUStandardUpdaterController(
-            startingUpdater: true,
-            updaterDelegate: self,
-            userDriverDelegate: self
+        // Use a thin SPUStandardUserDriver subclass with SPUUpdater directly instead of
+        // SPUStandardUpdaterController so Sparkle's three NSAlert.runModal entry points hop onto a
+        // `.default`-mode run-loop turn (out of SPUDownloadDriver's main-queue callback and any
+        // active NSMenuTrackingSession) and bring the `.accessory` app forward before showing.
+        // Verified against Sparkle 2.9.6 (re-check dismissUpdateInstallation -> core driver abort
+        // contract when upgrading Sparkle).
+        let hostBundle = Bundle.main
+        let userDriver = DeferredModalStandardUserDriver(
+            hostBundle: hostBundle,
+            delegate: self,
+            logger: logger
         )
-        self.controller = controller
+        let updater = SPUUpdater(
+            hostBundle: hostBundle,
+            applicationBundle: hostBundle,
+            userDriver: userDriver,
+            delegate: self
+        )
+        self.userDriver = userDriver
+        self.updater = updater
+        do {
+            try updater.start()
+        } catch {
+            logger.error("failed to start Sparkle updater: \(error.localizedDescription, privacy: .public)")
+        }
 
         // canCheckForUpdates 是 Sparkle 用 KVO 发布的，不是 Combine。桥过来给两个界面用。
-        canCheckForUpdates = controller.updater.canCheckForUpdates
-        canCheckObservation = controller.updater.observe(
+        canCheckForUpdates = updater.canCheckForUpdates
+        canCheckObservation = updater.observe(
             \.canCheckForUpdates,
             options: [.initial, .new]
         ) { [weak self] _, change in
@@ -147,7 +167,97 @@ final class SparkleUpdateService: NSObject, ObservableObject, UpdateControlling 
     /// **提示不在这里撤**：点进来只是把更新窗口叫出来，用户可能又把它关掉；
     /// 撤的时机统一在「做了选择」或「已经没有更新」那两条回调里。
     func checkForUpdates() {
-        controller?.checkForUpdates(nil)
+        updater?.checkForUpdates()
+    }
+}
+
+/// Thin `SPUStandardUserDriver` subclass that keeps all native Sparkle UI and internal reminders
+/// intact while moving its three `NSAlert.runModal()` paths onto `MainRunLoop.perform` (`.default`
+/// run-loop mode) and foreground-activating the `.accessory` app before presentation.
+@MainActor
+private final class DeferredModalStandardUserDriver: SPUStandardUserDriver {
+    private let modalScheduler: ModalAlertPresentationScheduler
+    private let logger: Logger
+
+    init(hostBundle: Bundle, delegate: (any SPUStandardUserDriverDelegate)?, logger: Logger) {
+        self.logger = logger
+        self.modalScheduler = ModalAlertPresentationScheduler(
+            schedule: MainRunLoop.perform,
+            activate: {
+                NSApp.activate(ignoringOtherApps: true)
+                // Runs inside the modal loop once NSAlert presents its window so an `.accessory`
+                // app's modal alert stays above normal app windows instead of hiding behind them
+                // while still blocking taskbar clicks.
+                DispatchQueue.main.async {
+                    guard let window = NSApp.modalWindow else { return }
+                    window.level = .modalPanel
+                    window.orderFrontRegardless()
+                }
+            }
+        )
+        super.init(hostBundle: hostBundle, delegate: delegate)
+    }
+
+    override func showUpdateNotFoundWithError(
+        _ error: any Error,
+        acknowledgement: @escaping () -> Void
+    ) {
+        logIfDeferredOutsideDefaultMode(kind: "updateNotFound")
+        let guardedAck = modalScheduler.guarded(acknowledgement)
+        modalScheduler.present { [weak self] in
+            self?.presentSuperUpdateNotFound(error: error, acknowledgement: guardedAck)
+        }
+    }
+
+    override func showUpdaterError(
+        _ error: any Error,
+        acknowledgement: @escaping () -> Void
+    ) {
+        logIfDeferredOutsideDefaultMode(kind: "updaterError")
+        let guardedAck = modalScheduler.guarded(acknowledgement)
+        modalScheduler.present { [weak self] in
+            self?.presentSuperUpdaterError(error: error, acknowledgement: guardedAck)
+        }
+    }
+
+    override func showUpdateInstalledAndRelaunched(
+        _ relaunched: Bool,
+        acknowledgement: @escaping () -> Void
+    ) {
+        guard !relaunched else {
+            super.showUpdateInstalledAndRelaunched(true, acknowledgement: acknowledgement)
+            return
+        }
+        logIfDeferredOutsideDefaultMode(kind: "updateInstalled")
+        let guardedAck = modalScheduler.guarded(acknowledgement)
+        modalScheduler.present { [weak self] in
+            self?.presentSuperUpdateInstalled(acknowledgement: guardedAck)
+        }
+    }
+
+    override func dismissUpdateInstallation() {
+        modalScheduler.cancelPending()
+        super.dismissUpdateInstallation()
+    }
+
+    private func presentSuperUpdateNotFound(error: any Error, acknowledgement: @escaping () -> Void) {
+        super.showUpdateNotFoundWithError(error, acknowledgement: acknowledgement)
+    }
+
+    private func presentSuperUpdaterError(error: any Error, acknowledgement: @escaping () -> Void) {
+        super.showUpdaterError(error, acknowledgement: acknowledgement)
+    }
+
+    private func presentSuperUpdateInstalled(acknowledgement: @escaping () -> Void) {
+        super.showUpdateInstalledAndRelaunched(false, acknowledgement: acknowledgement)
+    }
+
+    private func logIfDeferredOutsideDefaultMode(kind: String) {
+        let mode = RunLoop.current.currentMode
+        if mode != .default {
+            let modeName = mode?.rawValue ?? "nil"
+            logger.info("deferring Sparkle modal alert (\(kind, privacy: .public)) from run-loop mode \(modeName, privacy: .public)")
+        }
     }
 }
 
