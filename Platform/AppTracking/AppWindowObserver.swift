@@ -1,5 +1,6 @@
 import ApplicationServices
 import Foundation
+import os
 
 struct AXElementKey: Hashable {
     let e: AXUIElement
@@ -57,7 +58,7 @@ final class AppWindowObserver {
     /// Geometry notifications (`AXWindowMoved` / `AXWindowResized`) are only needed by title-only
     /// CG reuse and are registered off the main thread on a dedicated `AXObserver` with a 100ms
     /// timeout so a hung app cannot block the taskbar on `start()`.
-    private static let geometryRegistrationQueue = DispatchQueue(
+    nonisolated private static let geometryRegistrationQueue = DispatchQueue(
         label: "com.caye.macosdockcc.v2.app-observer.geometry-registration",
         qos: .utility,
         attributes: .concurrent
@@ -68,6 +69,13 @@ final class AppWindowObserver {
     /// create the dedicated `AXObserver`).
     private(set) var geometryRegistrationFailureCount: Int = 0
     private(set) var geometryRegistrationCompleted: Bool = false
+    private static let logger = Logger(subsystem: "com.caye.macosdockcc.v2", category: "app-window-observer")
+
+    private func recordGeometryFailures(_ count: Int, stage: String) {
+        guard count > 0 else { return }
+        geometryRegistrationFailureCount += count
+        Self.logger.notice("[cg-reuse] geometry pid=\(self.pid) stage=\(stage, privacy: .public) failed=\(count) total=\(self.geometryRegistrationFailureCount)")
+    }
 
     /// AXObserverCreate 可能失败（观察器根本没建起来）。周期对账的跳读门控用它判断
     /// 该 pid 有没有事件覆盖——没有覆盖的 pid 永不跳读。
@@ -134,7 +142,7 @@ final class AppWindowObserver {
             if geoResult == .success, let geoObs {
                 scheduleGeometryNotificationRegistration(geometryObserver: geoObs)
             } else {
-                geometryRegistrationFailureCount += 1
+                recordGeometryFailures(1, stage: "create")
             }
         }
     }
@@ -163,7 +171,15 @@ final class AppWindowObserver {
         // Never bind `self` strongly on the background queue so `AppWindowObserver.deinit`
         // (`MainActor.assumeIsolated`) can never run off the main actor. The dedicated
         // `AXObserver`'s run-loop source is attached only back on MainActor if still live.
-        Self.geometryRegistrationQueue.async { [weak self] in
+        let finish: @MainActor @Sendable (Int) -> Void = { [weak self] failures in
+            self?.finishGeometryRegistration(
+                token: token,
+                observerBox: observerBox,
+                succeededAny: failures < Self.geometryNotificationNames.count,
+                failureCount: failures
+            )
+        }
+        @Sendable func register(_ names: [String], retry: Bool, previousFailures: Int) {
             guard !cancelFlag.isCancelled else { return }
             let ptr = UnsafeMutableRawPointer(bitPattern: selfAddress)
             let bgAppElement: AXUIElement? = customRegistrar == nil ? {
@@ -172,9 +188,9 @@ final class AppWindowObserver {
                 return el
             }() : nil
 
-            var failures = 0
-            var succeededAny = false
-            for name in Self.geometryNotificationNames {
+            var failures = previousFailures
+            var pending: [String] = []
+            for name in names {
                 guard !cancelFlag.isCancelled else { return }
                 let cfName = name as CFString
                 let attempt: () -> AXError = {
@@ -184,31 +200,26 @@ final class AppWindowObserver {
                     guard let obs = observerBox?.observer, let bgAppElement else { return .failure }
                     return AXObserverAddNotification(obs, bgAppElement, cfName, ptr)
                 }
-                var err = attempt()
-                if !Self.isGeometryRegistrationAcceptable(err),
-                   err != .notificationUnsupported,
-                   !cancelFlag.isCancelled {
-                    err = attempt()
-                }
-                if Self.isGeometryRegistrationAcceptable(err) {
-                    succeededAny = true
-                } else {
+                let err = attempt()
+                if Self.isGeometryRegistrationAcceptable(err) { continue }
+                if retry || err == .notificationUnsupported {
                     failures += 1
+                } else {
+                    pending.append(name)
                 }
             }
             guard !cancelFlag.isCancelled else { return }
-            let finalSucceededAny = succeededAny
             let finalFailures = failures
-            DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated {
-                    self?.finishGeometryRegistration(
-                        token: token,
-                        observerBox: observerBox,
-                        succeededAny: finalSucceededAny,
-                        failureCount: finalFailures
-                    )
+            if !pending.isEmpty {
+                Self.geometryRegistrationQueue.asyncAfter(deadline: .now() + 1) { [pending] in
+                    register(pending, retry: true, previousFailures: finalFailures)
                 }
+                return
             }
+            DispatchQueue.main.async { finish(finalFailures) }
+        }
+        Self.geometryRegistrationQueue.async {
+            register(Self.geometryNotificationNames, retry: false, previousFailures: 0)
         }
     }
 
@@ -220,7 +231,7 @@ final class AppWindowObserver {
     ) {
         guard geometryRegistrationToken == token,
               geometryCancelFlag?.isCancelled != true else { return }
-        geometryRegistrationFailureCount += failureCount
+        recordGeometryFailures(failureCount, stage: "register")
         geometryRegistrationCompleted = true
         if succeededAny, let geoObs = observerBox?.observer {
             CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(geoObs), .defaultMode)
@@ -242,6 +253,14 @@ final class AppWindowObserver {
     func startGeometryRegistrationForTesting() {
         guard observeGeometryNotifications else { return }
         scheduleGeometryNotificationRegistration(geometryObserver: nil)
+    }
+
+    func drainGeometryQueueForTesting() async {
+        await withCheckedContinuation { continuation in
+            Self.geometryRegistrationQueue.async(flags: .barrier) {
+                DispatchQueue.main.async { continuation.resume() }
+            }
+        }
     }
     #endif
 

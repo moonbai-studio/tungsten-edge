@@ -466,7 +466,7 @@ final class AppTracker: ObservableObject {
         scanCandidateCache = nil
         cachedFrontmostPID = nil
         if (titleCGReuseShadowEnabled || titleCGReuseTraceEnabled), cgReuseMetrics.totalEventReads > 0 {
-            logger.info("[cg-reuse] final \(self.cgReuseMetrics.summaryLine, privacy: .public)")
+            logger.notice("[cg-reuse] final \(self.cgReuseMetrics.summaryLine, privacy: .public)")
         }
         cachedCGSnapshot = nil
         cachedCGProbeIDs = nil
@@ -2644,7 +2644,8 @@ final class AppTracker: ObservableObject {
                         let reasons = classification.reasons.map(\.rawValue).joined(separator: ",")
                         logger.warning("[cg-reuse-shadow] NEEDS_REVIEW mode=\(mode.rawValue, privacy: .public) reasons=\(reasons, privacy: .public) \(detail, privacy: .public)")
                     case .race:
-                        break
+                        let reasons = classification.reasons.map(\.rawValue).joined(separator: ",")
+                        logger.notice("[cg-reuse-shadow] RACE mode=\(mode.rawValue, privacy: .public) reasons=\(reasons, privacy: .public) \(detail, privacy: .public)")
                     }
                 }
             }
@@ -2653,7 +2654,7 @@ final class AppTracker: ObservableObject {
         if (titleCGReuseShadowEnabled || titleCGReuseTraceEnabled),
            cgReuseMetrics.totalEventReads - lastCGReuseTraceLoggedTotal >= 200 {
             lastCGReuseTraceLoggedTotal = cgReuseMetrics.totalEventReads
-            logger.info("[cg-reuse] \(self.cgReuseMetrics.summaryLine, privacy: .public)")
+            logger.notice("[cg-reuse] \(self.cgReuseMetrics.summaryLine, privacy: .public)")
         }
 
         guard cgSnapshotReuseEnabled, acquisition.fresh,

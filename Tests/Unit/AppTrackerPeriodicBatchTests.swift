@@ -1506,8 +1506,11 @@ final class AppTrackerPeriodicBatchTests: XCTestCase {
                 recorder.record(name: name)
             }
         )
+        let start = ProcessInfo.processInfo.systemUptime
         observer.startGeometryRegistrationForTesting()
         await waitUntil { observer.geometryRegistrationCompleted }
+        XCTAssertTrue(observer.geometryRegistrationCompleted)
+        XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - start, 0.9)
 
         let movedCalls = recorder.calls.filter { $0.name == (kAXWindowMovedNotification as String) }
         let resizedCalls = recorder.calls.filter { $0.name == (kAXWindowResizedNotification as String) }
@@ -1516,6 +1519,25 @@ final class AppTrackerPeriodicBatchTests: XCTestCase {
         XCTAssertTrue(recorder.calls.allSatisfy { !$0.isMainThread }, "geometry registration must run off the main thread")
         XCTAssertEqual(observer.geometryRegistrationFailureCount, 1, "only persistent failure should increment failure count")
         observer.stop()
+    }
+
+    func testStopDuringGeometryRegistrationPreventsAttachment() async {
+        let started = expectation(description: "Registration in flight")
+        let resume = DispatchSemaphore(value: 0)
+        let observer = AppWindowObserver(pid: pidA, geometryRegistrar: { _, _, name, _ in
+            if name as String == kAXWindowResizedNotification as String {
+                started.fulfill()
+                XCTAssertEqual(resume.wait(timeout: .now() + 3), .success)
+            }
+            return .success
+        })
+        observer.startGeometryRegistrationForTesting()
+        await fulfillment(of: [started], timeout: 2)
+        observer.stop()
+        resume.signal()
+        await observer.drainGeometryQueueForTesting()
+        XCTAssertFalse(observer.geometryRegistrationCompleted)
+        XCTAssertEqual(observer.geometryRegistrationFailureCount, 0)
     }
 
     /// Active `absentProbe` on a sibling hidden seat forces fresh capture on title events.
@@ -1684,8 +1706,8 @@ final class AppTrackerPeriodicBatchTests: XCTestCase {
             reader: reader,
             processProvider: BatchFixedProcessProvider(),
             cgSnapshotProvider: { counters.noteCapture(); return snapshotBox.value },
-            onScreenWindowIDsProvider: { counters.noteProbe(); return [self.cgWindowA] },
-            allWindowIDsProvider: { counters.noteAllIDsProbe(); return [self.cgWindowA, self.cgWindowB] },
+            onScreenWindowIDsProvider: { [cgWindowA] in counters.noteProbe(); return [cgWindowA] },
+            allWindowIDsProvider: { [cgWindowA, cgWindowB] in counters.noteAllIDsProbe(); return [cgWindowA, cgWindowB] },
             eventAXAsyncEnabled: true,
             cgSnapshotReuseEnabled: true,
             titleCGReuseEnabled: true,
