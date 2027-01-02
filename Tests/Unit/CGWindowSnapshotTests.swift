@@ -172,12 +172,75 @@ final class CGWindowSnapshotTests: XCTestCase {
         XCTAssertEqual(AppTrackerCGWindowSnapshot.parse(cgWindowInfo: nil), .failed)
         XCTAssertEqual(AppTrackerCGWindowSnapshot.layerZeroWindowIDs(in: empty), [])
         XCTAssertEqual(AppTrackerCGWindowSnapshot.layerZeroWindowIDs(in: nil), [])
+        XCTAssertEqual(AppTrackerCGWindowSnapshot.layerZeroWindowIDsOrNil(in: empty), [])
+        XCTAssertNil(AppTrackerCGWindowSnapshot.layerZeroWindowIDsOrNil(in: nil))
 
         let validRow = windowInfo(id: 11, layer: 0, isOnScreen: true, pid: 100)
         let mixed = NSArray(array: [validRow, "invalid"] as [Any]) as CFArray
         XCTAssertNil(mixed as? [[String: Any]])
         XCTAssertEqual(AppTrackerCGWindowSnapshot.parse(cgWindowInfo: mixed), .failed)
         XCTAssertEqual(AppTrackerCGWindowSnapshot.layerZeroWindowIDs(in: mixed), [])
+        XCTAssertNil(AppTrackerCGWindowSnapshot.layerZeroWindowIDsOrNil(in: mixed))
+    }
+
+    func testRawWindowIDExtractionUnpacksPointerIntegersHandlesNullAndHeapOverflow() throws {
+        XCTAssertNil(AppTrackerCGWindowSnapshot.extractRawWindowIDs(from: nil))
+
+        // Construct a non-retaining CFArray packed with raw integer CGWindowIDs as pointer
+        // bit patterns, matching `CGWindowListCreate`'s undocumented non-CFNumber contract.
+        var rawPointers: [UnsafeRawPointer?] = [101, 202, 303, 404, 505].map {
+            UnsafeRawPointer(bitPattern: UInt($0))
+        }
+        var callbacks = CFArrayCallBacks(
+            version: 0,
+            retain: nil,
+            release: nil,
+            copyDescription: nil,
+            equal: nil
+        )
+        let rawArray = rawPointers.withUnsafeMutableBufferPointer { buf in
+            CFArrayCreate(kCFAllocatorDefault, buf.baseAddress, buf.count, &callbacks)
+        }
+        let array = try XCTUnwrap(rawArray)
+
+        // Inline buffer path
+        XCTAssertEqual(
+            AppTrackerCGWindowSnapshot.extractRawWindowIDs(from: array, inlineCapacity: 16),
+            [101, 202, 303, 404, 505]
+        )
+        // Heap overflow path (count > inlineCapacity) must return all IDs without truncation
+        XCTAssertEqual(
+            AppTrackerCGWindowSnapshot.extractRawWindowIDs(from: array, inlineCapacity: 2),
+            [101, 202, 303, 404, 505]
+        )
+
+        // Empty raw array returns empty set (not nil)
+        let emptyRaw = CFArrayCreate(kCFAllocatorDefault, nil, 0, &callbacks)
+        XCTAssertEqual(AppTrackerCGWindowSnapshot.extractRawWindowIDs(from: emptyRaw), [])
+    }
+
+    func testCaptureAllRawWindowIDsMatchesFullWindowListOnLiveSession() throws {
+        // Retry briefly to tolerate microsecond window churn between the two WindowServer calls.
+        var matchedFullSet = false
+        var lastRawCount = 0
+        var lastFullCount = 0
+        for _ in 0..<5 {
+            guard let rawIDs = AppTrackerCGWindowSnapshot.captureAllRawWindowIDs(), !rawIDs.isEmpty else {
+                throw XCTSkip("This test requires a WindowServer session with windows.")
+            }
+            let full = AppTrackerCGWindowSnapshot.capture()
+            XCTAssertFalse(full.captureFailed)
+            lastRawCount = rawIDs.count
+            lastFullCount = full.allLayerWindowIDs.count
+            if rawIDs == full.allLayerWindowIDs && full.allWindowIDs.isSubset(of: rawIDs) {
+                matchedFullSet = true
+                break
+            }
+        }
+        XCTAssertTrue(
+            matchedFullSet,
+            "captureAllRawWindowIDs (\(lastRawCount)) should match full capture allLayerWindowIDs (\(lastFullCount))"
+        )
     }
 
     func testCFParseMatchesSwiftParseForSystemWindowLists() throws {

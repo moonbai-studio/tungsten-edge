@@ -50,6 +50,10 @@ struct AppTrackerCGWindowSnapshot: Equatable {
     /// 「没变化」判据的门控（周期跳读、补扫门控）见此标志必须放弃跳过、走全量路径。
     /// 既有消费方不读它，失败时的下游行为与从前逐位一致。
     let captureFailed: Bool
+    /// All window IDs across every CG layer (including `layer > 0` and `layer < 0`) from the same
+    /// `.optionAll` full capture. Matches the exact ID universe of `CGWindowListCreate(.optionAll)`
+    /// so fresh captures prime the title-reuse all-IDs cache without a second CG IPC call or race.
+    let allLayerWindowIDs: Set<CGWindowID>
     let layerByWindowID: [CGWindowID: Int]
     let diagnosticOnScreenWindowIDs: Set<CGWindowID>
 
@@ -60,6 +64,7 @@ struct AppTrackerCGWindowSnapshot: Equatable {
         alphaByWindowID: [CGWindowID: Double],
         boundsByWindowID: [CGWindowID: CGRect] = [:],
         belowNormalLayerWindowIDs: Set<CGWindowID> = [],
+        allLayerWindowIDs: Set<CGWindowID>? = nil,
         captureFailed: Bool = false,
         layerByWindowID: [CGWindowID: Int] = [:],
         diagnosticOnScreenWindowIDs: Set<CGWindowID> = []
@@ -70,6 +75,7 @@ struct AppTrackerCGWindowSnapshot: Equatable {
         self.alphaByWindowID = alphaByWindowID
         self.boundsByWindowID = boundsByWindowID
         self.belowNormalLayerWindowIDs = belowNormalLayerWindowIDs
+        self.allLayerWindowIDs = allLayerWindowIDs ?? allWindowIDs.union(belowNormalLayerWindowIDs)
         self.captureFailed = captureFailed
         self.layerByWindowID = layerByWindowID
         self.diagnosticOnScreenWindowIDs = diagnosticOnScreenWindowIDs
@@ -93,21 +99,78 @@ struct AppTrackerCGWindowSnapshot: Equatable {
         )
     }
 
-    static func captureOnScreenWindowIDs() -> Set<CGWindowID> {
-        layerZeroWindowIDs(in: CGWindowListCopyWindowInfo(
+    static func captureOnScreenWindowIDs() -> Set<CGWindowID>? {
+        layerZeroWindowIDsOrNil(in: CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID
         ))
     }
 
-    static func layerZeroWindowIDs(in windowInfo: CFArray?) -> Set<CGWindowID> {
-        guard let rows = CGWindowList(windowInfo) else { return [] }
+    /// Captures all raw CGWindowIDs from `CGWindowListCreate(.optionAll, kCGNullWindowID)` via
+    /// the C bridge without touching `CFGetTypeID` or Swift/ObjC bridging. Returns `nil` when the
+    /// WindowServer API returns `NULL` or allocation fails so callers immediately fall back to a
+    /// fresh full capture.
+    static func captureAllRawWindowIDs() -> Set<CGWindowID>? {
+        copyRawWindowIDs(inlineCapacity: 2048) { inlineBuf, capacity, heapBuf in
+            cg_copy_all_raw_window_ids(inlineBuf, capacity, heapBuf)
+        }
+    }
+
+    static func extractRawWindowIDs(from array: CFArray?, inlineCapacity: Int = 2048) -> Set<CGWindowID>? {
+        copyRawWindowIDs(inlineCapacity: inlineCapacity) { inlineBuf, capacity, heapBuf in
+            cg_extract_raw_window_ids(array, inlineBuf, capacity, heapBuf)
+        }
+    }
+
+    private static func copyRawWindowIDs(
+        inlineCapacity: Int,
+        fetch: (UnsafeMutablePointer<UInt32>?, Int, UnsafeMutablePointer<UnsafeMutablePointer<UInt32>?>) -> Int64
+    ) -> Set<CGWindowID>? {
+        var result: Set<CGWindowID>?
+        let cap = max(0, inlineCapacity)
+        _ = ContiguousArray<UInt32>(unsafeUninitializedCapacity: cap) { buf, initializedCount in
+            var heapBuffer: UnsafeMutablePointer<UInt32>?
+            let count = fetch(cap > 0 ? buf.baseAddress : nil, cap, &heapBuffer)
+            defer {
+                if let heapBuffer { free(heapBuffer) }
+            }
+            guard count >= 0 else {
+                initializedCount = 0
+                return
+            }
+            let total = Int(count)
+            var ids = Set<CGWindowID>()
+            ids.reserveCapacity(total)
+            if let heapBuffer {
+                initializedCount = 0
+                for index in 0..<total {
+                    ids.insert(CGWindowID(heapBuffer[index]))
+                }
+            } else {
+                initializedCount = total
+                for index in 0..<total {
+                    ids.insert(CGWindowID(buf[index]))
+                }
+            }
+            result = ids
+        }
+        return result
+    }
+
+    /// Distinguishes API failure (`nil`) from a genuinely empty window list (`[]`) so consecutive
+    /// probe failures never compare equal (`[] == []`).
+    static func layerZeroWindowIDsOrNil(in windowInfo: CFArray?) -> Set<CGWindowID>? {
+        guard let rows = CGWindowList(windowInfo) else { return nil }
         var ids: Set<CGWindowID> = []
         for row in rows {
             guard row.layer == 0, let number = row.number, let id = CGWindowID(exactly: number) else { continue }
             ids.insert(id)
         }
         return ids
+    }
+
+    static func layerZeroWindowIDs(in windowInfo: CFArray?) -> Set<CGWindowID> {
+        layerZeroWindowIDsOrNil(in: windowInfo) ?? []
     }
 
     static func parse(
@@ -132,13 +195,19 @@ struct AppTrackerCGWindowSnapshot: Equatable {
         var alphaByWindowID: [CGWindowID: Double] = [:]
         var boundsByWindowID: [CGWindowID: CGRect] = [:]
         var belowNormalLayerWindowIDs: Set<CGWindowID> = []
+        var allLayerWindowIDs: Set<CGWindowID> = []
         var layerByWindowID: [CGWindowID: Int] = [:]
         var diagnosticOnScreenWindowIDs: Set<CGWindowID> = []
 
         for row in rows {
             let layer = row.layer
-            if !includeDiagnosticDetails, (layer ?? 1) > 0 { continue }
             guard let number = row.number, let windowID = CGWindowID(exactly: number) else { continue }
+            // Malformed rows lacking an integer layer are ignored (locked by CGWindowSnapshotTests);
+            // real WindowServer rows always carry kCGWindowLayer.
+            if layer != nil {
+                allLayerWindowIDs.insert(windowID)
+            }
+            if !includeDiagnosticDetails, (layer ?? 1) > 0 { continue }
             let isOnScreen = (includeDiagnosticDetails || layer == 0) && row.isOnScreen
             if includeDiagnosticDetails {
                 layerByWindowID[windowID] = layer
@@ -174,6 +243,7 @@ struct AppTrackerCGWindowSnapshot: Equatable {
             alphaByWindowID: alphaByWindowID,
             boundsByWindowID: boundsByWindowID,
             belowNormalLayerWindowIDs: belowNormalLayerWindowIDs,
+            allLayerWindowIDs: allLayerWindowIDs,
             layerByWindowID: layerByWindowID,
             diagnosticOnScreenWindowIDs: diagnosticOnScreenWindowIDs
         )
